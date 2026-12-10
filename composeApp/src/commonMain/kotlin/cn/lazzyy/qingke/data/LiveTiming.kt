@@ -39,6 +39,23 @@ internal fun todayRefreshDelayMillis(nowMillis: Long, timing: LiveTiming?): Long
     return minOf(clockMinute, countdown, progress).coerceAtLeast(1L)
 }
 
+/**
+ * 在活动提醒窗口内，除了精准的上下课边界闹钟外，最多每 9 分钟安排一次低频保活校时。
+ * 9 分钟间隔贴合 Android Deep Doze `setExactAndAllowWhileIdle` 的最小配额，不会挤占或推迟
+ * 真正上下课边界，但能在厂商冻结前台服务时自动拉回进度与倒计时，避免通知长时间停滞。
+ */
+internal const val LIVE_KEEPALIVE_CHECKPOINT_MILLIS = 9 * LIVE_STEP_MILLIS
+
+internal fun liveKeepaliveWakeAt(nowMillis: Long, deadlineMillis: Long): Long {
+    if (deadlineMillis <= nowMillis) return deadlineMillis
+    val remaining = deadlineMillis - nowMillis
+    return if (remaining > LIVE_KEEPALIVE_CHECKPOINT_MILLIS + LIVE_STEP_MILLIS) {
+        nowMillis + LIVE_KEEPALIVE_CHECKPOINT_MILLIS
+    } else {
+        deadlineMillis
+    }
+}
+
 internal fun liveTiming(nowMillis: Long, startMillis: Long, endMillis: Long): LiveTiming? {
     if (endMillis <= startMillis || nowMillis >= endMillis) return null
     val inClass = nowMillis >= startMillis

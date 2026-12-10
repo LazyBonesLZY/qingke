@@ -97,7 +97,13 @@ internal fun clearLivePostedFrameCache() {
 
 actual fun setLiveForeground(active: Boolean) {
     if (!QingkeApp.ready()) return
-    cn.lazzyy.qingke.LiveForegroundService.sync(QingkeApp.app, active && liveMasterEnabled(), alreadyPosted = true)
+    val phase = synchronized(liveSlotLock) { cachedLiveIdentity.orEmpty() }
+    cn.lazzyy.qingke.LiveForegroundService.sync(
+        QingkeApp.app,
+        active && liveMasterEnabled(),
+        alreadyPosted = true,
+        phaseKey = phase,
+    )
 }
 
 actual fun createHttpClient(): HttpClient = HttpClient(OkHttp) {
@@ -317,32 +323,59 @@ private fun isBatteryWhitelisted(ctx: android.content.Context): Boolean =
 
 actual fun liveKeepaliveStatus(): String {
     val ctx = QingkeApp.app
-    // Foreground refresh is universal; battery exemptions are an additional fallback.
-    return if (isBatteryWhitelisted(ctx)) {
-        "已开启电池白名单；通知由前台服务刷新"
-    } else {
-        "上课期间由前台服务刷新倒计时；加电池白名单可以更稳"
+    val whitelisted = isBatteryWhitelisted(ctx)
+    val exact = canScheduleExact(ctx)
+    return when {
+        whitelisted && exact -> "电池白名单与精确闹钟均已就绪"
+        !whitelisted && !exact -> "建议开启电池白名单与精确闹钟，避免后台倒计时停滞"
+        !whitelisted -> "精确闹钟已就绪；开启电池白名单可防止厂商冻结刷新"
+        else -> "电池白名单已就绪；建议授予精确闹钟权限保证准点换课"
     }
 }
 
-actual fun openKeepaliveSettings() {
+actual fun openBatteryWhitelistSettings() {
     val ctx = QingkeApp.app
-    // 先要白名单：系统一次弹框点完，不用翻设置。
-    if (!isBatteryWhitelisted(ctx)) {
-        val white = Intent(
-            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            android.net.Uri.parse("package:${ctx.packageName}"),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { ctx.startActivity(white) }.isSuccess) return
-    }
-    // 再要精确闹钟（Android 12+ 才要授权）。
-    if (!canScheduleExact(ctx)) {
+    val white = Intent(
+        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        android.net.Uri.parse("package:${ctx.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { ctx.startActivity(white) }.isSuccess) return
+    val fallback = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ignoreRequestFailure { ctx.startActivity(fallback) }
+}
+
+actual fun openExactAlarmSettings() {
+    val ctx = QingkeApp.app
+    if (Build.VERSION.SDK_INT >= 31) {
         val exact = Intent(
             android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             android.net.Uri.parse("package:${ctx.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ignoreRequestFailure { ctx.startActivity(exact) }
+        if (runCatching { ctx.startActivity(exact) }.isSuccess) return
     }
+    val details = Intent(
+        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.parse("package:${ctx.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ignoreRequestFailure { ctx.startActivity(details) }
+}
+
+actual fun openKeepaliveSettings() {
+    val ctx = QingkeApp.app
+    if (!isBatteryWhitelisted(ctx)) {
+        openBatteryWhitelistSettings()
+        return
+    }
+    if (!canScheduleExact(ctx)) {
+        openExactAlarmSettings()
+        return
+    }
+    val details = Intent(
+        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.parse("package:${ctx.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ignoreRequestFailure { ctx.startActivity(details) }
 }
 
 actual fun openLiveUpdateSettings() {
@@ -400,6 +433,32 @@ actual fun liveUpdateStatus(leadMinutes: Int): String {
     }
     return (oppoConfiguredLiveStatus(ctx) ?: nm?.let { LiveAndroidBackend.status(ctx, it) } ?: "通知服务暂不可用") +
         " · 提前 $leadMinutes 分钟"
+}
+
+actual fun liveDiagnostics(): LiveDiagnostics {
+    if (!QingkeApp.ready()) return LiveDiagnostics()
+    val ctx = QingkeApp.app
+    val nm = ctx.getSystemService(NotificationManager::class.java)
+    val runtimeGranted = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    val notifGranted = runtimeGranted &&
+        (nm?.areNotificationsEnabled() == true) &&
+        nm.getNotificationChannel(LIVE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    val promotedSupported = Build.VERSION.SDK_INT >= 36
+    val promotedGranted = promotedSupported &&
+        runCatching { nm?.canPostPromotedNotifications() == true }.getOrDefault(false)
+    val rom = LiveAndroidBackend.rom()
+    val mode = nm?.let { LiveAndroidBackend.detect(ctx, it).first } ?: LivePresentation.STANDARD
+    return LiveDiagnostics(
+        romLabel = LiveAndroidBackend.romDisplayName(rom),
+        channelLabel = LiveAndroidBackend.channelLabel(mode),
+        notificationGranted = notifGranted,
+        promotedSupported = promotedSupported,
+        promotedGranted = promotedGranted,
+        exactAlarmGranted = canScheduleExact(ctx),
+        batteryWhitelisted = isBatteryWhitelisted(ctx),
+        dndGranted = hasDndPolicyAccess(),
+    )
 }
 
 actual fun refreshHomeWidgets() {
@@ -536,7 +595,7 @@ internal fun buildLiveNotification(
 
     // Always have a complete standard notification. If a vendor or API enhancement
     // fails, the student still receives a time and room in the regular shade.
-    fun standard(): Notification {
+    fun standard(enableNativeChronometer: Boolean = false): Notification {
         val compat = NotificationCompat.Builder(ctx, LIVE_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_live)
             .setContentTitle(title)
@@ -550,11 +609,20 @@ internal fun buildLiveNotification(
             .setCategory(if (timing.inClass) NotificationCompat.CATEGORY_PROGRESS else NotificationCompat.CATEGORY_EVENT)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setShowWhen(false)
             .setColor(accent)
             .setTimeoutAfter(timing.remainingMillis)
+        if (enableNativeChronometer && countdownEnabled) {
+            compat
+                .setShowWhen(true)
+                .setWhen(timing.deadlineMillis)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            compat.setShowWhen(false)
+        }
         if (timing.inClass) {
             compat.setProgress(100, timing.progressPercent, false)
+            compat.addAction(R.drawable.ic_action_dnd, dndLabel, dndIntent)
         } else {
             compat.addAction(R.drawable.ic_action_dismiss, "取消本次提醒", cancelIntent)
             compat.addAction(R.drawable.ic_action_dnd, dndLabel, dndIntent)
@@ -562,10 +630,12 @@ internal fun buildLiveNotification(
         return compat.build()
     }
 
-    // AOSP 16 (API 36) Promoted Ongoing / Live Updates 也是 ColorOS 16 原生流体云通道。
-    // ColorOS 流体云会吞掉原生 Chronometer，因此显式关闭 Chronometer，胶囊和展开卡片统一用分钟数文案；
+    // AOSP 16 (API 36) Promoted Ongoing / Live Updates 也是 ColorOS 16 流体云与 MagicOS 10 灵动胶囊的原生通道。
     // 课前走 BigTextStyle + 快捷按钮（取消/勿扰），课中走单段 ProgressStyle + 单追踪点，避免样式混叠。
-    val notification = if (Build.VERSION.SDK_INT >= 36 && attempt != LiveDeliveryAttempt.STANDARD) {
+    val notification = if (Build.VERSION.SDK_INT >= 36 &&
+        attempt != LiveDeliveryAttempt.STANDARD &&
+        attempt != LiveDeliveryAttempt.HONOR_CAPSULE
+    ) {
         run {
             val builder = Notification.Builder(ctx, LIVE_CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_live)
@@ -577,7 +647,7 @@ internal fun buildLiveNotification(
                 .setDeleteIntent(dismiss)
                 .setColor(Notification.COLOR_DEFAULT)
                 .setColorized(false)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setShowWhen(false)
                 .setUsesChronometer(false)
                 .setChronometerCountDown(false)
@@ -623,12 +693,33 @@ internal fun buildLiveNotification(
             }
             builder.build()
         }
-    } else standard()
+    } else if (attempt == LiveDeliveryAttempt.HONOR_CAPSULE) {
+        // 荣耀 MagicOS 8/9（API < 36）：开启原生系统倒计时 Chronometer，锁屏与息屏均可由系统流畅跳秒。
+        standard(enableNativeChronometer = true)
+    } else {
+        standard(enableNativeChronometer = false)
+    }
     if (mode in setOf(LivePresentation.HYPEROS_ISLAND, LivePresentation.HYPEROS_FOCUS) && approvedBusiness != null &&
         attempt != LiveDeliveryAttempt.AOSP_NATIVE && attempt != LiveDeliveryAttempt.STANDARD) {
         // Let the shared engine rebuild the native candidate if the vendor payload fails.
-        attachHyperOsFocusExtras(ctx, notification, title, detail, fluidChip, progress, startMillis,
-            endMillis, nowMillis, approvedBusiness, mode == LivePresentation.HYPEROS_ISLAND, countdownEnabled)
+        attachHyperOsFocusExtras(
+            context = ctx,
+            notification = notification,
+            title = title,
+            detail = detail,
+            statusText = fluidChip,
+            progress = progress,
+            startMillis = startMillis,
+            endMillis = endMillis,
+            nowMillis = nowMillis,
+            approvedBusiness = approvedBusiness,
+            islandSupported = mode == LivePresentation.HYPEROS_ISLAND,
+            countdownEnabled = countdownEnabled,
+            compactCourse = compactCourse,
+            compactRoom = compactRoom,
+            dndLabel = dndLabel,
+            dndIntent = dndIntent,
+        )
     }
     return notification
 }
@@ -658,8 +749,9 @@ actual fun notifyLiveClass(
     val manager = ctx.getSystemService(NotificationManager::class.java) ?: return false
     val timingNow = liveTiming(nowMillis, startMillis, endMillis)
     val dndFlag = isDndCurrentlyActive(ctx)
+    val styleMode = readSnapshotStore()?.settings?.resolvedLiveStyleMode() ?: LIVE_STYLE_AUTO
     val frameKey = if (timingNow != null) {
-        "$title|$detail|$startMillis|$endMillis|$countdownEnabled|$chipMode|$compactCourse|$compactRoom|$dndFlag|${timingNow.inClass}|${timingNow.remainingMinutes}|${timingNow.progressPercent}"
+        "$title|$detail|$startMillis|$endMillis|$countdownEnabled|$chipMode|$styleMode|$compactCourse|$compactRoom|$dndFlag|${timingNow.inClass}|${timingNow.remainingMinutes}|${timingNow.progressPercent}"
     } else ""
     val dismissKey = "$title:$startMillis"
     val prefs = ctx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
@@ -676,7 +768,7 @@ actual fun notifyLiveClass(
         return true
     }
     val deadline = timingNow?.deadlineMillis ?: endMillis
-    val phaseIdentity = livePhaseIdentity(dismissKey, timingNow?.inClass == true, deadline)
+    val phaseIdentity = "${livePhaseIdentity(dismissKey, timingNow?.inClass == true, deadline)}|$styleMode"
     val slotDecision = synchronized(liveSlotLock) {
         val prevSlot = cachedLiveSlot ?: prefs.getInt(LIVE_SLOT_KEY, 0).also { cachedLiveSlot = it }
         val prevIdentity = cachedLiveIdentity ?: prefs.getString(LIVE_IDENTITY_KEY, "").orEmpty().also { cachedLiveIdentity = it }

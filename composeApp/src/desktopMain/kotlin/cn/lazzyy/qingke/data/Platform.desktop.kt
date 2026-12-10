@@ -207,8 +207,14 @@ actual fun setLiveForeground(active: Boolean) = Unit
 
 actual fun resetLiveDismiss() = Unit
 
-actual fun liveUpdateStatus(leadMinutes: Int): String = "仅 Android 支持 Live Update"
+actual fun liveUpdateStatus(leadMinutes: Int): String = "仅 Android 支持实况通知"
+
+actual fun liveDiagnostics(): LiveDiagnostics = LiveDiagnostics()
 
 actual fun openLiveUpdateSettings() = Unit
+
+actual fun openExactAlarmSettings() = Unit
+
+actual fun openBatteryWhitelistSettings() = Unit
 
 internal actual fun livePostFailureWake(title: String, startMillis: Long, endMillis: Long): Long = endMillis

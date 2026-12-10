@@ -19,6 +19,17 @@ class LiveFallbackPolicyTest {
             assertEquals(listOf(LiveDeliveryAttempt.STANDARD),liveFallbackChain(rom,35))
         }
     }
+    @Test fun honorYoyoTriesNativeThenCapsuleThenStandard() {
+        assertEquals(
+            listOf(LiveDeliveryAttempt.AOSP_NATIVE, LiveDeliveryAttempt.HONOR_CAPSULE, LiveDeliveryAttempt.STANDARD),
+            liveFallbackChain(LivePresentation.HONOR_YOYO, 36),
+        )
+        assertEquals(
+            listOf(LiveDeliveryAttempt.HONOR_CAPSULE, LiveDeliveryAttempt.STANDARD),
+            liveFallbackChain(LivePresentation.HONOR_YOYO, 35),
+        )
+    }
+
     @Test fun ordinaryNoticeNeverEscalatesToVendor() {
         assertEquals(listOf(LiveDeliveryAttempt.STANDARD),liveFallbackChain(LivePresentation.STANDARD,36))
     }

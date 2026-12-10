@@ -71,9 +71,27 @@ expect fun setLiveForeground(active: Boolean)
 
 expect fun resetLiveDismiss()
 
+/** 实时通知与保活权限诊断快照，用于在设置页直观展示并一键跳转。 */
+data class LiveDiagnostics(
+    val romLabel: String = "桌面端",
+    val channelLabel: String = "桌面预览",
+    val notificationGranted: Boolean = false,
+    val promotedSupported: Boolean = false,
+    val promotedGranted: Boolean = false,
+    val exactAlarmGranted: Boolean = true,
+    val batteryWhitelisted: Boolean = true,
+    val dndGranted: Boolean = false,
+)
+
 expect fun liveUpdateStatus(leadMinutes: Int = DefaultRemindLeadMinutes): String
 
+expect fun liveDiagnostics(): LiveDiagnostics
+
 expect fun openLiveUpdateSettings()
+
+expect fun openExactAlarmSettings()
+
+expect fun openBatteryWhitelistSettings()
 
 expect fun openUrl(url: String)
 

@@ -1,7 +1,9 @@
 package cn.lazzyy.qingke.data
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ContentProviderClient
 import android.content.Context
 import android.content.pm.PackageManager
@@ -11,23 +13,21 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import cn.lazzyy.qingke.shared.R
 import org.json.JSONArray
-import android.Manifest
-import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * OEM live-notification adapters.
+ * OEM 实况通知适配器：
+ * - 小米 HyperOS 2/3：焦点通知与超级岛（miui.focus.param + miui.focus.pics + miui.focus.actions），
+ *   使用原生 timerInfo 实现系统层秒级倒计时，并在未获白名单时严格保持不注入私有字段。
+ * - OPPO / OnePlus / realme：T/TAF 283-2025 IntelligentIntent 客户端共享协议（配置凭证后启用）。
  *
- * Xiaomi: documented local notification extension (miui.focus.param).
- * OPPO: T/TAF 283-2025 IntelligentIntent client-side shareIntent ContentProvider protocol.
- *
- * All OEM provider calls are serialized off the main thread. A normal Android notification is
- * retained as the fallback whenever the vendor route is unavailable or rejects the payload.
+ * 所有厂商通道均在子线程串行执行，任何异常或拒收均保留标准 Android 通知。
  */
 private const val TAG = "QingkeLiveOEM"
 private const val OEM_PREFS = "qingke_live_oem"
@@ -36,7 +36,12 @@ private const val OPPO_ACTIVE_INTENT = "oppo_active_intent"
 private const val OPPO_SHARE_AUTHORITY_FALLBACK = "IntelligentIntent"
 private const val MIUI_FOCUS_PARAM = "miui.focus.param"
 private const val MIUI_FOCUS_PICS = "miui.focus.pics"
-private const val MIUI_IMAGE_TEXT_ICON = "miui.focus.pic_imageText"
+private const val MIUI_FOCUS_ACTIONS = "miui.focus.actions"
+private const val MIUI_PIC_APP_ICON = "miui.focus.pic_app_icon"
+private const val MIUI_PIC_APP_ICON_DARK = "miui.focus.pic_app_icon_dark"
+private const val MIUI_PIC_SMALL = "miui.focus.pic_small"
+private const val MIUI_PIC_SMALL_DARK = "miui.focus.pic_small_dark"
+private const val MIUI_ACTION_DND = "miui.focus.action_dnd"
 
 private val oemExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "qingke-live-oem").apply { isDaemon = true }
@@ -44,7 +49,7 @@ private val oemExecutor = Executors.newSingleThreadExecutor { runnable ->
 private val deliveryLock = Any()
 private val lifecycle = LiveOemLifecycle()
 
-/** Attach Xiaomi's documented private focus/island payload to the already-built Android notice. */
+/** 将小米 HyperOS 2/3 焦点通知与超级岛扩展参数附加到通知上（支持系统原生 timerInfo 倒计时与快捷勿扰）。 */
 internal fun attachHyperOsFocusExtras(
     context: Context,
     notification: Notification,
@@ -58,78 +63,171 @@ internal fun attachHyperOsFocusExtras(
     approvedBusiness: String,
     islandSupported: Boolean,
     countdownEnabled: Boolean,
+    compactCourse: String = "",
+    compactRoom: String = "",
+    dndLabel: String = "开启勿扰",
+    dndIntent: PendingIntent? = null,
 ) {
     require(approvedBusiness.isNotBlank())
 
     val prefs = context.getSharedPreferences(OEM_PREFS, Context.MODE_PRIVATE)
-    val sequence = prefs.getLong(HYPEROS_SEQUENCE, 0L) + 1L
+    val sequence = maxOf(prefs.getLong(HYPEROS_SEQUENCE, 0L), nowMillis) + 1L
     prefs.edit().putLong(HYPEROS_SEQUENCE, sequence).apply()
 
     val inClass = nowMillis >= startMillis
-    val remainingMillis = (if (inClass) endMillis else startMillis) - nowMillis
+    val deadlineMillis = if (inClass) endMillis else startMillis
+    val remainingMillis = deadlineMillis - nowMillis
     if (remainingMillis <= 0L) return
     val remainingMinutes = ((remainingMillis - 1L) / 60_000L + 1L).coerceAtLeast(1L)
     val percent = (progress * 100f).toInt().coerceIn(0, 100)
     val shortStatus = if (inClass) "上课中" else "即将上课"
-    val countdown = statusText.ifBlank {
-        if (inClass) "距下课${remainingMinutes}分" else "距上课${remainingMinutes}分"
+    val targetLabel = if (inClass) "下课" else "上课"
+    val countdown = statusText.ifBlank { "距$targetLabel${remainingMinutes}分" }
+    val timeoutMinutes = ((remainingMillis + 59_999L) / 60_000L).toInt().coerceIn(1, 720)
+    val courseLabel = compactCourse.ifBlank { title }.take(24)
+    val roomLabel = compactRoom.takeIf { it.isNotBlank() && it != "教室待定" }.orEmpty().take(18)
+
+    val timerJson = JSONObject().apply {
+        put("timerType", if (countdownEnabled) -1 else 0)
+        put("timerWhen", if (countdownEnabled) deadlineMillis else 0L)
+        put("timerTotal", 0L)
+        put("timerSystemCurrent", if (countdownEnabled) nowMillis else 0L)
     }
-    val timeoutMinutes = ((remainingMillis + 59_999L) / 60_000L).toInt().coerceIn(1, 180)
-    val business = approvedBusiness
+
+    val baseInfo = JSONObject()
+        .put("type", 2)
+        .put("title", title.take(36))
+        .put("content", detail.take(96))
+        .put("subTitle", "")
+        .put("extraTitle", "")
+        .put("specialTitle", "")
+        .put("subContent", "")
+        .put("picFunction", "")
+        .put("showDivider", true)
+        .put("showContentDivider", false)
+        .put("colorTitle", "#111111")
+        .put("colorTitleDark", "#FFFFFF")
+        .put("colorContent", "#333333")
+        .put("colorContentDark", "#CCCCCC")
+
+    val hintInfo = JSONObject()
+        .put("type", 2)
+        .put("content", if (inClass) "距离下课" else "即将上课")
+        .put("title", if (countdownEnabled) "" else countdown)
+        .put("subContent", if (roomLabel.isNotBlank()) "教室" else "")
+        .put("subTitle", roomLabel)
+        .put("colorContent", "#666666")
+        .put("colorContentDark", "#AAAAAA")
+        .put("colorTitle", "#222222")
+        .put("colorTitleDark", "#EEEEEE")
+        .put("colorSubContent", "#666666")
+        .put("colorSubContentDark", "#AAAAAA")
+        .put("colorSubTitle", "#222222")
+        .put("colorSubTitleDark", "#EEEEEE")
+        .put("timerInfo", timerJson)
+
+    if (dndIntent != null) {
+        hintInfo.put(
+            "actionInfo",
+            JSONObject()
+                .put("actionTitle", dndLabel)
+                .put("action", MIUI_ACTION_DND),
+        )
+        notification.extras.putBundle(
+            MIUI_FOCUS_ACTIONS,
+            Bundle().apply {
+                putParcelable(
+                    MIUI_ACTION_DND,
+                    Notification.Action.Builder(
+                        Icon.createWithResource(context, R.drawable.ic_action_dnd),
+                        dndLabel,
+                        dndIntent,
+                    ).build(),
+                )
+            },
+        )
+    }
 
     val paramV2 = JSONObject()
         .put("protocol", 1)
-        .put("business", business)
-        .put("islandFirstFloat", false)
-        .put("enableFloat", false)
+        .put("business", approvedBusiness)
+        .put("enableFloat", !inClass)
+        .put("islandFirstFloat", inClass)
         .put("updatable", true)
         .put("timeout", timeoutMinutes)
+        .put("outEffectSrc", "outer_glow")
         .put("reopen", "reopen")
-        // Xiaomi explicitly documents false as: do not filter the notice when focus permission
-        // is unavailable. The ordinary notification remains the fallback.
+        // filterWhenNoPermission=false：焦点权限未开时保留常规通知兜底。
         .put("filterWhenNoPermission", false)
         .put("orderId", "qingke-$startMillis")
         .put("sequence", sequence)
-        .put("ticker", "$shortStatus · $title".take(32))
-        .put("aodTitle", "$shortStatus · $title".take(24))
-        .put("baseInfo", JSONObject()
-            .put("title", title.take(32))
-            .put("content", detail.take(80))
-            .put("colorTitle", "#3482FF")
-            .put("type", 2))
+        .put("ticker", "$shortStatus · $courseLabel".take(32))
+        .put("aodTitle", courseLabel)
+        .put("baseInfo", baseInfo)
+        .put("picInfo", JSONObject().put("type", 1).put("pic", ""))
         .put("extraInfo", JSONObject().put("courseProgress", percent))
-        .put("hintInfo", JSONObject()
-            .put("type", 1)
-            .put("title", countdown))
+        .put("hintInfo", hintInfo)
 
     if (islandSupported) {
-        val iconInfo = JSONObject().put("type", 1).put("pic", MIUI_IMAGE_TEXT_ICON)
-        val textInfo = JSONObject()
-            .put("frontTitle", shortStatus)
-            .put("title", if (countdownEnabled) remainingMinutes.toString() else shortStatus)
-            .put("content", if (countdownEnabled) { if (inClass) "分钟后下课" else "分钟后上课" } else title.take(32))
-            .put("useHighLight", true)
-        // These component names and the nested paramtextInfo key follow Xiaomi's published
-        // OS3 example. Keep the schema conservative; unknown template fields are not invented.
+        val leftArea = JSONObject()
+            .put("type", 1)
+            .put(
+                "textInfo",
+                JSONObject()
+                    .put("title", courseLabel)
+                    .put("content", "")
+                    .put("showHighlightColor", false)
+                    .put("narrowFont", false),
+            )
+        val bigIsland = JSONObject()
+            .put("templateNo", if (countdownEnabled) 6 else 2)
+            .put("imageTextInfoLeft", leftArea)
+            .put(
+                "textInfo",
+                JSONObject()
+                    .put("frontTitle", "")
+                    .put("title", if (countdownEnabled) "" else roomLabel.ifBlank { shortStatus })
+                    .put("content", "")
+                    .put("showHighlightColor", false)
+                    .put("narrowFont", false),
+            )
+        if (countdownEnabled) {
+            bigIsland.put(
+                "sameWidthDigitInfo",
+                JSONObject()
+                    .put("content", "后$targetLabel")
+                    .put("showHighlightColor", false)
+                    .put("timerInfo", timerJson),
+            )
+        }
         val island = JSONObject()
             .put("islandProperty", 1)
-            .put("islandTimeout", ((remainingMillis + 999L) / 1_000L).toInt().coerceIn(1, 7_200))
-            .put("bigIslandArea", JSONObject()
-                .put("imageTextInfoLeft", JSONObject()
-                    .put("type", 1)
-                    .put("picInfo", JSONObject().put("type", 1).put("pic", MIUI_IMAGE_TEXT_ICON))
-                    .put("miui.focus.paramtextInfo", textInfo))
-                .put("picInfo", iconInfo))
-            .put("smallIslandArea", JSONObject().put("picInfo", iconInfo))
+            .put("islandTimeout", ((remainingMillis + 999L) / 1_000L).toInt().coerceIn(60, 43_200))
+            .put("bigIslandArea", bigIsland)
+            .put(
+                "smallIslandArea",
+                JSONObject().put(
+                    "picInfo",
+                    JSONObject()
+                        .put("type", 1)
+                        .put("pic", MIUI_PIC_SMALL)
+                        .put("picDark", MIUI_PIC_SMALL_DARK),
+                ),
+            )
         paramV2.put("param_island", island)
     }
 
     notification.extras.putString(MIUI_FOCUS_PARAM, JSONObject().put("param_v2", paramV2).toString())
-    if (islandSupported) {
-        notification.extras.putBundle(MIUI_FOCUS_PICS, Bundle().apply {
-            putParcelable(MIUI_IMAGE_TEXT_ICON, Icon.createWithResource(context, R.drawable.ic_stat_live))
-        })
-    }
+    val icon = Icon.createWithResource(context, R.drawable.ic_stat_live)
+    notification.extras.putBundle(
+        MIUI_FOCUS_PICS,
+        Bundle().apply {
+            putParcelable(MIUI_PIC_APP_ICON, icon)
+            putParcelable(MIUI_PIC_APP_ICON_DARK, icon)
+            putParcelable(MIUI_PIC_SMALL, icon)
+            putParcelable(MIUI_PIC_SMALL_DARK, icon)
+        },
+    )
 }
 
 internal fun oppoConfiguredLiveStatus(context: Context): String? {
@@ -139,7 +237,7 @@ internal fun oppoConfiguredLiveStatus(context: Context): String? {
     } else null
 }
 
-private fun systemProperty(name: String): String = runCatching {
+internal fun systemProperty(name: String): String = runCatching {
     val type = Class.forName("android.os.SystemProperties")
     val get = type.getDeclaredMethod("get", String::class.java)
     (get.invoke(null, name) as? String).orEmpty()
@@ -211,7 +309,6 @@ internal fun publishOppoLive(
                     }
                     return@execute
                 }
-                // Re-sample on the worker: never submit a pre-class frame after class starts.
                 val now = System.currentTimeMillis()
                 if (!current()) return@execute
                 val payload = JSONObject(buildOppoLiveIntent(config, ctx.packageName, entityId, entityId,
@@ -223,7 +320,6 @@ internal fun publishOppoLive(
                     }
                     return@execute
                 }
-                // Retain recovery information even if cancellation races the provider reply.
                 prefs.edit().putString(OPPO_ACTIVE_INTENT, payload.toString()).apply()
                 val canShowNow = canShowLive(ctx, ticket.key)
                 val accepted = synchronized(deliveryLock) {

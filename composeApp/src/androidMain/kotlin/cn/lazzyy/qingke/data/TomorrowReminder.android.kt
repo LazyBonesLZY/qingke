@@ -51,7 +51,7 @@ actual fun scheduleTomorrowReminder(enabled: Boolean) {
             if (!enabled) return // A stale disabled callback must not cancel a newly enabled alarm.
             val alarms = context.getSystemService(AlarmManager::class.java) ?: return
             val intent = Intent(context, TomorrowReminderReceiver::class.java).setAction(TOMORROW_ACTION)
-            val at = nextTomorrowReminderAt(System.currentTimeMillis())
+            val at = nextTomorrowReminderAt(System.currentTimeMillis(), readSnapshotStore())
             val targetDate = dateTimeAt(at).date.toString()
             val existing = PendingIntent.getBroadcast(context, TOMORROW_ID, intent,
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)

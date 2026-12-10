@@ -156,6 +156,9 @@ class AppRepository(
                 if (signature != widgetSignature) {
                     widgetSignature = signature
                     ignoreRequestFailure { refreshHomeWidgets() }
+                    if (snapshot.settings.tomorrowReminderEnabled) {
+                        ignoreRequestFailure { scheduleTomorrowReminder(true) }
+                    }
                 }
             }
         }
@@ -1203,7 +1206,7 @@ class AppRepository(
             liveRefreshAtMillis = if (posted) nowMs + timing.refreshDelayMillis
                 else livePostFailureWake("课程提醒（测试）", testStartMillis, testEndMillis)
             setLiveForeground(posted)
-            scheduleLiveWake(if (posted) timing.deadlineMillis else liveRefreshAtMillis)
+            scheduleLiveWake(if (posted) liveKeepaliveWakeAt(nowMs, timing.deadlineMillis) else liveRefreshAtMillis)
             return posted
         }
         if (testEndMillis > 0L && nowMs >= testEndMillis) {
@@ -1244,10 +1247,18 @@ class AppRepository(
         )
         // 服务只在通知真的挂出来时跑：被划掉 / 没权限时 buildLiveNotification
         // 返回 null，这时起服务只会「冷启动→判 null→自停」空转。
-        liveRefreshAtMillis = if (posted) nowMs + (liveTiming(nowMs, notice.startMillis, notice.endMillis)?.refreshDelayMillis ?: LIVE_STEP_MILLIS)
+        val activeTiming = liveTiming(nowMs, notice.startMillis, notice.endMillis)
+        liveRefreshAtMillis = if (posted) nowMs + (activeTiming?.refreshDelayMillis ?: LIVE_STEP_MILLIS)
             else livePostFailureWake(notice.title, notice.startMillis, notice.endMillis)
         setLiveForeground(posted)
-        scheduleLiveWake(if (posted) snap.nextLiveWake(now, nowMs) else liveRefreshAtMillis)
+        val nextWake = if (posted) {
+            val baseWake = snap.nextLiveWake(now, nowMs)
+            val safetyWake = activeTiming?.deadlineMillis?.let { liveKeepaliveWakeAt(nowMs, it) }
+            listOfNotNull(baseWake, safetyWake).minOrNull()
+        } else {
+            liveRefreshAtMillis
+        }
+        scheduleLiveWake(nextWake)
         return posted
     }
 

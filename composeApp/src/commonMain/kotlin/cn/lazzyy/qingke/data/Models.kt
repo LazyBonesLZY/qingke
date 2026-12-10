@@ -131,6 +131,14 @@ const val DefaultRemindLeadMinutes = 20
 const val LIVE_CHIP_COUNTDOWN = "countdown"
 const val LIVE_CHIP_COURSE = "course"
 const val LIVE_CHIP_ROOM = "room"
+const val LIVE_STYLE_AUTO = "auto"
+const val LIVE_STYLE_FLUID = "fluid"
+const val LIVE_STYLE_YOYO = "yoyo"
+const val LIVE_STYLE_ISLAND = "island"
+const val LIVE_STYLE_NATIVE = "native"
+const val LIVE_STYLE_STANDARD = "standard"
+const val CARE_TONE_FUN = "fun"
+const val CARE_TONE_CALM = "calm"
 const val QUIET_MODE_SILENT = "silent"
 const val QUIET_MODE_VIBRATE = "vibrate"
 const val GZUS_LOGIN_JWXT = "jwxt"
@@ -163,6 +171,8 @@ data class AppSettings(
     val liveCountdownMigrated: Boolean = false,
     /** 流体云/实况胶囊课前展示文案：countdown 倒计时、course 课程名、room 教室名。 */
     val liveChipMode: String = LIVE_CHIP_COUNTDOWN,
+    /** 实况通知呈现模式：auto 自动适配、fluid 流体云、yoyo 荣耀 YOYO、island 小米超级岛、native 原生实况、standard 标准通知。 */
+    val liveStyleMode: String = LIVE_STYLE_AUTO,
     /** 上课中继续保留流体云/实况进度卡片；关闭后仅课前提醒，上课后自动收起。 */
     val liveDuringClass: Boolean = true,
     /** 上课期间自动静音或仅振动，下课后自动恢复课前系统状态。 */
@@ -207,9 +217,11 @@ data class AppSettings(
     val courseNotes: Map<String, String> = emptyMap(),
     /** 用户手动添加的自定义课程，独立于教务同步课表，不会在同步时被覆盖。 */
     val customSlots: List<LessonSlot> = emptyList(),
-    /** 首页轻提示：换教室、临近考试、课程较满时才出现；不产生通知和网络请求。 */
+    /** 首页轻提示：换教室、临近考试、课程较满、深夜/周末等场景提醒；不产生额外网络请求。 */
     val dailyCareEnabled: Boolean = true,
-    /** 独立于 Live 课程通知，每晚北京时间 20:30 提醒明日课程。 */
+    /** 智能贴士文案风格：fun 趣味整活、calm 简洁正经。 */
+    val careToneMode: String = CARE_TONE_FUN,
+    /** 独立于 Live 课程通知，每晚智能避开晚课后提醒明日课程。 */
     val tomorrowReminderEnabled: Boolean = false,
     /** 界面整体缩放，0.7~1.4，越界由 QingkeTheme 夹紧。 */
     val uiScale: Float = 1f,
@@ -335,6 +347,14 @@ fun AppSettings.resolvedLiveChipMode(): String = when (liveChipMode) {
     LIVE_CHIP_COURSE, LIVE_CHIP_ROOM -> liveChipMode
     else -> LIVE_CHIP_COUNTDOWN
 }
+
+fun AppSettings.resolvedLiveStyleMode(): String = when (liveStyleMode) {
+    LIVE_STYLE_FLUID, LIVE_STYLE_YOYO, LIVE_STYLE_ISLAND, LIVE_STYLE_NATIVE, LIVE_STYLE_STANDARD -> liveStyleMode
+    else -> LIVE_STYLE_AUTO
+}
+
+fun AppSettings.resolvedCareToneMode(): String =
+    if (careToneMode == CARE_TONE_CALM) CARE_TONE_CALM else CARE_TONE_FUN
 
 fun AppSettings.resolvedClassQuietMode(): String =
     if (classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT

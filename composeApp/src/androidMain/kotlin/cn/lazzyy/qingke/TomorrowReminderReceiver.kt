@@ -30,6 +30,7 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
             return
         }
         if (intent.action != TOMORROW_ACTION) return
+        val wakeLock = acquireShortWakeLock(context, "tomorrow_reminder")
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
@@ -41,7 +42,10 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
             } finally {
                 try {
                     scheduleTomorrowReminder(runCatching { tomorrowReminderEnabled() }.getOrDefault(false))
-                } finally { pending.finish() }
+                } finally {
+                    releaseShortWakeLock(wakeLock)
+                    pending.finish()
+                }
             }
         }
     }

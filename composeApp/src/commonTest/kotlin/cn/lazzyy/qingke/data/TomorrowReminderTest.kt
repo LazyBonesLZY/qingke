@@ -60,6 +60,23 @@ class TomorrowReminderTest {
         assertNotNull(tomorrowNotificationHint(snapshot, at, day.toString(), null))
     }
 
+    @Test fun smartEveningReminderDefersPastEveningClassInsteadOfInterrupting() {
+        val eveningClass = LessonSlot(
+            "evening", "电路基础", "2", "老师", "H3-106",
+            weekday = 1, weekdayName = "周一", period = "15-16", periodLabel = "15-16", weeks = "1-16",
+        )
+        val snap = snapshot().copy(slots = snapshot().slots + eveningClass)
+        // 周一有 15-16 节（20:30-21:50），智能晚间提醒自动延后到下课后 10 分钟（22:00）。
+        val expected = combineMillis(day, "22:00")
+        assertEquals(expected, nextTomorrowReminderAt(combineMillis(day, "18:00"), snap))
+        // 20:30 正在上课，绝不能触发明日提醒！
+        assertNull(tomorrowNotificationHint(snap, combineMillis(day, "20:30"), day.toString(), null))
+        assertNull(tomorrowNotificationHint(snap, combineMillis(day, "21:49"), day.toString(), null))
+        // 22:00 下课 10 分钟后才准点弹出。
+        assertNotNull(tomorrowNotificationHint(snap, expected, day.toString(), null))
+        assertTrue(smartTomorrowReminderScheduleLabel(snap, day).contains("22:00"))
+    }
+
     @Test fun coldReadsHonorTheIndependentSwitchWithoutChangingLive() {
         val previousFlag = readStore(TOMORROW_ENABLED_FILE)
         val previousLiveFlag = readStore(LIVE_MASTER_FILE)

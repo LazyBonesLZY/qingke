@@ -5,6 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 
 class DailyCareTest {
     private fun slot(name: String, period: String, room: String) = LessonSlot(
@@ -83,5 +85,67 @@ class DailyCareTest {
         assertNull(dailyCareHint(emptyList(), null, school, 18 * 60, tomorrow = rest))
         assertEquals("明天有考试", dailyCareHint(emptyList(), null, school, 20 * 60,
             upcomingExamName = "高等数学", daysUntilExam = 1, tomorrow = rest)?.title)
+    }
+
+    @Test fun smartCareNeverInterruptsEveningClassAndCelebratesWeekendAndLateNight() {
+        val monday = LocalDate(2026, 11, 16)
+        val nightSlot = slot("晚课高数", "15-16", "H3-106").copy(weekday = 1)
+        val tuesdayEarly = slot("早课英语", "1-2", "H3-508").copy(weekday = 2)
+        val snap = AppSnapshot(
+            settings = AppSettings(termStart = monday.toString(), weekCount = 16, careToneMode = CARE_TONE_FUN),
+            slots = listOf(nightSlot, tuesdayEarly),
+        )
+        // 20:45 正在上 15-16 节（20:30-21:50），绝不能弹出明日剧透！
+        val duringEveningClass = smartDailyCareHint(
+            snapshot = snap,
+            todaySlots = listOf(nightSlot),
+            hero = nightSlot,
+            inClass = true,
+            now = LocalDateTime(monday, LocalTime(20, 45)),
+            remainingMinutes = 65,
+        )
+        assertNull(duringEveningClass)
+
+        // 22:00 晚课下课后，正常弹出明日早课警告。
+        val afterEveningClass = smartDailyCareHint(
+            snapshot = snap,
+            todaySlots = listOf(nightSlot),
+            hero = null,
+            inClass = false,
+            now = LocalDateTime(monday, LocalTime(22, 0)),
+        )
+        assertTrue(afterEveningClass != null && afterEveningClass.detail.contains("09:00"))
+
+        // 23:45 深夜看课表：触发趣味深夜提醒。
+        val lateNight = smartDailyCareHint(
+            snapshot = snap,
+            todaySlots = listOf(nightSlot),
+            hero = null,
+            inClass = false,
+            now = LocalDateTime(monday, LocalTime(23, 45)),
+        )
+        assertEquals(CareMood.Night, lateNight?.mood)
+        assertTrue(lateNight!!.detail.contains("09:00"))
+
+        // 切换简洁正经语气：依然提醒休息但不玩梗。
+        val calmNight = smartDailyCareHint(
+            snapshot = snap.copy(settings = snap.settings.copy(careToneMode = CARE_TONE_CALM)),
+            todaySlots = listOf(nightSlot),
+            hero = null,
+            inClass = false,
+            now = LocalDateTime(monday, LocalTime(23, 45)),
+        )
+        assertEquals("夜深了，早点休息", calmNight?.title)
+
+        // 周六无课：弹出周末耍起提示。
+        val saturday = LocalDate(2026, 11, 21)
+        val weekendHint = smartDailyCareHint(
+            snapshot = snap,
+            todaySlots = emptyList(),
+            hero = null,
+            inClass = false,
+            now = LocalDateTime(saturday, LocalTime(11, 0)),
+        )
+        assertEquals(CareMood.Weekend, weekendHint?.mood)
     }
 }

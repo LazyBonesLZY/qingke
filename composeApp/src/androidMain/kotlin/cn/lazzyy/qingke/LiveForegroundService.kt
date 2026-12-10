@@ -22,12 +22,14 @@ import cn.lazzyy.qingke.data.cancelAllLiveNotifications
 import cn.lazzyy.qingke.data.dateTimeAt
 import cn.lazzyy.qingke.data.endOppoFluidCloud
 import cn.lazzyy.qingke.data.ignoreRequestFailure
+import cn.lazzyy.qingke.data.liveKeepaliveWakeAt
 import cn.lazzyy.qingke.data.livePostFailureWake
 import cn.lazzyy.qingke.data.liveRefreshDelayMillis
 import cn.lazzyy.qingke.data.liveTiming
 import cn.lazzyy.qingke.data.nextLiveWake
 import cn.lazzyy.qingke.data.notifyLiveClass
 import cn.lazzyy.qingke.data.readSnapshotStore
+import cn.lazzyy.qingke.data.refreshHomeWidgets
 import cn.lazzyy.qingke.data.resetLiveSlotState
 import cn.lazzyy.qingke.data.scheduleLiveWake
 import cn.lazzyy.qingke.shared.R
@@ -41,22 +43,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Keeps the Live notification fresh during class; the Live card itself is a plain notification with a timeout. */
+/**
+ * 课程实时通知后台保活与零漂移刷新服务。
+ *
+ * 刷新可靠性设计：
+ * 1. 前台服务单独挂低优先保活通知，真实课程实况通知带 `setTimeoutAfter` 独立投递，
+ *    避免厂商冻结前台服务后遗留负数倒计时。
+ * 2. 亮屏期间同时监听 `ACTION_TIME_TICK`、`ACTION_SCREEN_ON`、`ACTION_USER_PRESENT`，
+ *    系统每分钟或亮屏解锁瞬间立刻校准通知文案与进度，杜绝息屏休眠导致的倒计时慢拍。
+ * 3. 灭屏/Doze 下配合 `liveKeepaliveWakeAt`（每 9 分钟兜底校时 + 上下课精确边界闹钟）
+ *    自动自愈，即便前台服务被厂商回收也能在关键节点重新拉起。
+ */
 class LiveForegroundService : Service() {
     // Service callbacks and loop cleanup share Main: an old loop cannot remove a newer notification.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var generation = 0L
     private var lastStartId = 0
     private var loopJob: Job? = null
+    private var lastPhaseSignature = ""
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java)?.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK, "$packageName:live",
         )?.apply { setReferenceCounted(false) }
     }
 
-    // 灭屏后 CPU 会睡，主线程 delay 按 uptime 计也跟着停。亮屏直接唤醒内部刷新循环，
-    // 不再重复调用 startForegroundService，胶囊和卡片上的分钟数不会慢一拍。
-    private val screenOn = object : BroadcastReceiver() {
+    // 亮屏、解锁、以及亮屏期间的系统整分广播，都会立刻校准通知，彻底消除 uptime delay 漂移。
+    private val liveClockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (isRunning && lastStartId > 0) {
                 restartLoop(lastStartId, skipFirstPost = false)
@@ -67,23 +79,25 @@ class LiveForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_TIME_TICK)
+        }
         runCatching {
             ContextCompat.registerReceiver(
                 this,
-                screenOn,
-                IntentFilter(Intent.ACTION_SCREEN_ON),
+                liveClockReceiver,
+                filter,
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
-        }.onFailure { Log.w(TAG, "Register screen-on receiver failed", it) }
+        }.onFailure { Log.w(TAG, "Register live clock receiver failed", it) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        // 前台服务挂自己那条静默保活通知，上课通知单独发：系统不会按 setTimeoutAfter
-        // 撤下前台服务的通知，进程一旦被厂商冻结（ColorOS 的 Hans 会冻结前台服务），
-        // 过了上下课点通知就一直挂着、倒数走成负数。普通通知到点由系统自己撤，不依赖进程活着。
         val fgsType = if (Build.VERSION.SDK_INT >= 34) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else 0
@@ -94,8 +108,10 @@ class LiveForegroundService : Service() {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        // 调用方刚发过当帧通知时跳过首帧重发，只接管后续分钟刷新，避免同帧双发。
-        val alreadyPosted = intent?.getBooleanExtra(EXTRA_ALREADY_POSTED, false) == true
+        val incomingPhase = intent?.getStringExtra(EXTRA_PHASE_KEY).orEmpty()
+        val alreadyPosted = intent?.getBooleanExtra(EXTRA_ALREADY_POSTED, false) == true &&
+            (incomingPhase.isBlank() || incomingPhase == activePhaseKey)
+        if (incomingPhase.isNotBlank()) activePhaseKey = incomingPhase
         restartLoop(startId, skipFirstPost = alreadyPosted)
         return START_NOT_STICKY
     }
@@ -106,7 +122,6 @@ class LiveForegroundService : Service() {
         loopJob = scope.launch { refreshLoop(runGeneration, startId, skipFirstPost = skipFirstPost) }
     }
 
-    /** Publish the parameters and timing captured for this loop frame. */
     private fun postCurrent(nowMs: Long, params: LiveParams): Boolean =
         notifyLiveClass(
             title = params.title,
@@ -122,11 +137,11 @@ class LiveForegroundService : Service() {
             compactRoom = params.compactRoom,
         )
 
-    /** 最低重要性：不进状态栏、折叠在静默区，只为满足前台服务必须挂一条通知。 */
+    /** 最低重要性：不进状态栏、折叠在静默区，仅用于维持前台刷新生命周期。 */
     private fun keepaliveNotification(): Notification {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
             NotificationChannel(KEEPALIVE_CHANNEL, "上课提醒后台刷新", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "上课期间刷新倒计时用，可以在这里关掉显示，不影响上课提醒"
+                description = "上课期间实时刷新倒计时与进度，关闭此渠道显示不影响课程通知"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -134,7 +149,7 @@ class LiveForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, KEEPALIVE_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_live)
-            .setContentTitle("上课提醒正在刷新")
+            .setContentTitle("上课实况正在同步")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -152,18 +167,22 @@ class LiveForegroundService : Service() {
                 syncQuietFromStore(nowMs)
                 val params = currentLiveParams(nowMs) ?: return
                 val timing = liveTiming(nowMs, params.startMillis, params.endMillis) ?: return
-                // 判课、通知和下一次刷新共用同一帧。先发布再睡，跨过边界时不会
-                // 「还显示上一节，却按新一节的边界再等一分钟」。
+                val phaseSignature = "${params.title}|${params.startMillis}|${timing.inClass}"
+                activePhaseKey = phaseSignature
+                if (lastPhaseSignature.isNotEmpty() && lastPhaseSignature != phaseSignature) {
+                    ignoreRequestFailure { refreshHomeWidgets() }
+                }
+                lastPhaseSignature = phaseSignature
+
                 if (skipPost) {
                     skipPost = false
                 } else if (!postCurrent(nowMs, params)) {
                     failureWake = livePostFailureWake(params.title, params.startMillis, params.endMillis)
                     return
                 }
-                // 系统闹钟只在上课/下课那一刻叫醒（灭屏睡着、服务被杀时的兜底）。
-                // 平时的分钟文案由这个循环推，不再每分钟闹钟唤醒耗电。
-                scheduleLiveWake(timing.deadlineMillis)
-                // 只在离上下课不到两分钟时拿 CPU：保证正好在边沿换阶段，倒数不会走成负数。
+                // 安排精确边界 + 9 分钟保活校时闹钟，防止厂商冻结 FGS 导致长时间停滞。
+                scheduleLiveWake(liveKeepaliveWakeAt(nowMs, timing.deadlineMillis))
+                // 临近上下课边界 2 分钟内短暂持锁，保证阶段切换准时无负倒数。
                 if (timing.remainingMillis - timing.refreshDelayMillis < EDGE_HOLD_MILLIS) {
                     wakeLock?.acquire(timing.remainingMillis + 10_000L)
                 } else {
@@ -194,14 +213,18 @@ class LiveForegroundService : Service() {
             runCatching { readSnapshotStore()?.nextLiveWake(dateTimeAt(nowMs), nowMs) }.getOrNull()
         }
         try {
-            // 上课通知不再随前台服务一起撤：没课可挂了就显式撤掉（被划掉的那条本来就没了）。
             if (params == null) {
                 resetLiveSlotState(this)
                 endOppoFluidCloud(this)
                 cancelAllLiveNotifications(getSystemService(NotificationManager::class.java))
+                if (lastPhaseSignature.isNotEmpty()) {
+                    lastPhaseSignature = ""
+                    ignoreRequestFailure { refreshHomeWidgets() }
+                }
             }
             scheduleLiveWake(nextWake)
         } finally {
+            activePhaseKey = ""
             releaseWakeLock()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelfResult(startId)
@@ -214,7 +237,8 @@ class LiveForegroundService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        ignoreRequestFailure { unregisterReceiver(screenOn) }
+        activePhaseKey = ""
+        ignoreRequestFailure { unregisterReceiver(liveClockReceiver) }
         ++generation
         loopJob?.cancel()
         scope.cancel()
@@ -228,15 +252,19 @@ class LiveForegroundService : Service() {
         private const val KEEPALIVE_ID = LIVE_ID + 1
         private const val KEEPALIVE_CHANNEL = "qingke_live_keepalive"
         private const val EXTRA_ALREADY_POSTED = "already_posted"
+        private const val EXTRA_PHASE_KEY = "phase_key"
         @Volatile
         private var isRunning = false
+        @Volatile
+        private var activePhaseKey = ""
 
-        fun sync(context: Context, active: Boolean, alreadyPosted: Boolean = true) {
-            // 服务已在运行且当帧刚由前台发过时，不重复调 startForegroundService。
-            if (active && isRunning && alreadyPosted) return
+        fun sync(context: Context, active: Boolean, alreadyPosted: Boolean = true, phaseKey: String = "") {
+            // 仅当服务已在运行、当帧刚发过、且阶段身份未变时跳过重启；切换阶段或样式后立即校准循环。
+            if (active && isRunning && alreadyPosted && (phaseKey.isBlank() || phaseKey == activePhaseKey)) return
             if (!active && !isRunning) return
             val intent = Intent(context, LiveForegroundService::class.java)
                 .putExtra(EXTRA_ALREADY_POSTED, alreadyPosted)
+                .putExtra(EXTRA_PHASE_KEY, phaseKey)
             runCatching {
                 if (active) ContextCompat.startForegroundService(context, intent)
                 else context.stopService(intent)

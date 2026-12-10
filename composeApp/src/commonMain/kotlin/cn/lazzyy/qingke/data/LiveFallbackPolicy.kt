@@ -1,13 +1,23 @@
 package cn.lazzyy.qingke.data
 
 /** One stable notification id for the entire downgrade chain; never post duplicates. */
-internal enum class LiveDeliveryAttempt { HYPEROS_PRIVATE, AOSP_NATIVE, STANDARD }
+internal enum class LiveDeliveryAttempt {
+    HYPEROS_PRIVATE,
+    HONOR_CAPSULE,
+    AOSP_NATIVE,
+    STANDARD,
+}
 
 /** No private path is attempted without the prior ROM/permission/approval checks. */
 internal fun liveFallbackChain(mode: LivePresentation, sdk: Int): List<LiveDeliveryAttempt> = when (mode) {
     LivePresentation.HYPEROS_FOCUS, LivePresentation.HYPEROS_ISLAND -> buildList {
         add(LiveDeliveryAttempt.HYPEROS_PRIVATE)
         if (sdk >= 36) add(LiveDeliveryAttempt.AOSP_NATIVE)
+        add(LiveDeliveryAttempt.STANDARD)
+    }
+    LivePresentation.HONOR_YOYO -> buildList {
+        if (sdk >= 36) add(LiveDeliveryAttempt.AOSP_NATIVE)
+        add(LiveDeliveryAttempt.HONOR_CAPSULE)
         add(LiveDeliveryAttempt.STANDARD)
     }
     LivePresentation.COLOROS_FLUID, LivePresentation.AOSP_PROMOTED ->

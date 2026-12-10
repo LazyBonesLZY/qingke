@@ -1,9 +1,14 @@
 package cn.lazzyy.qingke.data
 
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 
 internal const val TOMORROW_ENABLED_FILE = "qingke-tomorrow-enabled"
+
+private const val DEFAULT_EVENING_MINUTES = 20 * 60 + 30
+private const val SMART_POST_CLASS_BUFFER_MINUTES = 10
+private const val LATEST_EVENING_MINUTES = 23 * 60 + 25
 
 internal fun writeTomorrowReminderEnabled(enabled: Boolean) = writeStore(TOMORROW_ENABLED_FILE, enabled.toString())
 internal fun readTomorrowReminderPreference(): Boolean? =
@@ -17,13 +22,90 @@ internal fun AppSnapshot.withTomorrowReminderPreference(): AppSnapshot = readTom
 internal fun tomorrowReminderEnabled(): Boolean =
     readSnapshotStore()?.settings?.tomorrowReminderEnabled == true && readTomorrowReminderPreference() != false
 
-internal fun nextTomorrowReminderAt(nowMillis: Long): Long {
-    val today = dateTimeAt(nowMillis).date
-    val evening = combineMillis(today, "20:30")
-    return if (evening > nowMillis) evening else combineMillis(today.plus(DatePeriod(days = 1)), "20:30")
+private fun clockMinutesStrict(text: String): Int? {
+    val parts = text.trim().split(':')
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
 }
 
-/** A delayed alarm may run this evening, but must never notify for an expired date or an empty day. */
+private fun formatMinutesClock(totalMinutes: Int): String {
+    val clamped = totalMinutes.coerceIn(0, 23 * 60 + 59)
+    val h = (clamped / 60).toString().padStart(2, '0')
+    val m = (clamped % 60).toString().padStart(2, '0')
+    return "$h:$m"
+}
+
+/**
+ * 计算某一晚的智能推送时刻（分钟数）：
+ * - 默认基线 20:30；
+ * - 若当天有晚课且最晚一节在 20:20 之后才下课，自动推迟到「最晚下课时间 + 10 分钟」（最晚不超过 23:25），
+ *   绝不在上晚课时突然弹出明天的课程提醒。
+ */
+internal fun smartTomorrowEveningMinutes(snapshot: AppSnapshot?, date: LocalDate): Int {
+    if (snapshot == null || !snapshot.hasTimetable || !snapshot.settings.hasTermStart()) {
+        return DEFAULT_EVENING_MINUTES
+    }
+    val school = snapshot.resolved()
+    if (!school.hasPeriodClock) return DEFAULT_EVENING_MINUTES
+    val todaySlots = snapshot.allSlots().forDate(date, snapshot.settings, date, snapshot.scheduleAdjust)
+    val latestEnd = todaySlots.mapNotNull { slot ->
+        if (!school.clockKnown(slot.period)) return@mapNotNull null
+        clockMinutesStrict(school.periodEndOf(slot.period))
+    }.maxOrNull() ?: return DEFAULT_EVENING_MINUTES
+    val postClass = (latestEnd + SMART_POST_CLASS_BUFFER_MINUTES).coerceAtMost(LATEST_EVENING_MINUTES)
+    return maxOf(DEFAULT_EVENING_MINUTES, postClass)
+}
+
+internal fun smartTomorrowTriggerMillis(snapshot: AppSnapshot?, date: LocalDate): Long =
+    combineMillis(date, formatMinutesClock(smartTomorrowEveningMinutes(snapshot, date)))
+
+/** 供设置页展示今晚实际预计推送时间，让用户直观感知已自动避开晚课。 */
+fun smartTomorrowReminderScheduleLabel(snapshot: AppSnapshot, date: LocalDate): String {
+    val minutes = smartTomorrowEveningMinutes(snapshot, date)
+    val clock = formatMinutesClock(minutes)
+    return if (minutes > DEFAULT_EVENING_MINUTES) {
+        "今晚预计 $clock 推送（已自动避开晚课）"
+    } else {
+        "今晚预计 $clock 推送（有晚课会自动顺延）"
+    }
+}
+
+internal fun nextTomorrowReminderAt(nowMillis: Long): Long =
+    nextTomorrowReminderAt(nowMillis, snapshot = null)
+
+internal fun nextTomorrowReminderAt(nowMillis: Long, snapshot: AppSnapshot?): Long {
+    val today = dateTimeAt(nowMillis).date
+    val todayTarget = smartTomorrowTriggerMillis(snapshot, today)
+    if (todayTarget > nowMillis) return todayTarget
+    // 如果刚好卡在临时新增的晚课中且还没超过当日上限，顺延到当前课结束后 10 分钟。
+    if (snapshot != null && snapshot.hasTimetable && snapshot.settings.hasTermStart()) {
+        val nowDt = dateTimeAt(nowMillis)
+        val activeKey = snapshot.activeClassSessionKey(nowDt, nowMillis)
+        if (activeKey != null) {
+            val school = snapshot.resolved()
+            val currentEnd = snapshot.allSlots()
+                .forDate(today, snapshot.settings, today, snapshot.scheduleAdjust)
+                .mapNotNull { slot ->
+                    if (!school.clockKnown(slot.period)) return@mapNotNull null
+                    val s = combineMillis(today, school.periodStartOf(slot.period))
+                    val e = combineMillis(today, school.periodEndOf(slot.period))
+                    if (nowMillis in s until e) e else null
+                }
+                .maxOrNull()
+            val cap = combineMillis(today, formatMinutesClock(LATEST_EVENING_MINUTES))
+            if (currentEnd != null) {
+                val deferred = minOf(currentEnd + SMART_POST_CLASS_BUFFER_MINUTES * 60_000L, cap)
+                if (deferred > nowMillis) return deferred
+            }
+        }
+    }
+    return smartTomorrowTriggerMillis(snapshot, today.plus(DatePeriod(days = 1)))
+}
+
+/** A delayed alarm may run this evening, but must never notify during class or for an expired/empty day. */
 internal fun tomorrowNotificationHint(
     snapshot: AppSnapshot,
     nowMillis: Long,
@@ -32,11 +114,15 @@ internal fun tomorrowNotificationHint(
 ): DailyCareHint? {
     val now = dateTimeAt(nowMillis)
     if (!snapshot.settings.tomorrowReminderEnabled || !snapshot.hasTimetable || !snapshot.settings.hasTermStart() ||
-        requestedDate != now.date.toString() || lastNotifiedDate == requestedDate ||
-        nowMillis < combineMillis(now.date, "20:30")) return null
+        requestedDate != now.date.toString() || lastNotifiedDate == requestedDate
+    ) return null
+    val targetAt = smartTomorrowTriggerMillis(snapshot, now.date)
+    if (nowMillis < targetAt) return null
+    // 正在上晚课（例如用户临时加了晚课）时绝不打扰，等待下课后顺延触发。
+    if (snapshot.activeClassSessionKey(now, nowMillis) != null) return null
     val tomorrow = now.date.plus(DatePeriod(days = 1))
     if (snapshot.allSlots().forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust).isEmpty()) return null
-    return tomorrowCareHint(snapshot, now.date)
+    return tomorrowCareHint(snapshot, now.date, tone = snapshot.settings.resolvedCareToneMode())
 }
 
 internal fun tomorrowCourseCount(snapshot: AppSnapshot, nowMillis: Long): Int {

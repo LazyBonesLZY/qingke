@@ -240,6 +240,16 @@ class LiveTimingTest {
         assertTrue(atNoon.inClass)
     }
 
+    @Test
+    fun keepaliveWakeSchedulesCheckpointWithoutDelayingClassBoundary() {
+        val now = 1_000_000L
+        // 超过 10 分钟窗口时每 9 分钟安排一次低频保活校时，兼容 Deep Doze 配额。
+        assertEquals(now + LIVE_KEEPALIVE_CHECKPOINT_MILLIS, liveKeepaliveWakeAt(now, now + 20 * LIVE_STEP_MILLIS))
+        // 临近边界（<= 10 分钟）直接精准对齐上下课边界，不插入多余唤醒。
+        assertEquals(now + 10 * LIVE_STEP_MILLIS, liveKeepaliveWakeAt(now, now + 10 * LIVE_STEP_MILLIS))
+        assertEquals(now + 3 * LIVE_STEP_MILLIS, liveKeepaliveWakeAt(now, now + 3 * LIVE_STEP_MILLIS))
+    }
+
     private val day = LocalDate(2026, 10, 5)
 
     private fun snapshot(): AppSnapshot = AppSnapshot(

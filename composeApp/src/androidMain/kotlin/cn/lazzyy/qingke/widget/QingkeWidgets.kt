@@ -952,15 +952,19 @@ class WidgetTickReceiver : android.content.BroadcastReceiver() {
     }
 }
 
-/** 重启、改时间、改时区、覆盖安装都会清掉闹钟，得重画并重新排。 */
+/** 重启、跨天、改时间、改时区、覆盖安装及精确闹钟授权变更后，立即自愈重排全部闹钟与小组件。 */
 class WidgetClockReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             -> {
+                val wakeLock = cn.lazzyy.qingke.acquireShortWakeLock(context, "clock_recover")
                 val pending = goAsync()
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
                     try {
@@ -968,6 +972,7 @@ class WidgetClockReceiver : android.content.BroadcastReceiver() {
                         ignoreRequestFailure { cn.lazzyy.qingke.runLiveTick() }
                         ignoreRequestFailure { cn.lazzyy.qingke.restoreTomorrowReminder() }
                     } finally {
+                        cn.lazzyy.qingke.releaseShortWakeLock(wakeLock)
                         pending.finish()
                     }
                 }

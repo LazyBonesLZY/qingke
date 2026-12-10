@@ -3,13 +3,16 @@ package cn.lazzyy.qingke
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.util.Log
 import cn.lazzyy.qingke.data.LIVE_CHIP_COUNTDOWN
 import cn.lazzyy.qingke.data.activeClassSessionKey
 import cn.lazzyy.qingke.data.cancelLiveClass
 import cn.lazzyy.qingke.data.clearLivePostedFrameCache
 import cn.lazzyy.qingke.data.dateTimeAt
+import cn.lazzyy.qingke.data.ignoreRequestFailure
 import cn.lazzyy.qingke.data.isLiveStageTimeout
+import cn.lazzyy.qingke.data.liveKeepaliveWakeAt
 import cn.lazzyy.qingke.data.liveMasterEnabled
 import cn.lazzyy.qingke.data.liveNotice
 import cn.lazzyy.qingke.data.livePostFailureWake
@@ -18,6 +21,7 @@ import cn.lazzyy.qingke.data.nextLiveWake
 import cn.lazzyy.qingke.data.notifyLiveClass
 import cn.lazzyy.qingke.data.readLiveTestWindow
 import cn.lazzyy.qingke.data.readSnapshotStore
+import cn.lazzyy.qingke.data.refreshHomeWidgets
 import cn.lazzyy.qingke.data.resolvedClassQuietMode
 import cn.lazzyy.qingke.data.resolvedLiveChipMode
 import cn.lazzyy.qingke.data.scheduleLiveWake
@@ -41,8 +45,24 @@ internal const val ACTION_LIVE_DISMISS_SLOT_1 = "cn.lazzyy.qingke.LIVE_DISMISS_1
 internal const val ACTION_LIVE_CANCEL = "cn.lazzyy.qingke.LIVE_CANCEL"
 internal const val ACTION_LIVE_TOGGLE_DND = "cn.lazzyy.qingke.LIVE_TOGGLE_DND"
 
+/** 在 BroadcastReceiver.onReceive 返回前同步获取短时 CPU 唤醒锁，避免 Doze 中途休眠。 */
+internal fun acquireShortWakeLock(context: Context, tagSuffix: String, timeoutMillis: Long = 6_000L): PowerManager.WakeLock? {
+    val pm = context.applicationContext.getSystemService(PowerManager::class.java) ?: return null
+    return runCatching {
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${context.packageName}:$tagSuffix").apply {
+            setReferenceCounted(false)
+            acquire(timeoutMillis)
+        }
+    }.getOrNull()
+}
+
+internal fun releaseShortWakeLock(lock: PowerManager.WakeLock?) {
+    if (lock?.isHeld == true) ignoreRequestFailure { lock.release() }
+}
+
 class LiveDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val wakeLock = acquireShortWakeLock(context, "live_action")
         val pending = goAsync()
         val appCtx = context.applicationContext
         val action = intent.action
@@ -86,6 +106,7 @@ class LiveDismissReceiver : BroadcastReceiver() {
             } catch (error: Exception) {
                 Log.w("QingkeLive", "Live action $action failed", error)
             } finally {
+                releaseShortWakeLock(wakeLock)
                 pending.finish()
             }
         }
@@ -95,11 +116,16 @@ class LiveDismissReceiver : BroadcastReceiver() {
 /** 应用被划掉后，到点由系统叫醒这里更新或收起上课通知，再排下一次。 */
 class LiveTickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val wakeLock = acquireShortWakeLock(context, "live_tick")
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                withTimeoutOrNull(8_000L) { runCatching { runLiveTick() } }
+                withTimeoutOrNull(8_000L) {
+                    ignoreRequestFailure { runLiveTick() }
+                    ignoreRequestFailure { refreshHomeWidgets() }
+                }
             } finally {
+                releaseShortWakeLock(wakeLock)
                 pending.finish()
             }
         }
@@ -160,7 +186,6 @@ internal fun currentLiveParams(nowMs: Long): LiveParams? {
             etaMinutes = timing.remainingMinutes.toInt(),
             startMillis = start,
             endMillis = end,
-            // 读不到存档时按默认值 true 处理，和 AppSettings 的默认值保持一致。
             countdownEnabled = snapshot?.settings?.liveCountdownEnabled != false,
             chipMode = chipMode,
             compactCourse = "流体云测试",
@@ -168,7 +193,6 @@ internal fun currentLiveParams(nowMs: Long): LiveParams? {
         )
     }
     if (test != null) {
-        // 后台跑完的测试：清掉落盘窗口，别留永久陈旧文件。
         writeLiveTestWindow(0L, 0L)
     }
     val snap = snapshot ?: return null
@@ -192,6 +216,7 @@ internal fun runLiveTick() {
     syncQuietFromStore(nowMs)
     val params = currentLiveParams(nowMs)
     if (params != null) {
+        val timing = liveTiming(nowMs, params.startMillis, params.endMillis)
         val posted = notifyLiveClass(
             title = params.title,
             detail = params.detail,
@@ -206,17 +231,12 @@ internal fun runLiveTick() {
             compactRoom = params.compactRoom,
         )
         if (posted) {
-            // 冷启动、开机恢复和应用更新广播也要进入同一条前台服务链路。
-            setLiveForeground(true)
-        }
-        if (!posted) {
-            // 通知权限/渠道关闭或用户已划掉当前课程时，不再每分钟空唤醒；
-            // 到本节结束后再恢复下一节的调度。
+            val phaseKey = "${params.title}|${params.startMillis}|${timing?.inClass == true}"
+            LiveForegroundService.sync(QingkeApp.app, active = true, alreadyPosted = true, phaseKey = phaseKey)
+            scheduleLiveWake(timing?.deadlineMillis?.let { liveKeepaliveWakeAt(nowMs, it) })
+        } else {
             setLiveForeground(false)
             scheduleLiveWake(livePostFailureWake(params.title, params.startMillis, params.endMillis))
-        } else {
-            val timing = liveTiming(nowMs, params.startMillis, params.endMillis)
-            scheduleLiveWake(timing?.deadlineMillis)
         }
         return
     }

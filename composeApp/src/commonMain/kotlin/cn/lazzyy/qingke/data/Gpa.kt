@@ -139,3 +139,86 @@ fun formatScore(value: Double): String {
     val scaled = kotlin.math.round(value * 10.0).toInt()
     return if (scaled % 10 == 0) "${scaled / 10}" else "${scaled / 10}.${scaled % 10}"
 }
+
+data class ScoreDistribution(
+    val excellent: Int = 0, // >= 90
+    val good: Int = 0,      // 80..89.9
+    val medium: Int = 0,    // 70..79.9
+    val pass: Int = 0,      // 60..69.9
+    val fail: Int = 0,      // < 60
+) {
+    val total: Int get() = excellent + good + medium + pass + fail
+}
+
+data class TermGpaPoint(
+    val key: Pair<Int, Int>?,
+    val label: String,
+    val weightedGpa: Double?,
+    val credits: Double,
+    val count: Int,
+)
+
+fun formatGradeTermLabel(key: Pair<Int, Int>?, fallbackRaw: String = ""): String =
+    if (key != null) "${key.first}-${key.first + 1} 第${key.second}学期" else fallbackRaw.ifBlank { "其他学期" }
+
+fun summarizeScoreDistribution(grades: List<GradeItem>): ScoreDistribution {
+    var exc = 0
+    var good = 0
+    var med = 0
+    var pass = 0
+    var fail = 0
+    val best = grades
+        .groupBy { it.courseId.ifBlank { it.courseName } }
+        .values
+        .map { rows -> rows.maxBy { row -> row.resolvedGpa() ?: -1.0 } }
+    best.forEach { item ->
+        val score = item.numericScore() ?: return@forEach
+        val gpa = item.resolvedGpa()
+        when {
+            gpa == 0.0 || score < 60.0 -> fail++
+            score >= 90.0 -> exc++
+            score >= 80.0 -> good++
+            score >= 70.0 -> med++
+            else -> pass++
+        }
+    }
+    return ScoreDistribution(exc, good, med, pass, fail)
+}
+
+fun summarizeTermTrend(grades: List<GradeItem>): List<TermGpaPoint> =
+    grades.filter { it.score.isNotBlank() || it.gpa.isNotBlank() }
+        .groupBy { gradeTermKey(it.term) }
+        .entries
+        .sortedBy { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: Int.MAX_VALUE }
+        .map { (key, items) ->
+            val summary = summarizeGpa(items)
+            val fallback = items.map { it.term }.distinct().singleOrNull().orEmpty()
+            TermGpaPoint(
+                key = key,
+                label = formatGradeTermLabel(key, fallback),
+                weightedGpa = summary.weighted,
+                credits = summary.credits,
+                count = items.size,
+            )
+        }
+
+fun filterGrades(
+    grades: List<GradeItem>,
+    selectedTermKey: Pair<Int, Int>?,
+    unknownTermOnly: Boolean,
+    query: String,
+): List<GradeItem> {
+    val q = query.trim()
+    return grades.filter { item ->
+        val termMatch = when {
+            unknownTermOnly -> gradeTermKey(item.term) == null
+            selectedTermKey != null -> gradeTermKey(item.term) == selectedTermKey
+            else -> true
+        }
+        val queryMatch = q.isEmpty() ||
+            item.courseName.contains(q, ignoreCase = true) ||
+            item.courseId.contains(q, ignoreCase = true) ||
+            item.score.contains(q, ignoreCase = true)
+        termMatch && queryMatch
+    }
+}

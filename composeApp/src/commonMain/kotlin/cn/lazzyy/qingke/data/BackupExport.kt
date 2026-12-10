@@ -46,6 +46,8 @@ data class BackupSettings(
     val customSlots: List<LessonSlot> = emptyList(),
     val courseAliases: Map<String, String> = emptyMap(),
     val roomAliases: Map<String, String> = emptyMap(),
+    val courseColors: Map<String, String> = emptyMap(),
+    val courseNotes: Map<String, String> = emptyMap(),
     val periodTimeOverrides: Map<String, String> = emptyMap(),
     val scheduleShifts: List<ScheduleShift> = emptyList(),
     val autoPullScheduleAdjust: Boolean = true,
@@ -55,6 +57,8 @@ data class BackupSettings(
     val floatingBottomBar: Boolean = true,
     val compactTimetable: Boolean = true,
     val showWeekend: Boolean = false,
+    val showNonCurrentWeekCourses: Boolean = false,
+    val showTimetableGridLines: Boolean = false,
     val courseTintHex: String = "",
     val courseTintAlpha: Float = 1f,
     val courseInkMode: String = "auto",
@@ -110,6 +114,8 @@ fun AppSnapshot.toBackupV1(nowMillis: Long = Clock.System.now().toEpochMilliseco
             customSlots = settings.customSlots,
             courseAliases = settings.courseAliases,
             roomAliases = settings.roomAliases,
+            courseColors = settings.courseColors,
+            courseNotes = settings.courseNotes,
             periodTimeOverrides = settings.periodTimeOverrides,
             scheduleShifts = settings.scheduleShifts,
             autoPullScheduleAdjust = settings.autoPullScheduleAdjust,
@@ -119,6 +125,8 @@ fun AppSnapshot.toBackupV1(nowMillis: Long = Clock.System.now().toEpochMilliseco
             floatingBottomBar = settings.floatingBottomBar,
             compactTimetable = settings.compactTimetable,
             showWeekend = settings.showWeekend,
+            showNonCurrentWeekCourses = settings.showNonCurrentWeekCourses,
+            showTimetableGridLines = settings.showTimetableGridLines,
             courseTintHex = settings.courseTintHex,
             courseTintAlpha = settings.courseTintAlpha.coerceIn(0.2f, 1f),
             courseInkMode = settings.courseInkMode,
@@ -200,6 +208,8 @@ fun applyBackup(
         customSlots = bs.customSlots,
         courseAliases = bs.courseAliases,
         roomAliases = bs.roomAliases,
+        courseColors = bs.courseColors,
+        courseNotes = bs.courseNotes,
         periodTimeOverrides = bs.periodTimeOverrides,
         scheduleShifts = bs.scheduleShifts,
         autoPullScheduleAdjust = bs.autoPullScheduleAdjust,
@@ -212,6 +222,8 @@ fun applyBackup(
         floatingBottomBar = bs.floatingBottomBar,
         compactTimetable = bs.compactTimetable,
         showWeekend = bs.showWeekend,
+        showNonCurrentWeekCourses = bs.showNonCurrentWeekCourses,
+        showTimetableGridLines = bs.showTimetableGridLines,
         courseTintHex = bs.courseTintHex,
         courseTintAlpha = bs.courseTintAlpha.coerceIn(0.2f, 1f),
         courseInkMode = bs.courseInkMode,
@@ -313,6 +325,8 @@ fun exportScheduleIcs(
                 if (pText.isNotBlank()) add("节次：$pText")
                 if (slot.weeks.isNotBlank()) add("周次：${if ("周" in slot.weeks) slot.weeks else "${slot.weeks}周"}")
                 if (slot.credit.isNotBlank()) add("学分：${slot.credit}")
+                val note = settings.courseNoteFor(slot.courseId, slot.courseName)
+                if (note.isNotBlank()) add("备注：$note")
             }
             val uidSeed = "${date}|${slot.period}|${slot.courseId}|${slot.courseName}|$index"
             val uidHash = uidSeed.hashCode().toUInt().toString(16)

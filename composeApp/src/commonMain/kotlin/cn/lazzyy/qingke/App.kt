@@ -74,6 +74,7 @@ import cn.lazzyy.qingke.data.friendlyNetworkMessage
 import cn.lazzyy.qingke.data.isSessionLost
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.cancelLiveClass
+import cn.lazzyy.qingke.data.copyToClipboard
 import cn.lazzyy.qingke.data.bestGradeForCourse
 import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
@@ -117,6 +118,7 @@ import cn.lazzyy.qingke.ui.mine.PeriodTimeScreen
 import cn.lazzyy.qingke.ui.mine.RoomAliasesScreen
 import cn.lazzyy.qingke.ui.mine.ScheduleShiftsScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
+import cn.lazzyy.qingke.ui.timetable.CourseSearchScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.TodayScreen
 import kotlin.math.roundToInt
@@ -822,6 +824,27 @@ fun App() {
                                 adjust = snapshot.scheduleAdjust,
                                 grade = snapshot.bestGradeForCourse(current.courseId),
                                 onBack = { nav.pop() },
+                                onSaveColor = { courseKey, hex ->
+                                    repo.updateSettings { settings ->
+                                        val map = settings.courseColors.toMutableMap()
+                                        if (hex.isBlank()) map.remove(courseKey) else map[courseKey] = hex.trim()
+                                        settings.copy(courseColors = map)
+                                    }
+                                    toast(if (hex.isBlank()) "已恢复自动配色" else "已更新课程颜色")
+                                },
+                                onSaveNote = { courseKey, note ->
+                                    repo.updateSettings { settings ->
+                                        val map = settings.courseNotes.toMutableMap()
+                                        if (note.isBlank()) map.remove(courseKey) else map[courseKey] = note.trim()
+                                        settings.copy(courseNotes = map)
+                                    }
+                                    toast(if (note.isBlank()) "已清空课程备注" else "已保存课程备注")
+                                },
+                                onCopyText = { label, text ->
+                                    copyToClipboard(text)
+                                    toast("已复制$label")
+                                },
+                                onEditCustomCourse = { nav.open(Route.CustomCourses) },
                             )
                             is Route.EmptyRoom -> EmptyRoomScreen(
                                 snapshot = snapshot,
@@ -1205,6 +1228,11 @@ fun App() {
                                 onImportBackup = { backup -> repo.importBackup(backup) },
                                 onMessage = { message -> toast(message) },
                             )
+                            is Route.CourseSearch -> CourseSearchScreen(
+                                snapshot = snapshot,
+                                nav = nav,
+                                contentPadding = padding,
+                            )
                         }
                     }
                     }
@@ -1238,6 +1266,7 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.LiveSettings -> "提醒与流体云"
     is Route.CustomCourses -> "自定义课程"
     is Route.Backup -> "备份与导出"
+    is Route.CourseSearch -> "搜索课程"
     is Route.Tab -> "青课"
 }
 

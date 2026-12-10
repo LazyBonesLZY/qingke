@@ -1,6 +1,11 @@
 package cn.lazzyy.qingke.ui.detail
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,16 +14,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.CloudScheduleAdjust
 import cn.lazzyy.qingke.data.CourseDetail
@@ -27,6 +40,8 @@ import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.PeriodBlock
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.clockRangeIn
+import cn.lazzyy.qingke.data.courseColorFor
+import cn.lazzyy.qingke.data.courseNoteFor
 import cn.lazzyy.qingke.data.formatGpa
 import cn.lazzyy.qingke.data.numericScore
 import cn.lazzyy.qingke.data.periodText
@@ -38,12 +53,19 @@ import cn.lazzyy.qingke.ui.components.FactGrid
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
+import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.Type
 import kotlinx.datetime.LocalDate
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -59,6 +81,10 @@ fun CourseDetailScreen(
     grade: GradeItem? = null,
     /** 找不到课程时空状态上的「返回」；不传就不给按钮。 */
     onBack: (() -> Unit)? = null,
+    onSaveColor: ((courseKey: String, hex: String) -> Unit)? = null,
+    onSaveNote: ((courseKey: String, note: String) -> Unit)? = null,
+    onCopyText: ((label: String, text: String) -> Unit)? = null,
+    onEditCustomCourse: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -77,6 +103,7 @@ fun CourseDetailScreen(
             )
             return
         }
+        val courseKey = detail.courseId.ifBlank { detail.courseName }
         // 课表里所有时段的老师 / 校区去重后拼起来，详情头和下面每行都要用。
         val teachers = detail.teacher.ifBlank {
             detail.slots.map { it.teacher }.filter { it.isNotBlank() }.distinct().joinToString("、")
@@ -84,6 +111,7 @@ fun CourseDetailScreen(
         val campuses = detail.campus.ifBlank {
             detail.slots.map { it.campus }.filter { it.isNotBlank() }.distinct().joinToString("、")
         }
+        val distinctRooms = detail.slots.map { it.room.trim() }.filter { it.isNotBlank() }.distinct()
         // 按星期、节次排好：教务给的顺序常常是乱的。调课说明先算出来，头部要标「有调课」。
         val slots = detail.slots
             .sortedWith(
@@ -101,6 +129,38 @@ fun CourseDetailScreen(
             hasShift = shifts.isNotEmpty(),
             grade = grade,
         )
+        if (onCopyText != null || (detail.courseId.startsWith("custom:") && onEditCustomCourse != null)) {
+            val actions = buildList<Pair<String, () -> Unit>> {
+                if (detail.courseId.startsWith("custom:") && onEditCustomCourse != null) {
+                    add("编辑自定义课程" to onEditCustomCourse)
+                }
+                if (onCopyText != null) {
+                    if (distinctRooms.isNotEmpty()) {
+                        add("复制教室" to { onCopyText("教室", distinctRooms.joinToString(" / ")) })
+                    }
+                    if (teachers.isNotBlank()) {
+                        add("复制教师" to { onCopyText("教师", teachers) })
+                    }
+                    if (detail.courseId.isNotBlank() && !detail.courseId.startsWith("custom:")) {
+                        add("复制课程号" to { onCopyText("课程号", detail.courseId) })
+                    }
+                }
+            }
+            if (actions.isNotEmpty()) {
+                Spacer(Modifier.height(Space.m))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Inset.page),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    actions.forEach { (label, action) ->
+                        QuickActionChip(label = label, onClick = action)
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(Space.l))
         // 课程名、课程号、教师、属性、成绩已在头部，这里只放需要查的事实，空值不占格子。
         FactGrid(
@@ -145,6 +205,191 @@ fun CourseDetailScreen(
             if (shifts.isNotEmpty()) {
                 SmallTitle(text = "调课 · ${shifts.size} 处")
                 ListGroup(rows = shifts.map { ListRow(title = it.title, summary = it.note) })
+            }
+        }
+
+        if (onSaveColor != null && courseKey.isNotBlank()) {
+            val savedColor = settings.courseColorFor(detail.courseId, detail.courseName)
+            SmallTitle(text = "课程配色")
+            CourseColorPickerCard(
+                selectedHex = savedColor,
+                globalOverrideActive = settings.courseTintHex.isNotBlank(),
+                onPick = { hex -> onSaveColor(courseKey, hex) },
+            )
+        }
+
+        if (onSaveNote != null && courseKey.isNotBlank()) {
+            val savedNote = settings.courseNoteFor(detail.courseId, detail.courseName)
+            SmallTitle(text = "课程备注")
+            CourseNoteCard(
+                courseKey = courseKey,
+                savedNote = savedNote,
+                onSave = { next -> onSaveNote(courseKey, next) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionChip(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        modifier = Modifier
+            .clip(Radius.pill)
+            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = Space.m, vertical = 6.dp),
+        style = MiuixTheme.textStyles.footnote1,
+        fontSize = Type.tiny,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.primary,
+        maxLines = 1,
+    )
+}
+
+private data class CourseSwatch(val hex: String, val label: String, val color: Color?)
+
+private val CourseColorSwatches = listOf(
+    CourseSwatch("", "自动", null),
+    CourseSwatch("#DCE9FF", "天蓝", Color(0xFFDCE9FF)),
+    CourseSwatch("#D8F3E4", "薄荷", Color(0xFFD8F3E4)),
+    CourseSwatch("#FFE6CC", "暖橙", Color(0xFFFFE6CC)),
+    CourseSwatch("#EADBFF", "浅紫", Color(0xFFEADBFF)),
+    CourseSwatch("#FFD9D6", "浅红", Color(0xFFFFD9D6)),
+    CourseSwatch("#D4F1F6", "青蓝", Color(0xFFD4F1F6)),
+    CourseSwatch("#DDE1FF", "靛蓝", Color(0xFFDDE1FF)),
+    CourseSwatch("#FFF1C7", "淡黄", Color(0xFFFFF1C7)),
+    CourseSwatch("#FFDCEA", "粉桃", Color(0xFFFFDCEA)),
+    CourseSwatch("#D8F0D4", "浅绿", Color(0xFFD8F0D4)),
+)
+
+@Composable
+private fun CourseColorPickerCard(
+    selectedHex: String,
+    globalOverrideActive: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val normalized = selectedHex.trim().removePrefix("#").uppercase()
+    val primary = MiuixTheme.colorScheme.primary
+    val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.45f)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+        insideMargin = Inset.card,
+    ) {
+        Text(
+            "为这门课单独指定底色，课表、今日时间线与桌面小组件会同步生效。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+        )
+        Spacer(Modifier.height(Space.m))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            CourseColorSwatches.forEach { item ->
+                val isSelected = normalized == item.hex.removePrefix("#").uppercase()
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(Radius.small)
+                        .clickable { onPick(item.hex) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(item.color ?: MiuixTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                width = if (isSelected) 2.5.dp else 1.dp,
+                                color = if (isSelected) primary else outline,
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (item.color == null) {
+                            Text(
+                                "自",
+                                fontSize = Type.tiny,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isSelected) primary else Tone.muted(),
+                            )
+                        } else if (isSelected) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(primary),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        item.label,
+                        fontSize = Type.tiny,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) primary else Tone.muted(),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (globalOverrideActive) {
+            Spacer(Modifier.height(Space.s))
+            Text(
+                "提示：当前在「主题设置」开启了全局统一色块底色，需改回「跟随课程自动」后单课配色才会展示。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = Tone.warning(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CourseNoteCard(
+    courseKey: String,
+    savedNote: String,
+    onSave: (String) -> Unit,
+) {
+    val noteState = remember(courseKey, savedNote) { TextFieldState(savedNote) }
+    val draft = noteState.text.toString().trim()
+    val dirty = draft != savedNote.trim()
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+        insideMargin = Inset.card,
+    ) {
+        TextField(
+            state = noteState,
+            label = "记录考勤、作业、考试范围或教室补充…",
+            inputTransformation = InputTransformation.maxLengthTrim(240),
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(Space.m))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            if (savedNote.isNotBlank() || draft.isNotBlank()) {
+                TextButton(
+                    text = "清空",
+                    onClick = {
+                        noteState.setTextAndPlaceCursorAtEnd("")
+                        if (savedNote.isNotBlank()) onSave("")
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Button(
+                onClick = { onSave(draft) },
+                enabled = dirty,
+                modifier = Modifier.weight(1f),
+                minHeight = 44.dp,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                Text(if (dirty) "保存备注" else "已保存")
             }
         }
     }

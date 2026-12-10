@@ -291,7 +291,11 @@ internal data class TimelineRow(
 
 /** 今天的课：一张卡里按时间排成一列，跨多个时段时显示上午/下午/晚上轻分组标题。 */
 @Composable
-internal fun TodayTimeline(rows: List<TimelineRow>, customTintHex: String = "") {
+internal fun TodayTimeline(
+    rows: List<TimelineRow>,
+    customTintHex: String = "",
+    courseColors: Map<String, String> = emptyMap(),
+) {
     val dark = LocalQingkeDark.current
     val showBands = rows.map { it.band }.filter { it.isNotBlank() }.distinct().size >= 2
     GroupCard {
@@ -317,7 +321,7 @@ internal fun TodayTimeline(rows: List<TimelineRow>, customTintHex: String = "") 
                 // 分隔线从课名那一列起：行内边距 + 时间列 + 色条两侧间距 + 色条。
                 RowDivider(start = Inset.page + TimeCol + Space.m * 2 + AccentBar)
             }
-            TimelineItem(row, accent = lessonAccent(row.accentKey, dark, customTintHex))
+            TimelineItem(row, accent = lessonAccent(row.accentKey, dark, customTintHex, courseColors))
         }
     }
 }
@@ -519,9 +523,15 @@ private fun parseAccentHex(hex: String): Color? {
     return if (raw.length == 6) Color(0xFF000000L or value) else Color(value).copy(alpha = 1f)
 }
 
-private fun lessonAccent(key: String, dark: Boolean, customHex: String = ""): Color {
-    if (customHex.isNotBlank()) {
-        parseAccentHex(customHex)?.let { base ->
+private fun lessonAccent(
+    key: String,
+    dark: Boolean,
+    customHex: String = "",
+    courseColors: Map<String, String> = emptyMap(),
+): Color {
+    val effectiveHex = customHex.trim().ifBlank { courseColors[key]?.trim().orEmpty() }
+    if (effectiveHex.isNotBlank()) {
+        parseAccentHex(effectiveHex)?.let { base ->
             return if (dark) lerp(base, Color.White, 0.22f) else lerp(base, Color.Black, 0.16f)
         }
     }

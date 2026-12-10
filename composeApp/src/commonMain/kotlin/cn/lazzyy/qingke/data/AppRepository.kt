@@ -1352,6 +1352,8 @@ private fun AppSnapshot.widgetSignature(): Int {
     h = 31 * h + settings.roomAliases.hashCode()
     h = 31 * h + settings.showWeekend.hashCode()
     h = 31 * h + settings.courseTintHex.hashCode()
+    h = 31 * h + settings.courseColors.hashCode()
+    h = 31 * h + settings.courseCornerRadius.hashCode()
     h = 31 * h + settings.scheduleShifts.hashCode()
     h = 31 * h + settings.autoPullScheduleAdjust.hashCode()
     h = 31 * h + scheduleAdjust.offs.hashCode()

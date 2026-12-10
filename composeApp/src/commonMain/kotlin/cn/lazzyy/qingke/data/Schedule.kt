@@ -596,6 +596,69 @@ fun List<LessonSlot>.forBlock(week: Int, weekday: Int, block: PeriodBlock): List
     filter { it.weekday == weekday && it.activeIn(week) && it.occupiesBlock(block) }
         .sortedBy { periodSortKey(it.period) }
 
+/** 查找该星期该节次块上「非本周」的课程（排除本周已在该格上课的同一门课，并按课程去重），供周课表淡色预览用。 */
+fun List<LessonSlot>.nonCurrentWeekForBlock(week: Int, weekday: Int, block: PeriodBlock): List<LessonSlot> {
+    val activeKeys = filter { it.weekday == weekday && it.activeIn(week) && it.occupiesBlock(block) }
+        .map { it.courseId.ifBlank { it.courseName } }
+        .toSet()
+    return filter {
+        it.weekday == weekday &&
+            !it.activeIn(week) &&
+            it.occupiesBlock(block) &&
+            it.courseId.ifBlank { it.courseName } !in activeKeys
+    }
+        .sortedBy { periodSortKey(it.period) }
+        .distinctBy { it.courseId.ifBlank { it.courseName } }
+}
+
+data class CourseSearchHit(
+    val detail: CourseDetail,
+    val alias: String,
+    val note: String,
+    val matchHint: String,
+)
+
+/** 全局搜索课表课程（支持课名、缩写、课程号、教师、教室、教室缩写、备注与星期）。 */
+fun searchCourses(snapshot: AppSnapshot, rawQuery: String): List<CourseSearchHit> {
+    val query = rawQuery.trim()
+    val settings = snapshot.settings
+    val courses = uniqueCourses(snapshot.allSlots())
+        .sortedBy { it.courseName.ifBlank { it.courseId } }
+    if (query.isEmpty()) {
+        return courses.map { detail ->
+            CourseSearchHit(
+                detail = detail,
+                alias = settings.courseAliases[detail.courseId].orEmpty().ifBlank { settings.courseAliases[detail.courseName].orEmpty() },
+                note = settings.courseNoteFor(detail.courseId, detail.courseName),
+                matchHint = "",
+            )
+        }
+    }
+    return courses.mapNotNull { detail ->
+        val alias = settings.courseAliases[detail.courseId].orEmpty()
+            .ifBlank { settings.courseAliases[detail.courseName].orEmpty() }
+        val note = settings.courseNoteFor(detail.courseId, detail.courseName)
+        val roomAliases = detail.slots
+            .mapNotNull { slot -> settings.roomAliases[slot.room.trim()]?.takeIf { it.isNotBlank() } }
+            .distinct()
+        val teachers = detail.teacher.ifBlank {
+            detail.slots.map { it.teacher }.filter { it.isNotBlank() }.distinct().joinToString("、")
+        }
+        val hint = when {
+            detail.courseName.contains(query, ignoreCase = true) -> ""
+            alias.contains(query, ignoreCase = true) -> "缩写：$alias"
+            detail.rooms.contains(query, ignoreCase = true) -> "教室匹配"
+            roomAliases.any { it.contains(query, ignoreCase = true) } -> "教室缩写：${roomAliases.first { it.contains(query, ignoreCase = true) }}"
+            teachers.contains(query, ignoreCase = true) -> "教师：$teachers"
+            note.contains(query, ignoreCase = true) -> "备注：$note"
+            detail.courseId.contains(query, ignoreCase = true) -> "课程号：${detail.courseId}"
+            detail.times.contains(query, ignoreCase = true) || detail.weeks.contains(query, ignoreCase = true) -> "时间匹配"
+            else -> return@mapNotNull null
+        }
+        CourseSearchHit(detail = detail, alias = alias, note = note, matchHint = hint)
+    }
+}
+
 fun applicableAdjust(settings: AppSettings, adjust: CloudScheduleAdjust): CloudScheduleAdjust {
     if (!settings.autoPullScheduleAdjust) return CloudScheduleAdjust()
     if (settings.school() != School.Gzus) return CloudScheduleAdjust()

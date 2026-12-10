@@ -1,30 +1,46 @@
 package cn.lazzyy.qingke.ui.grades
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.GradeItem
+import cn.lazzyy.qingke.data.ScoreDistribution
+import cn.lazzyy.qingke.data.TermGpaPoint
 import cn.lazzyy.qingke.data.currentTermKey
+import cn.lazzyy.qingke.data.filterGrades
 import cn.lazzyy.qingke.data.formatGpa
+import cn.lazzyy.qingke.data.formatGradeTermLabel
 import cn.lazzyy.qingke.data.formatScore
 import cn.lazzyy.qingke.data.gradeTermKey
 import cn.lazzyy.qingke.data.inTerm
@@ -33,6 +49,8 @@ import cn.lazzyy.qingke.data.numericScore
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedGpa
 import cn.lazzyy.qingke.data.summarizeGpa
+import cn.lazzyy.qingke.data.summarizeScoreDistribution
+import cn.lazzyy.qingke.data.summarizeTermTrend
 import cn.lazzyy.qingke.data.uniqueCourses
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
@@ -54,8 +72,16 @@ import cn.lazzyy.qingke.ui.components.tabPagePadding
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+
+/** 全部成绩筛选条件：All = 全部学期，Term = 指定学期，Unknown = 未识别学期。 */
+private sealed class GradeTermFilter {
+    data object All : GradeTermFilter()
+    data class Term(val key: Pair<Int, Int>) : GradeTermFilter()
+    data object Unknown : GradeTermFilter()
+}
 
 @Composable
 fun GradesScreen(
@@ -69,6 +95,8 @@ fun GradesScreen(
         snapshot.grades.filter { it.score.isNotBlank() || it.gpa.isNotBlank() }
     }
     val gpa = remember(snapshot.grades) { summarizeGpa(snapshot.grades) }
+    val distribution = remember(scored) { summarizeScoreDistribution(scored) }
+    val termTrend = remember(scored) { summarizeTermTrend(scored) }
     // 进度条要比的是本学期：拿全部学年的已修学分去除本学期计划学分没有意义。
     // 还要按学期筛：重修课本学期没出分时，上学期那条旧成绩不能算进「本学期」。
     val termGrades = remember(snapshot.grades, courses, snapshot.settings.yearCode, snapshot.settings.termCode) {
@@ -81,6 +109,9 @@ fun GradesScreen(
     val jwxt = snapshot.resolved().jwxtName
     val loggedIn = snapshot.session.loggedIn
     val goLogin: () -> Unit = { nav.goTab(TabDest.Mine) }
+
+    val queryState = remember { TextFieldState("") }
+    var termFilter by remember { mutableStateOf<GradeTermFilter>(GradeTermFilter.All) }
 
     Column(
         modifier = Modifier
@@ -137,6 +168,10 @@ fun GradesScreen(
             ),
             onClicks = emptyList(),
         )
+        if (distribution.total > 0 || termTrend.any { it.weightedGpa != null }) {
+            SmallTitle(text = "绩点趋势与成绩分布")
+            GradeAnalyticsCard(distribution = distribution, trend = termTrend)
+        }
         if (courses.isEmpty()) {
             SmallTitle(text = "本学期")
             EmptyState(
@@ -189,39 +224,119 @@ fun GradesScreen(
                 onAction = if (showLogin) goLogin else null,
             )
         } else {
-            // 按学期分组，新学期在前；学期认不出来的归到最后一组，组内保持教务原顺序。
-            // 组标题带上该学期的加权绩点，比每行重复写学期名省地方。
-            val termGroups = remember(scored) {
+            val allTermKeys = remember(scored) {
                 scored.groupBy { gradeTermKey(it.term) }
                     .entries
                     .sortedByDescending { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: -1 }
+                    .map { entry ->
+                        val filter = entry.key?.let { GradeTermFilter.Term(it) } ?: GradeTermFilter.Unknown
+                        val label = formatGradeTermLabel(entry.key, entry.value.map { it.term }.distinct().singleOrNull().orEmpty())
+                        filter to label
+                    }
             }
-            termGroups.forEach { entry ->
-                val items = entry.value
-                val groupGpa = summarizeGpa(items).weighted
-                SmallTitle(
-                    text = listOfNotNull(
-                        // 认不出的学期可能混着好几种写法，那就不挑其中一个当标题。
-                        termLabel(entry.key, items.map { it.term }.distinct().singleOrNull().orEmpty()),
-                        groupGpa?.let { "绩点 ${formatGpa(it)}" },
-                        "${items.size} 门",
-                    ).joinToString(" · "),
+            val query = queryState.text.toString().trim()
+            val filteredScored = remember(scored, termFilter, query) {
+                filterGrades(
+                    grades = scored,
+                    selectedTermKey = (termFilter as? GradeTermFilter.Term)?.key,
+                    unknownTermOnly = termFilter is GradeTermFilter.Unknown,
+                    query = query,
                 )
-                ListGroup(
-                    rows = items.map { item ->
-                        ListRow(
-                            title = item.courseName.ifBlank { item.courseId.ifBlank { "未命名课程" } },
-                            summary = listOfNotNull(
-                                item.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
-                                item.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
-                                item.assess.takeIf { it.isNotBlank() },
-                            ).joinToString(" · "),
-                            badge = item.score.ifBlank { "已出分" },
-                            tone = scoreTone(item),
-                            onClick = item.courseId.ifBlank { item.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
+            }
+
+            SmallTitle(text = "筛选与搜索")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    state = queryState,
+                    label = "搜课程名、课程号或分数…",
+                    inputTransformation = InputTransformation.maxLengthTrim(32),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.weight(1f),
+                )
+                if (query.isNotEmpty()) {
+                    Text(
+                        "清空",
+                        modifier = Modifier
+                            .padding(start = Space.s)
+                            .clip(Radius.small)
+                            .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
+                            .padding(horizontal = Space.s, vertical = Space.xs),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
+            }
+            if (allTermKeys.size > 1) {
+                Spacer(Modifier.height(Space.s))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Inset.page),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    FilterChip(
+                        label = "全部学期",
+                        selected = termFilter is GradeTermFilter.All,
+                        onClick = { termFilter = GradeTermFilter.All },
+                    )
+                    allTermKeys.forEach { (filter, label) ->
+                        FilterChip(
+                            label = label,
+                            selected = termFilter == filter,
+                            onClick = { termFilter = filter },
                         )
+                    }
+                }
+            }
+
+            if (filteredScored.isEmpty()) {
+                Spacer(Modifier.height(Space.m))
+                EmptyState(
+                    title = "没有匹配的成绩",
+                    detail = "换个关键词或切换学期筛选试试",
+                    actionText = "重置筛选",
+                    onAction = {
+                        queryState.setTextAndPlaceCursorAtEnd("")
+                        termFilter = GradeTermFilter.All
                     },
                 )
+            } else {
+                // 按学期分组，新学期在前；学期认不出来的归到最后一组，组内保持教务原顺序。
+                val termGroups = remember(filteredScored) {
+                    filteredScored.groupBy { gradeTermKey(it.term) }
+                        .entries
+                        .sortedByDescending { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: -1 }
+                }
+                termGroups.forEach { entry ->
+                    val items = entry.value
+                    val groupGpa = summarizeGpa(items).weighted
+                    SmallTitle(
+                        text = listOfNotNull(
+                            formatGradeTermLabel(entry.key, items.map { it.term }.distinct().singleOrNull().orEmpty()),
+                            groupGpa?.let { "绩点 ${formatGpa(it)}" },
+                            "${items.size} 门",
+                        ).joinToString(" · "),
+                    )
+                    ListGroup(
+                        rows = items.map { item ->
+                            ListRow(
+                                title = item.courseName.ifBlank { item.courseId.ifBlank { "未命名课程" } },
+                                summary = listOfNotNull(
+                                    item.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
+                                    item.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+                                    item.assess.takeIf { it.isNotBlank() },
+                                ).joinToString(" · "),
+                                badge = item.score.ifBlank { "已出分" },
+                                tone = scoreTone(item),
+                                onClick = item.courseId.ifBlank { item.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
+                            )
+                        },
+                    )
+                }
             }
         }
         if (snapshot.practices.isNotEmpty()) {
@@ -239,9 +354,122 @@ fun GradesScreen(
     }
 }
 
-/** 学期组标题：认得出的统一写成「2025-2026 第1学期」，认不出的原样显示。 */
-private fun termLabel(key: Pair<Int, Int>?, raw: String): String =
-    if (key != null) "${key.first}-${key.first + 1} 第${key.second}学期" else raw.ifBlank { "其他学期" }
+@Composable
+private fun FilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val primary = MiuixTheme.colorScheme.primary
+    Text(
+        label,
+        modifier = Modifier
+            .clip(Radius.pill)
+            .background(if (selected) primary else MiuixTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Space.m, vertical = 6.dp),
+        style = MiuixTheme.textStyles.footnote1,
+        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun GradeAnalyticsCard(
+    distribution: ScoreDistribution,
+    trend: List<TermGpaPoint>,
+) {
+    val muted = Tone.muted()
+    val primary = MiuixTheme.colorScheme.primary
+    val trendPoints = trend.filter { it.weightedGpa != null }
+    val scaleMax = maxOf(4.0, trendPoints.maxOfOrNull { it.weightedGpa ?: 0.0 } ?: 4.0)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+        insideMargin = Inset.card,
+    ) {
+        if (distribution.total > 0) {
+            Text("分数段分布 · ${distribution.total} 门", style = MiuixTheme.textStyles.footnote1, color = muted)
+            Spacer(Modifier.height(Space.s))
+            val tiers = listOf(
+                Triple("90+", distribution.excellent, Tone.success()),
+                Triple("80–89", distribution.good, primary),
+                Triple("70–79", distribution.medium, MiuixTheme.colorScheme.onBackground.copy(alpha = 0.72f)),
+                Triple("60–69", distribution.pass, Tone.warning()),
+                Triple("<60", distribution.fail, Tone.danger()),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                tiers.forEach { (label, count, color) ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(Radius.small)
+                            .background(color.copy(alpha = if (count > 0) 0.12f else 0.05f))
+                            .padding(vertical = Space.s),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            count.toString(),
+                            style = MiuixTheme.textStyles.main,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (count > 0) color else muted.copy(alpha = 0.6f),
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            label,
+                            fontSize = Type.tiny,
+                            color = muted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        if (trendPoints.isNotEmpty()) {
+            if (distribution.total > 0) Spacer(Modifier.height(Space.m))
+            Text("各学期加权绩点", style = MiuixTheme.textStyles.footnote1, color = muted)
+            Spacer(Modifier.height(Space.s))
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                trendPoints.forEach { point ->
+                    val value = point.weightedGpa ?: return@forEach
+                    val ratio = (value / scaleMax).toFloat().coerceIn(0f, 1f)
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                point.label,
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(Space.s))
+                            Text(
+                                "${formatGpa(value)} · ${formatScore(point.credits)}学分",
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight = FontWeight.Medium,
+                                color = primary,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        ProgressTrack(
+                            progress = ratio,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = primary,
+                            trackColor = primary.copy(alpha = 0.14f),
+                            height = 6.dp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** 分数着色：90 以上 / 优秀标绿，不及格标红，其余正常色。 */
 private fun scoreTone(item: GradeItem): BadgeTone {

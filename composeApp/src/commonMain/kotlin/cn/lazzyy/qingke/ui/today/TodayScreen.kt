@@ -268,6 +268,7 @@ fun TodayScreen(
             val nowMinutes = now.hour * 60 + now.minute
             TodayTimeline(
                 customTintHex = snapshot.settings.courseTintHex,
+                courseColors = snapshot.settings.courseColors,
                 rows = todaySlots.map { slot ->
                     val range = if (hasClock) school.clockRangeOf(slot.period) else ""
                     val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)

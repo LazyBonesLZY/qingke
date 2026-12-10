@@ -219,6 +219,18 @@ fun ThemeSettingsScreen(
                     checked = settings.compactTimetable,
                     onCheckedChange = { v -> onUpdate { it.copy(compactTimetable = v) } },
                 )
+                SwitchPreference(
+                    title = "显示非本周课程",
+                    summary = if (settings.showNonCurrentWeekCourses) "空节次以淡色卡片展示其他周次的课程" else "仅展示当前教学周的课程",
+                    checked = settings.showNonCurrentWeekCourses,
+                    onCheckedChange = { v -> onUpdate { it.copy(showNonCurrentWeekCourses = v) } },
+                )
+                SwitchPreference(
+                    title = "课表网格参考线",
+                    summary = if (settings.showTimetableGridLines) "空节次显示淡色细框，便于核对节次与星期" else "隐藏空节次边框，视觉更简洁",
+                    checked = settings.showTimetableGridLines,
+                    onCheckedChange = { v -> onUpdate { it.copy(showTimetableGridLines = v) } },
+                )
             }
         }
         item(key = "title-tint") { SmallTitle(text = "课程色块") }

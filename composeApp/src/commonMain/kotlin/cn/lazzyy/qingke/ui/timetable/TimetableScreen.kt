@@ -77,6 +77,7 @@ import cn.lazzyy.qingke.data.adjustDayLabel
 import cn.lazzyy.qingke.data.HolidayCalendar
 import cn.lazzyy.qingke.data.chip
 import cn.lazzyy.qingke.data.forDate
+import cn.lazzyy.qingke.data.nonCurrentWeekForBlock
 import cn.lazzyy.qingke.data.occupiesBlock
 import cn.lazzyy.qingke.data.formatMonthDayRange
 import cn.lazzyy.qingke.data.formatYearMonth
@@ -211,10 +212,45 @@ private fun parseHexColor(hex: String): Color? {
 private fun autoInk(tint: Color, backdrop: Color): Color =
     if (tint.compositeOver(backdrop).luminance() > 0.6f) CourseInkLight else CourseInkDark
 
-/** 课程色块底色：settings.courseTintHex 非空时全局覆盖，否则按 key 哈希取默认调色板，再套 settings.courseTintAlpha。 */
+/** 浅色单课色板 hex 到深色对应色块的映射，确保深色模式下单课配色依然柔和耐看。 */
+private val LightHexToDarkTint = mapOf(
+    "DCE9FF" to Color(0xFF2B4570),
+    "D8F3E4" to Color(0xFF2A5340),
+    "FFE6CC" to Color(0xFF6A4A28),
+    "EADBFF" to Color(0xFF4A3868),
+    "FFD9D6" to Color(0xFF6A3836),
+    "D4F1F6" to Color(0xFF2A5358),
+    "DDE1FF" to Color(0xFF3A4070),
+    "FFF1C7" to Color(0xFF6A5A28),
+    "FFDCEA" to Color(0xFF6A3A50),
+    "D8F0D4" to Color(0xFF3A5336),
+)
+
+/**
+ * 课程色块底色优先级：
+ * 1) settings.courseTintHex 全局底色（非空时覆盖全部课程）；
+ * 2) settings.courseColors[key] 单门课自定义底色（深色模式自动适配柔和深色）；
+ * 3) 按 key 哈希取默认 10 色调色板。
+ */
 private fun resolveTint(settings: AppSettings, key: String, dark: Boolean): Color {
-    val hex = settings.courseTintHex
-    val base = if (hex.isNotBlank()) parseHexColor(hex) ?: courseTint(key, dark) else courseTint(key, dark)
+    val globalHex = settings.courseTintHex
+    val base = if (globalHex.isNotBlank()) {
+        parseHexColor(globalHex) ?: courseTint(key, dark)
+    } else {
+        val perCourse = settings.courseColors[key]?.trim().orEmpty()
+        if (perCourse.isNotBlank()) {
+            val norm = perCourse.removePrefix("#").uppercase()
+            if (dark) {
+                LightHexToDarkTint[norm]
+                    ?: parseHexColor(perCourse)?.let { lerp(it, Color(0xFF1F2430), 0.55f) }
+                    ?: courseTint(key, true)
+            } else {
+                parseHexColor(perCourse) ?: courseTint(key, false)
+            }
+        } else {
+            courseTint(key, dark)
+        }
+    }
     return base.copy(alpha = settings.courseTintAlpha.coerceIn(0.2f, 1f))
 }
 
@@ -422,6 +458,10 @@ fun TimetableScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.xs),
                         horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End),
                     ) {
+                        PillAction(
+                            text = "搜索",
+                            onClick = { nav.open(Route.CourseSearch) },
+                        )
                         PillAction(
                             text = "＋加课",
                             onClick = { nav.open(Route.CustomCourses) },
@@ -1173,6 +1213,21 @@ private fun ColumnScope.WeekGrid(
                 val dayRuns = remember(dayColumns, blocks) {
                     dayColumns.map { runsForDay(it, blocks) }
                 }
+                val viewWeek = teachingWeekOn(monday, settings, today)
+                val ghostByDayBlock = remember(slots, viewWeek, visibleDays, blocks, settings.showNonCurrentWeekCourses) {
+                    if (!settings.showNonCurrentWeekCourses) {
+                        emptyMap()
+                    } else {
+                        buildMap<Pair<Int, Int>, List<LessonSlot>> {
+                            for (weekday in visibleDays) {
+                                blocks.forEachIndexed { blockIdx, block ->
+                                    val ghosts = slots.nonCurrentWeekForBlock(viewWeek, weekday, block)
+                                    if (ghosts.isNotEmpty()) put(weekday to blockIdx, ghosts)
+                                }
+                            }
+                        }
+                    }
+                }
                 // 行高按**实测**的网格体高度反算。表头会因节假日/调课标记变高，
                 // 拿估算值去减会把最后一行挤出去，所以这里用 weight 拿到真实剩余高度。
                 BoxWithConstraints(
@@ -1262,9 +1317,16 @@ private fun ColumnScope.WeekGrid(
                                     ),
                                 verticalArrangement = Arrangement.spacedBy(cellGap),
                             ) {
+                                var blockIdx = 0
                                 dayRuns[weekday - 1].forEach { run ->
+                                    val ghosts = if (run.slots.isEmpty() && settings.showNonCurrentWeekCourses) {
+                                        ghostByDayBlock[weekday to blockIdx].orEmpty()
+                                    } else {
+                                        emptyList()
+                                    }
                                     WeekCell(
                                         slots = run.slots,
+                                        ghostSlots = ghosts,
                                         shape = shape,
                                         aliases = aliases,
                                         roomAliases = settings.roomAliases,
@@ -1275,6 +1337,7 @@ private fun ColumnScope.WeekGrid(
                                             .height(blockHeight * run.span + cellGap * (run.span - 1)),
                                         onOpen = onOpen,
                                     )
+                                    blockIdx += run.span
                                 }
                             }
                         }
@@ -1288,6 +1351,7 @@ private fun ColumnScope.WeekGrid(
 @Composable
 private fun WeekCell(
     slots: List<LessonSlot>,
+    ghostSlots: List<LessonSlot> = emptyList(),
     shape: Shape,
     aliases: Map<String, String>,
     roomAliases: Map<String, String>,
@@ -1298,6 +1362,56 @@ private fun WeekCell(
 ) {
     val first = slots.firstOrNull()
     if (first == null) {
+        val ghost = ghostSlots.firstOrNull()
+        if (ghost != null && settings.showNonCurrentWeekCourses) {
+            val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.24f)
+            val muted = Tone.muted()
+            val nameSize = if (compact) GridType.nameCompact else GridType.name
+            val metaSize = if (compact) GridType.metaCompact else GridType.meta
+            Box(
+                modifier = modifier
+                    .clip(shape)
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f))
+                    .border(0.75.dp, outline, shape)
+                    .clickable { onOpen(ghostSlots) }
+                    .padding(horizontal = if (compact) 2.dp else 3.dp, vertical = if (compact) 2.dp else Space.xs),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        "非本周",
+                        fontSize = metaSize,
+                        lineHeight = metaSize * 1.15f,
+                        color = muted.copy(alpha = 0.65f),
+                        maxLines = 1,
+                    )
+                    compactCourseLines(ghost.courseName, aliases, ghost.courseId).take(1).forEach { line ->
+                        Text(
+                            line,
+                            fontSize = nameSize,
+                            fontWeight = FontWeight.Medium,
+                            color = muted.copy(alpha = 0.78f),
+                            lineHeight = nameSize * 1.15f,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            return
+        }
+        if (settings.showTimetableGridLines) {
+            Box(
+                modifier = modifier
+                    .clip(shape)
+                    .border(0.5.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.16f), shape),
+            )
+            return
+        }
         // 空格子不画底色：只留网格节奏，课程色块才是视觉主角。
         Spacer(modifier)
         return

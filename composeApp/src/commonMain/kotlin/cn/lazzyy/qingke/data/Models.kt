@@ -189,8 +189,16 @@ data class AppSettings(
     val compactTimetable: Boolean = true,
     /** 周课表默认只显示周一到周五；用户可以随时展开周末，此选项会持久化。 */
     val showWeekend: Boolean = false,
+    /** 课表网格里以淡色显示非本周课程，方便预览其他周次安排。 */
+    val showNonCurrentWeekCourses: Boolean = false,
+    /** 课表空节次显示淡色参考网格线。 */
+    val showTimetableGridLines: Boolean = false,
     /** 课程色块圆角半径（dp，4~14）。 */
     val courseCornerRadius: Float = 8f,
+    /** 单门课程自定义底色（#RRGGBB），键为 courseId（缺则 courseName）。 */
+    val courseColors: Map<String, String> = emptyMap(),
+    /** 单门课程个人备注（作业/考试/要求等），键为 courseId（缺则 courseName）。 */
+    val courseNotes: Map<String, String> = emptyMap(),
     /** 用户手动添加的自定义课程，独立于教务同步课表，不会在同步时被覆盖。 */
     val customSlots: List<LessonSlot> = emptyList(),
     /** 首页轻提示：换教室、临近考试、课程较满时才出现；不产生通知和网络请求。 */
@@ -335,6 +343,14 @@ fun AppSettings.resolvedCourseCornerRadius(): Float = courseCornerRadius.coerceI
 fun AppSettings.resolvedWallpaperBlur(): Float = wallpaperBlur.coerceIn(0f, 24f)
 
 fun AppSettings.resolvedWallpaperDim(): Float = wallpaperDim.coerceIn(0f, 0.6f)
+
+fun AppSettings.courseColorFor(courseId: String, courseName: String = ""): String =
+    courseColors[courseId]?.trim().orEmpty()
+        .ifBlank { courseColors[courseName]?.trim().orEmpty() }
+
+fun AppSettings.courseNoteFor(courseId: String, courseName: String = ""): String =
+    courseNotes[courseId]?.trim().orEmpty()
+        .ifBlank { courseNotes[courseName]?.trim().orEmpty() }
 
 @Serializable
 data class ScheduleShift(

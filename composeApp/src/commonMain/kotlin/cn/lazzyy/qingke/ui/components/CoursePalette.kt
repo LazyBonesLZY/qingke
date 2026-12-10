@@ -6,7 +6,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -120,22 +119,22 @@ private val CourseSwatches = listOf(
     ),
     // 4: 柑橘暖阳 Apricot (~42°)
     CourseSwatch(
-        lightHue = Color(0xFFFFBE3B),
-        darkHue = Color(0xFFFFD166),
+        lightHue = Color(0xFFFFB830),
+        darkHue = Color(0xFFFFCE5C),
         lightInk = Color(0xFF613B05),
         darkInk = Color(0xFFFFFBF0),
         lightAccent = Color(0xFFE89E14),
-        darkAccent = Color(0xFFFFDC85),
+        darkAccent = Color(0xFFFFDA78),
         legacyLightHex = "FFF1C7",
     ),
     // 5: 蜜桃珊瑚 Peach (~18°)
     CourseSwatch(
-        lightHue = Color(0xFFFF8656),
-        darkHue = Color(0xFFFFA580),
-        lightInk = Color(0xFF6B2A10),
-        darkInk = Color(0xFFFFF6F2),
-        lightAccent = Color(0xFFED6936),
-        darkAccent = Color(0xFFFFB899),
+        lightHue = Color(0xFFFF7D5C),
+        darkHue = Color(0xFFFF8F75),
+        lightInk = Color(0xFF6B2414),
+        darkInk = Color(0xFFFFF5F2),
+        lightAccent = Color(0xFFED6140),
+        darkAccent = Color(0xFFFFA894),
         legacyLightHex = "FFE6CC",
     ),
     // 6: 蔷薇莓红 Rose (~346°)
@@ -398,15 +397,15 @@ private fun buildVisualToneForStyle(
 
     return when (style) {
         COURSE_STYLE_FROSTED -> {
-            // 轻透磨砂：极薄空气雾感，顶部清透微亮，底部轻染一抹冰晶柔色，配合细色条一眼辨识。
+            // 轻透磨砂（默认）：极度干净克制的均匀雾面玻璃底 + 左侧/顶部柔和细色条，彻底告别生硬双色渐变。
             val frostVeil = if (dark) {
-                Color(0xFFEEF5FF).copy(alpha = 0.055f * alpha)
+                Color.White.copy(alpha = 0.045f * alpha)
             } else {
-                Color.White.copy(alpha = 0.74f * alpha)
+                Color.White.copy(alpha = 0.86f * alpha)
             }
-            val fillTop = hue.copy(alpha = (if (dark) 0.08f else 0.05f) * alpha)
-            val fillMid = hue.copy(alpha = (if (dark) 0.13f else 0.08f) * alpha)
-            val fillBottom = hue.copy(alpha = (if (dark) 0.22f else 0.14f) * alpha)
+            val fillTop = hue.copy(alpha = (if (dark) 0.11f else 0.085f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.115f else 0.09f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.125f else 0.105f) * alpha)
             val sampleColor = fillMid.compositeOver(frostVeil)
             val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
             CourseVisualTone(
@@ -416,12 +415,8 @@ private fun buildVisualToneForStyle(
                 fillMid = fillMid,
                 fillBottom = fillBottom,
                 frostVeil = frostVeil,
-                topSheen = if (dark) {
-                    Color.White.copy(alpha = 0.09f * alpha)
-                } else {
-                    Color.White.copy(alpha = 0.55f * alpha)
-                },
-                lightHairline = hue.copy(alpha = (if (dark) 0.18f else 0.18f) * alpha),
+                topSheen = Color.Transparent,
+                lightHairline = hue.copy(alpha = (if (dark) 0.16f else 0.16f) * alpha),
                 defaultInk = ink,
                 metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
                 accent = accent,
@@ -432,7 +427,7 @@ private fun buildVisualToneForStyle(
         COURSE_STYLE_SOLID -> {
             // 经典纯色：清亮柔和的马卡龙平涂，干净利落。
             val flat = if (dark) {
-                lerp(Color(0xFF1A1E2A), hue, 0.32f).copy(alpha = alpha)
+                lerp(Color(0xFF1A1E2A), hue, 0.30f).copy(alpha = alpha)
             } else {
                 lerp(Color(0xFFFFFFFF), hue, 0.22f).copy(alpha = alpha)
             }
@@ -454,16 +449,17 @@ private fun buildVisualToneForStyle(
             )
         }
         else -> {
-            // 柔光玻璃（默认）：对齐 SleepDown 晶透柔光美学——
-            // 顶部极度清透，往下自然渐盈出清亮粉彩光泽 + 顶沿细白玻璃反光 + Miuix 原生双光源高光边。
+            // 柔光玻璃：纯粹通透的均匀染色玻璃质感——
+            // 深色零灰雾、零诡异双色强渐变，以清润均匀低饱和色纱配合 Miuix 双光源玻璃边光呈现高级通透感；
+            // 浅色采用清雅粉彩晶纱；壁纸模式自动走 Miuix 原生实时玻璃折射。
             val frostVeil = if (dark) {
-                Color(0xFFEEF5FF).copy(alpha = 0.07f * alpha)
+                Color.Transparent
             } else {
-                Color.White.copy(alpha = 0.72f * alpha)
+                Color.White.copy(alpha = 0.80f * alpha)
             }
-            val fillTop = hue.copy(alpha = (if (dark) 0.14f else 0.09f) * alpha)
-            val fillMid = hue.copy(alpha = (if (dark) 0.24f else 0.16f) * alpha)
-            val fillBottom = hue.copy(alpha = (if (dark) 0.38f else 0.27f) * alpha)
+            val fillTop = hue.copy(alpha = (if (dark) 0.23f else 0.14f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.20f else 0.16f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.18f else 0.19f) * alpha)
             val sampleColor = fillMid.compositeOver(frostVeil)
             val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
             CourseVisualTone(
@@ -474,11 +470,11 @@ private fun buildVisualToneForStyle(
                 fillBottom = fillBottom,
                 frostVeil = frostVeil,
                 topSheen = if (dark) {
-                    Color.White.copy(alpha = 0.13f * alpha)
+                    Color.White.copy(alpha = 0.035f * alpha)
                 } else {
-                    Color.White.copy(alpha = 0.68f * alpha)
+                    Color.White.copy(alpha = 0.26f * alpha)
                 },
-                lightHairline = hue.copy(alpha = 0.20f * alpha),
+                lightHairline = hue.copy(alpha = 0.18f * alpha),
                 defaultInk = ink,
                 metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
                 accent = accent,
@@ -594,37 +590,24 @@ internal fun Modifier.courseCardSurface(
         }
     }
 
-    // 纯色背景高性能晶透柔光 / 轻透磨砂路径：零离屏模糊，保持 HorizontalPager 60fps 丝滑。
+    // 纯色背景高性能轻透磨砂 / 柔光玻璃路径：零离屏模糊，保持 HorizontalPager 60fps 丝滑。
     val isFrosted = visual.style == COURSE_STYLE_FROSTED
-    val bottomLitGradient = Brush.verticalGradient(
+    val tintBrush = Brush.verticalGradient(
         0f to visual.fillTop,
-        0.52f to visual.fillMid,
+        0.5f to visual.fillMid,
         1f to visual.fillBottom,
     )
     return this
         .clip(shape)
         .background(visual.frostVeil)
-        .background(bottomLitGradient)
+        .background(tintBrush)
         .drawWithContent {
-            // 顶部极轻盈的玻璃镜面掠光（营造通透空气感，绝不闷灰）
+            // 仅在柔光玻璃保留极克制的顶沿微反光，彻底去除发灰顶雾与底部霓虹聚光灯。
             if (visual.topSheen.alpha > 0.005f) {
                 drawRect(
                     brush = Brush.verticalGradient(
                         0f to visual.topSheen,
-                        0.42f to Color.Transparent,
-                    ),
-                )
-            }
-            // 柔光玻璃底部微弱自发光晕，让色块轻盈浮起
-            if (!isFrosted && visual.alpha > 0.25f) {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            visual.hue.copy(alpha = (if (dark) 0.16f else 0.10f) * visual.alpha),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 1.05f),
-                        radius = (size.width * 1.05f).coerceAtLeast(1f),
+                        0.32f to Color.Transparent,
                     ),
                 )
             }
@@ -636,9 +619,9 @@ internal fun Modifier.courseCardSurface(
             size = GlassEdgeSize.Small,
             frosted = isFrosted,
             alpha = (if (isFrosted) {
-                if (dark) 0.78f else 0.72f
+                if (dark) 0.66f else 0.62f
             } else {
-                if (dark) 0.90f else 0.82f
+                if (dark) 0.78f else 0.72f
             }) * visual.alpha,
             lightOutlineHint = visual.lightHairline,
         )

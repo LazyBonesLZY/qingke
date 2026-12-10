@@ -137,7 +137,7 @@ class DailyCareTest {
         )
         assertEquals("夜深了，早点休息", calmNight?.title)
 
-        // 周六无课：弹出周末耍起提示。
+        // 周六无课：弹出周末耍起提示，并自动填入下周第一节课信息。
         val saturday = LocalDate(2026, 11, 21)
         val weekendHint = smartDailyCareHint(
             snapshot = snap,
@@ -147,5 +147,19 @@ class DailyCareTest {
             now = LocalDateTime(saturday, LocalTime(11, 0)),
         )
         assertEquals(CareMood.Weekend, weekendHint?.mood)
+        assertTrue(weekendHint!!.detail.contains("晚课高数") || weekendHint.detail.contains("早课英语"))
+
+        // 毒舌杂鱼风格（notice.json mesugaki 池）：课前 25 分钟触发 upcoming 催课并正确替换所有占位符。
+        val mesugakiSnap = snap.copy(settings = snap.settings.copy(careToneMode = CARE_TONE_MESUGAKI))
+        val upcomingHint = smartDailyCareHint(
+            snapshot = mesugakiSnap,
+            todaySlots = listOf(tuesdayEarly),
+            hero = tuesdayEarly,
+            inClass = false,
+            now = LocalDateTime(LocalDate(2026, 11, 17), LocalTime(8, 35)),
+        )
+        assertTrue(upcomingHint != null)
+        assertTrue(!upcomingHint.detail.contains("{时间}") && !upcomingHint.detail.contains("{地点}") && !upcomingHint.detail.contains("{课程}") && !upcomingHint.detail.contains("{倒计时}"))
+        assertTrue(upcomingHint.detail.contains("早课英语"))
     }
 }

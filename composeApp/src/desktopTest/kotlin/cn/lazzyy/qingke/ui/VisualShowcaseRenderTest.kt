@@ -63,6 +63,14 @@ class VisualShowcaseRenderTest {
         renderPreview("showcase-timetable-frosted-light", frostedLight) {
             TimetableScreen(frostedLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
         }
+        val softGlassDark = base.copy(settings = base.settings.copy(courseCardStyle = COURSE_STYLE_SOFT_GLASS))
+        renderPreview("showcase-timetable-softglass-dark", softGlassDark) {
+            TimetableScreen(softGlassDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val softGlassLight = lightFive.copy(settings = lightFive.settings.copy(courseCardStyle = COURSE_STYLE_SOFT_GLASS))
+        renderPreview("showcase-timetable-softglass-light", softGlassLight) {
+            TimetableScreen(softGlassLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
         val wallpaperDark = base.copy(
             settings = base.settings.copy(
                 backgroundMode = BACKGROUND_CUSTOM,

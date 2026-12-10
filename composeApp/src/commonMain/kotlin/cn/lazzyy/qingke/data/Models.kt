@@ -138,6 +138,7 @@ const val LIVE_STYLE_ISLAND = "island"
 const val LIVE_STYLE_NATIVE = "native"
 const val LIVE_STYLE_STANDARD = "standard"
 const val CARE_TONE_FUN = "fun"
+const val CARE_TONE_MESUGAKI = "mesugaki"
 const val CARE_TONE_CALM = "calm"
 const val QUIET_MODE_SILENT = "silent"
 const val QUIET_MODE_VIBRATE = "vibrate"
@@ -214,8 +215,8 @@ data class AppSettings(
     val showTimetableGridLines: Boolean = false,
     /** 课程色块圆角半径（dp，4~14）。 */
     val courseCornerRadius: Float = 8f,
-    /** 课程色块材质：soft_glass 柔光玻璃、frosted 轻透磨砂、solid 经典纯色。 */
-    val courseCardStyle: String = COURSE_STYLE_SOFT_GLASS,
+    /** 课程色块材质：frosted 轻透磨砂（默认）、soft_glass 柔光玻璃、solid 经典纯色。 */
+    val courseCardStyle: String = COURSE_STYLE_FROSTED,
     /** 单门课程自定义底色（#RRGGBB），键为 courseId（缺则 courseName）。 */
     val courseColors: Map<String, String> = emptyMap(),
     /** 单门课程个人备注（作业/考试/要求等），键为 courseId（缺则 courseName）。 */
@@ -224,7 +225,7 @@ data class AppSettings(
     val customSlots: List<LessonSlot> = emptyList(),
     /** 首页轻提示：换教室、临近考试、课程较满、深夜/周末等场景提醒；不产生额外网络请求。 */
     val dailyCareEnabled: Boolean = true,
-    /** 智能贴士文案风格：fun 趣味整活、calm 简洁正经。 */
+    /** 智能贴士文案风格：fun 趣味整活、mesugaki 毒舌吐槽、calm 简洁正经。 */
     val careToneMode: String = CARE_TONE_FUN,
     /** 独立于 Live 课程通知，每晚智能避开晚课后提醒明日课程。 */
     val tomorrowReminderEnabled: Boolean = false,
@@ -358,8 +359,11 @@ fun AppSettings.resolvedLiveStyleMode(): String = when (liveStyleMode) {
     else -> LIVE_STYLE_AUTO
 }
 
-fun AppSettings.resolvedCareToneMode(): String =
-    if (careToneMode == CARE_TONE_CALM) CARE_TONE_CALM else CARE_TONE_FUN
+fun AppSettings.resolvedCareToneMode(): String = when (careToneMode) {
+    CARE_TONE_CALM -> CARE_TONE_CALM
+    CARE_TONE_MESUGAKI -> CARE_TONE_MESUGAKI
+    else -> CARE_TONE_FUN
+}
 
 fun AppSettings.resolvedClassQuietMode(): String =
     if (classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT
@@ -372,8 +376,8 @@ fun AppSettings.resolvedThemeMode(): String = when (themeMode) {
 fun AppSettings.resolvedCourseCornerRadius(): Float = courseCornerRadius.coerceIn(4f, 14f)
 
 fun AppSettings.resolvedCourseCardStyle(): String = when (courseCardStyle) {
-    COURSE_STYLE_FROSTED, COURSE_STYLE_SOLID -> courseCardStyle
-    else -> COURSE_STYLE_SOFT_GLASS
+    COURSE_STYLE_SOFT_GLASS, COURSE_STYLE_SOLID -> courseCardStyle
+    else -> COURSE_STYLE_FROSTED
 }
 
 fun AppSettings.resolvedWallpaperBlur(): Float = wallpaperBlur.coerceIn(0f, 24f)

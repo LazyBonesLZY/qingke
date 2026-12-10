@@ -755,8 +755,8 @@ private val PreviewCourses = listOf(
 private data class CourseStyleChoice(val id: String, val label: String, val summary: String)
 
 private val CourseStyleChoices = listOf(
-    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "Miuix OS4 柔光漫射与双光源玻璃边光，壁纸模式下自动实时折射模糊"),
-    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "极轻薄雾面质感配细色条标识，通透清雅不压视觉"),
+    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "默认推荐 · 极轻薄均匀雾面配柔和色条，深浅色皆清雅耐看"),
+    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "均匀通透染色玻璃配 Miuix 双光源边光，壁纸下自动实时折射模糊"),
     CourseStyleChoice(COURSE_STYLE_SOLID, "经典纯色", "柔和无框哑光平涂，极简干净"),
 )
 

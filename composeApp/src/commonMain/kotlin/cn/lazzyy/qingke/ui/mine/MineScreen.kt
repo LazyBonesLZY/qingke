@@ -54,6 +54,7 @@ import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.AppUpdate
 import cn.lazzyy.qingke.data.CARE_TONE_CALM
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
+import cn.lazzyy.qingke.data.CARE_TONE_MESUGAKI
 import cn.lazzyy.qingke.data.CustomJwxt
 import cn.lazzyy.qingke.data.GZUS_LOGIN_CAS
 import cn.lazzyy.qingke.data.GZUS_LOGIN_JWXT
@@ -88,6 +89,7 @@ import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.InfoCard
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
@@ -115,6 +117,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -987,15 +990,21 @@ private fun RemindSummaryBlock(
             onCheckedChange = onToggleDailyCare,
         )
         ExpandPanel(visible = settings.dailyCareEnabled) {
-            ArrowPreference(
+            val toneModes = listOf(
+                Triple(CARE_TONE_FUN, "趣味整活", "包含校园热梗、轻松吐槽与日常整活"),
+                Triple(CARE_TONE_MESUGAKI, "毒舌杂鱼", "傲娇毒舌催课与睡前唠叨风格"),
+                Triple(CARE_TONE_CALM, "简洁正经", "克制温和的课程与作息提示"),
+            )
+            val toneIndex = toneModes.indexOfFirst { it.first == careTone }.coerceAtLeast(0)
+            GlassDropdownPreference(
                 title = "贴士文案风格",
-                summary = if (careTone == CARE_TONE_FUN) "趣味整活（含热梗与轻松调侃）" else "简洁正经（克制清晰提醒）",
+                summary = toneModes[toneIndex].third,
+                items = toneModes.map { it.second },
+                selectedIndex = toneIndex,
+                backdrop = LocalQingkeGlassBackdrop.current,
                 startAction = { SettingsIconBadge(MiuixIcons.Symbol.Tags, Color(0xFF8255F0)) },
-                endActions = {
-                    StatusTag(if (careTone == CARE_TONE_FUN) "趣味整活" else "简洁正经")
-                },
-                onClick = {
-                    onPickCareTone(if (careTone == CARE_TONE_FUN) CARE_TONE_CALM else CARE_TONE_FUN)
+                onSelectedIndexChange = { idx ->
+                    toneModes.getOrNull(idx)?.let { onPickCareTone(it.first) }
                 },
             )
         }

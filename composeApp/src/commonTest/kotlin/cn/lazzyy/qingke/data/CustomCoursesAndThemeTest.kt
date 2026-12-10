@@ -74,7 +74,7 @@ class CustomCoursesAndThemeTest {
         assertEquals(0f, decoded.resolvedWallpaperBlur())
         assertEquals(0.20f, decoded.resolvedWallpaperDim())
         assertEquals(8f, decoded.resolvedCourseCornerRadius())
-        assertEquals(COURSE_STYLE_SOFT_GLASS, decoded.resolvedCourseCardStyle())
+        assertEquals(COURSE_STYLE_FROSTED, decoded.resolvedCourseCardStyle())
         assertEquals(LIVE_CHIP_COUNTDOWN, decoded.resolvedLiveChipMode())
         assertTrue(decoded.liveDuringClass)
         assertEquals(emptyList(), decoded.customSlots)
@@ -90,9 +90,12 @@ class CustomCoursesAndThemeTest {
         assertEquals(24f, extreme.resolvedWallpaperBlur())
         assertEquals(0f, extreme.resolvedWallpaperDim())
         assertEquals(14f, extreme.resolvedCourseCornerRadius())
-        assertEquals(COURSE_STYLE_SOFT_GLASS, extreme.resolvedCourseCardStyle())
-        assertEquals(COURSE_STYLE_FROSTED, decoded.copy(courseCardStyle = COURSE_STYLE_FROSTED).resolvedCourseCardStyle())
+        assertEquals(COURSE_STYLE_FROSTED, extreme.resolvedCourseCardStyle())
+        assertEquals(COURSE_STYLE_SOFT_GLASS, decoded.copy(courseCardStyle = COURSE_STYLE_SOFT_GLASS).resolvedCourseCardStyle())
         assertEquals(COURSE_STYLE_SOLID, decoded.copy(courseCardStyle = COURSE_STYLE_SOLID).resolvedCourseCardStyle())
+        assertEquals(CARE_TONE_FUN, decoded.resolvedCareToneMode())
+        assertEquals(CARE_TONE_MESUGAKI, decoded.copy(careToneMode = CARE_TONE_MESUGAKI).resolvedCareToneMode())
+        assertEquals(CARE_TONE_CALM, decoded.copy(careToneMode = CARE_TONE_CALM).resolvedCareToneMode())
     }
 
     @Test
@@ -105,9 +108,9 @@ class CustomCoursesAndThemeTest {
         )
         assertEquals(COURSE_STYLE_SOFT_GLASS, soft.style)
         assertFalse(soft.exactSolid)
-        // 柔光玻璃采用顶部通透、底部柔光渐盈的晶透层次
-        assertTrue(soft.fillTop.alpha in 0.10f..0.20f)
-        assertTrue(soft.fillBottom.alpha > soft.fillTop.alpha)
+        // 深色柔光玻璃采用均匀克制的通透染色，彻底去除顶部发灰、底部突兀变亮的强渐变
+        assertTrue(soft.fillTop.alpha in 0.18f..0.28f)
+        assertTrue(kotlin.math.abs(soft.fillTop.alpha - soft.fillBottom.alpha) <= 0.08f)
 
         val frosted = resolveCourseVisualTone(
             settings = AppSettings(courseCardStyle = COURSE_STYLE_FROSTED),

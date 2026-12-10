@@ -35,6 +35,7 @@ import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.CARE_TONE_CALM
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
+import cn.lazzyy.qingke.data.CARE_TONE_MESUGAKI
 import cn.lazzyy.qingke.data.LIVE_CHIP_COUNTDOWN
 import cn.lazzyy.qingke.data.LIVE_CHIP_COURSE
 import cn.lazzyy.qingke.data.LIVE_CHIP_ROOM
@@ -131,8 +132,9 @@ private val QuietModes = listOf(
 )
 
 private val CareToneModes = listOf(
-    Triple(CARE_TONE_FUN, "趣味整活", "包含轻松吐槽与校园热梗"),
-    Triple(CARE_TONE_CALM, "简洁正经", "克制清晰的课程与作息提示"),
+    Triple(CARE_TONE_FUN, "趣味整活", "包含校园热梗、轻松吐槽与日常整活"),
+    Triple(CARE_TONE_MESUGAKI, "毒舌杂鱼", "傲娇毒舌催课与睡前唠叨风格"),
+    Triple(CARE_TONE_CALM, "简洁正经", "克制温和的课程与作息提示"),
 )
 
 @Composable

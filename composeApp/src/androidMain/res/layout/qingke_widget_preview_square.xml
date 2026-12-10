@@ -1,39 +1,105 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 一格课表预览：品牌色小字「下一节」+ 课程名 + 节次 / 教室，与实际渲染层级一致。 -->
+<!-- 2x2 一格课表预览：对齐 SleepDown 方形双卡清单 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_preview_bg"
-    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:fontFamily="sans-serif-medium"
-        android:text="下一节"
-        android:textColor="#3482FF"
-        android:textSize="11sp" />
+        android:text="今日课程"
+        android:textColor="#101521"
+        android:textSize="14sp" />
 
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:background="@drawable/widget_preview_row"
+        android:backgroundTint="#F2F4F8"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp">
+
+        <View
+            android:layout_width="3.5dp"
+            android:layout_height="24dp"
+            android:background="@drawable/widget_preview_dot"
+            android:backgroundTint="#815CF5" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="高等数学"
+                android:textColor="#101521"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="09:00 · H2-510"
+                android:textColor="#88364152"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
         android:layout_marginTop="6dp"
-        android:ellipsize="end"
-        android:fontFamily="sans-serif-medium"
-        android:maxLines="1"
-        android:text="高等数学"
-        android:textColor="#1A1A1A"
-        android:textSize="17sp" />
+        android:layout_weight="1"
+        android:background="@drawable/widget_preview_row"
+        android:backgroundTint="#F2F4F8"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="3-4节 · 教A301"
-        android:textColor="#99303030"
-        android:textSize="11sp" />
+        <View
+            android:layout_width="3.5dp"
+            android:layout_height="24dp"
+            android:background="@drawable/widget_preview_dot"
+            android:backgroundTint="#E89E14" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="大学英语"
+                android:textColor="#101521"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="14:00 · H3-508"
+                android:textColor="#88364152"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

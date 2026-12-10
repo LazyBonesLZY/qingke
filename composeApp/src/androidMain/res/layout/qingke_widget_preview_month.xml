@@ -1,46 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 本月课表预览：标题 + 本月有课天数，一行日期，「今天」用品牌色圆底，和实际渲染一致。 -->
+<!-- 本月课表预览：单行顶栏 + 圆形今日高亮 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_preview_bg"
     android:orientation="vertical"
-    android:padding="16dp">
-
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="7dp"
-            android:layout_height="7dp"
-            android:background="@drawable/widget_preview_dot"
-            android:importantForAccessibility="no" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="7dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="本月课表"
-            android:textColor="#1A1A1A"
-            android:textSize="16sp" />
-    </LinearLayout>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="本月 18 天有课"
-        android:textColor="#99303030"
-        android:textSize="11sp" />
+    android:padding="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
+            android:text="2026年12月"
+            android:textColor="#101521"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="18天有课"
+            android:textColor="#88364152"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -56,7 +50,7 @@
                 android:background="@drawable/widget_preview_dot"
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
-                android:text="27"
+                android:text="10"
                 android:textColor="#FFFFFF"
                 android:textSize="11sp" />
         </FrameLayout>
@@ -66,8 +60,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="28"
-            android:textColor="#1A1A1A"
+            android:text="11"
+            android:textColor="#101521"
             android:textSize="11sp" />
 
         <TextView
@@ -75,8 +69,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="29"
-            android:textColor="#1A1A1A"
+            android:text="12"
+            android:textColor="#101521"
             android:textSize="11sp" />
 
         <TextView
@@ -84,8 +78,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="30"
-            android:textColor="#1A1A1A"
+            android:text="13"
+            android:textColor="#101521"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

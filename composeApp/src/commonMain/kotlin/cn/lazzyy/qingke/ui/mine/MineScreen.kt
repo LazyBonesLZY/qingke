@@ -3,6 +3,7 @@ package cn.lazzyy.qingke.ui.mine
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -46,10 +48,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.APP_VERSION_CODE
 import cn.lazzyy.qingke.data.APP_VERSION_NAME
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.AppUpdate
+import cn.lazzyy.qingke.data.CARE_TONE_CALM
+import cn.lazzyy.qingke.data.CARE_TONE_FUN
 import cn.lazzyy.qingke.data.CustomJwxt
 import cn.lazzyy.qingke.data.GZUS_LOGIN_CAS
 import cn.lazzyy.qingke.data.GZUS_LOGIN_JWXT
@@ -65,6 +70,7 @@ import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.normalizedKind
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.resolved
+import cn.lazzyy.qingke.data.resolvedCareToneMode
 import cn.lazzyy.qingke.data.resolvedCurrentWeek
 import cn.lazzyy.qingke.data.resolvedRemindLead
 import cn.lazzyy.qingke.data.school
@@ -86,6 +92,7 @@ import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.ScreenHeader
+import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
@@ -104,12 +111,34 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AccountsSync
+import top.yukonga.miuix.kmp.icon.symbol.AddCircle
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.icon.symbol.Backup
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Date
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.EducationTraining
 import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Location
+import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Notifications
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Schedule
+import top.yukonga.miuix.kmp.icon.symbol.ScheduleManagement
 import top.yukonga.miuix.kmp.icon.symbol.Show
+import top.yukonga.miuix.kmp.icon.symbol.Smile
+import top.yukonga.miuix.kmp.icon.symbol.Stopwatch
+import top.yukonga.miuix.kmp.icon.symbol.SystemUpdate
+import top.yukonga.miuix.kmp.icon.symbol.Tags
+import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Update
+import top.yukonga.miuix.kmp.icon.symbol.Weeks
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -170,6 +199,7 @@ fun MineScreen(
     onStopLiveTest: () -> Unit,
     onToggleCountdown: (Boolean) -> Unit = {},
     onToggleDailyCare: (Boolean) -> Unit = {},
+    onPickCareTone: (String) -> Unit = {},
     onToggleTomorrowReminder: (Boolean) -> Unit = {},
 ) {
     val focusTermStart = remember { nav.consumeTermStartFocus() }
@@ -184,6 +214,7 @@ fun MineScreen(
     }
     var pickingWeek by remember { mutableStateOf(false) }
     var pickingSchool by remember { mutableStateOf(false) }
+    var pickingChannel by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmSchool by remember { mutableStateOf<School?>(null) }
     var confirmGzusLogin by remember { mutableStateOf<String?>(null) }
@@ -193,6 +224,7 @@ fun MineScreen(
     // 同一时间只展开一个选择面板，和系统设置页一样。
     fun collapsePanels() {
         pickingSchool = false
+        pickingChannel = false
         pickingDate = false
         pickingWeek = false
     }
@@ -212,6 +244,7 @@ fun MineScreen(
         if (snapshot.session.loggedIn) {
             AccountHeader(
                 name = snapshot.profile.name.ifBlank { snapshot.session.studentId }.ifBlank { "已登录" },
+                schoolLabel = school.label,
                 studentId = snapshot.profile.studentId.ifBlank { snapshot.session.studentId },
                 className = snapshot.profile.className,
                 major = snapshot.profile.major,
@@ -221,11 +254,12 @@ fun MineScreen(
                 onSync = onSync,
             )
         }
-        SmallTitle(text = if (snapshot.session.loggedIn) "账号" else "登录")
+        SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
         GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             ReadableArrowPreference(
                 title = "当前学校",
                 summary = school.label,
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.EducationTraining, Color(0xFF3482FF)) },
                 onClick = {
                     val open = !pickingSchool
                     collapsePanels()
@@ -249,22 +283,38 @@ fun MineScreen(
                 }
             }
             if (selected == School.Gzus) {
-                GzusChannelRows(
-                    channel = snapshot.settings.gzusLoginChannel,
-                    onPick = { next ->
+                val isCas = snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS
+                ArrowPreference(
+                    title = "登录渠道",
+                    summary = if (isCas) "统一身份认证 · 可同步办事大厅与水电" else "正方教务直连",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Lock, Color(0xFF5568F0)) },
+                    onClick = {
+                        val open = !pickingChannel
                         collapsePanels()
-                        when {
-                            next == snapshot.settings.gzusLoginChannel -> Unit
-                            snapshot.session.loggedIn -> confirmGzusLogin = next
-                            else -> onSelectGzusLogin(next)
-                        }
+                        pickingChannel = open
                     },
                 )
+                ExpandPanel(visible = pickingChannel) {
+                    Column(Modifier.fillMaxWidth()) {
+                        GzusChannelRows(
+                            channel = snapshot.settings.gzusLoginChannel,
+                            onPick = { next ->
+                                collapsePanels()
+                                when {
+                                    next == snapshot.settings.gzusLoginChannel -> Unit
+                                    snapshot.session.loggedIn -> confirmGzusLogin = next
+                                    else -> onSelectGzusLogin(next)
+                                }
+                            },
+                        )
+                    }
+                }
             }
             if (snapshot.session.loggedIn) {
                 SwitchPreference(
                     title = "启动时自动同步",
-                    summary = if (snapshot.settings.autoSyncOnStart) "启动时同步课表与水电" else "仅手动同步",
+                    summary = if (snapshot.settings.autoSyncOnStart) "打开应用自动刷新课表与水电" else "仅手动同步",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.AccountsSync, Color(0xFF17A2BA)) },
                     checked = snapshot.settings.autoSyncOnStart,
                     onCheckedChange = onToggleAutoSync,
                 )
@@ -312,8 +362,8 @@ fun MineScreen(
                 },
             )
         }
-        // 顺序按使用频率：学期 → 课表 → 提醒 → 外观 → 更新 → 开发者，退出登录单独放最底下。
-        SmallTitle(text = "课表")
+        // 顺序按使用频率：学期 → 课表 → 提醒与贴士 → 外观 → 更新 → 高级，退出登录单独放最底下。
+        SmallTitle(text = "课表管理")
         GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             val mergedSlots = snapshot.allSlots()
             val courses = uniqueCourses(mergedSlots)
@@ -322,23 +372,27 @@ fun MineScreen(
             ArrowPreference(
                 title = "自定义课程",
                 summary = if (customCount == 0) "添加课表外的课程" else "已添加 $customCount 节",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.AddCircle, Color(0xFF3482FF)) },
                 onClick = { nav.open(Route.CustomCourses()) },
-            )
-            ArrowPreference(
-                title = "课表缩写",
-                summary = if (courses.isEmpty()) "暂无课程" else "${courses.size} 门课程",
-                onClick = { nav.open(Route.CourseAliases) },
-            )
-            ArrowPreference(
-                title = "教室缩写",
-                summary = if (rooms.isEmpty()) "暂无教室" else "${rooms.size} 间教室",
-                onClick = { nav.open(Route.RoomAliases) },
             )
             val customized = snapshot.settings.periodTimeOverrides.size
             ArrowPreference(
                 title = "节次时间",
                 summary = if (customized == 0) "默认作息" else "已自定义 $customized 节",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Stopwatch, Color(0xFFEB7B18)) },
                 onClick = { nav.open(Route.PeriodTime) },
+            )
+            ArrowPreference(
+                title = "课表缩写",
+                summary = if (courses.isEmpty()) "暂无课程" else "${courses.size} 门课程",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Edit, Color(0xFF8255F0)) },
+                onClick = { nav.open(Route.CourseAliases) },
+            )
+            ArrowPreference(
+                title = "教室缩写",
+                summary = if (rooms.isEmpty()) "暂无教室" else "${rooms.size} 间教室",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Location, Color(0xFFE84C63)) },
+                onClick = { nav.open(Route.RoomAliases) },
             )
             if (snapshot.settings.school() == School.Gzus) {
                 val pulled = snapshot.scheduleAdjust
@@ -351,6 +405,7 @@ fun MineScreen(
                         pulled.fetchedAt == 0L -> "等待拉取"
                         else -> "放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
                     },
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF1CA672)) },
                     checked = on,
                     onCheckedChange = onToggleScheduleAdjust,
                 )
@@ -358,7 +413,7 @@ fun MineScreen(
                     Text(
                         pulled.title,
                         modifier = Modifier.fillMaxWidth().padding(
-                            start = Inset.page, end = Inset.page, bottom = Space.m,
+                            start = Inset.page + 44.dp, end = Inset.page, bottom = Space.m,
                         ),
                         style = MiuixTheme.textStyles.footnote1,
                         color = Tone.muted(),
@@ -367,13 +422,15 @@ fun MineScreen(
             }
             val shifts = snapshot.settings.scheduleShifts.size
             ArrowPreference(
-                title = "调课",
+                title = "调课记录",
                 summary = if (shifts == 0) "手动添加补课调课" else "$shifts 条",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.ScheduleManagement, Color(0xFFEB7B18)) },
                 onClick = { nav.open(Route.ScheduleShifts) },
             )
             ArrowPreference(
                 title = "备份与日历导出",
                 summary = "JSON 备份 · .ics 日历",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Backup, Color(0xFF2E7CF6)) },
                 onClick = { nav.open(Route.Backup) },
             )
         }
@@ -383,12 +440,14 @@ fun MineScreen(
             liveTesting = liveTesting,
             onOpenLiveSettings = { nav.open(Route.LiveSettings) },
             onToggleDailyCare = onToggleDailyCare,
+            onPickCareTone = onPickCareTone,
         )
-        SmallTitle(text = "外观")
+        SmallTitle(text = "外观与个性")
         GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
-                title = "主题设置",
+                title = "主题与底栏外观",
                 summary = "背景、底栏、界面缩放、课程配色",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Theme, Color(0xFFE64E9B)) },
                 onClick = { nav.open(Route.ThemeSettings) },
             )
         }
@@ -722,6 +781,7 @@ private fun SemesterBlock(
         ArrowPreference(
             title = "第1周周一",
             summary = start?.let { formatLongDate(it) } ?: "未设置",
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Date, Color(0xFF1CA672)) },
             onClick = onToggleDate,
         )
         ExpandPanel(visible = pickingDate) {
@@ -738,6 +798,7 @@ private fun SemesterBlock(
                 week >= 1 -> "第${week}周"
                 else -> "学期未开始"
             },
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Weeks, Color(0xFF5568F0)) },
             onClick = onToggleWeek,
         )
         ExpandPanel(visible = pickingWeek) {
@@ -888,35 +949,52 @@ private fun RemindSummaryBlock(
     liveTesting: Boolean,
     onOpenLiveSettings: () -> Unit,
     onToggleDailyCare: (Boolean) -> Unit = {},
+    onPickCareTone: (String) -> Unit = {},
 ) {
     val settings = snapshot.settings
     val lead = settings.resolvedRemindLead()
+    val careTone = settings.resolvedCareToneMode()
     val summary = when {
-        !school.hasPeriodClock -> "${school.jwxtName}未公布作息 · 点此查看提醒设置"
+        !school.hasPeriodClock -> "${school.jwxtName}未公布作息 · 点此配置提醒"
         !settings.remindBeforeClass || !settings.liveCountdownEnabled ->
-            if (settings.classQuietEnabled) "上课自动静音已开 · 流体云已暂停" else "流体云、自动静音与明日提醒"
+            if (settings.classQuietEnabled) "上课自动静音已开 · 实况通知已暂停" else "流体云、YOYO、超级岛与自动静音"
         else -> buildList {
             add("课前 ${lead} 分钟")
             if (settings.classQuietEnabled) add("自动静音")
-            if (settings.tomorrowReminderEnabled) add("晚间提醒")
+            if (settings.tomorrowReminderEnabled) add("智能晚间预告")
         }.joinToString(" · ")
     }
-    SmallTitle(text = "提醒")
+    SmallTitle(text = "提醒与智能贴士")
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
-            title = "提醒与流体云",
+            title = "实况通知与提醒",
             summary = summary,
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Notifications, Color(0xFFE84C63)) },
             endActions = {
                 if (liveTesting) StatusTag("测试中", color = Tone.success())
             },
             onClick = onOpenLiveSettings,
         )
         SwitchPreference(
-            title = "今日贴士",
-            summary = "换教室、考试与明日预告",
+            title = "今日智能贴士",
+            summary = "深夜、周末、换教室、考试与下课后剧透",
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Smile, Color(0xFFD49A06)) },
             checked = settings.dailyCareEnabled,
             onCheckedChange = onToggleDailyCare,
         )
+        ExpandPanel(visible = settings.dailyCareEnabled) {
+            ArrowPreference(
+                title = "贴士文案风格",
+                summary = if (careTone == CARE_TONE_FUN) "趣味整活（含热梗与轻松调侃）" else "简洁正经（克制清晰提醒）",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Tags, Color(0xFF8255F0)) },
+                endActions = {
+                    StatusTag(if (careTone == CARE_TONE_FUN) "趣味整活" else "简洁正经")
+                },
+                onClick = {
+                    onPickCareTone(if (careTone == CARE_TONE_FUN) CARE_TONE_CALM else CARE_TONE_FUN)
+                },
+            )
+        }
     }
 }
 
@@ -1030,11 +1108,12 @@ private fun DeveloperBlock(
     val pathsText = pathsState.text.toString()
     val kindLabel = CustomKinds.firstOrNull { it.first == kind }?.second ?: "正方"
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
-    SmallTitle(text = "开发者")
+    SmallTitle(text = "高级")
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ReadableArrowPreference(
             title = "自定义教务",
             summary = if (origin.isBlank()) "支持正方、强智、联奕" else "$kindLabel · $origin",
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.AppSettings, Color(0xFF6E788C)) },
             onClick = { expanded = !expanded },
         )
         ExpandPanel(visible = expanded) {
@@ -1236,9 +1315,8 @@ private fun UpdateBlock(
     onOpenGithub: () -> Unit,
     onOpenDrive: () -> Unit,
 ) {
-    SmallTitle(text = "更新")
+    SmallTitle(text = "应用与更新")
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        // 「当前版本」和「检查更新」原来是两行、点了效果一样，合成一行；检查中不重复发请求。
         ArrowPreference(
             title = "检查更新",
             summary = when {
@@ -1248,6 +1326,7 @@ private fun UpdateBlock(
                 update.newer -> "当前 $APP_VERSION_NAME · 可更新到 ${update.versionName}"
                 else -> "当前 $APP_VERSION_NAME · 已是最新"
             },
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.SystemUpdate, Color(0xFF1CA672)) },
             endActions = {
                 when {
                     busy -> Unit
@@ -1262,17 +1341,20 @@ private fun UpdateBlock(
             ArrowPreference(
                 title = if (update.newer) "下载 ${update.versionName}" else "更新日志",
                 summary = if (update.newer) "在浏览器打开 GitHub Release" else "GitHub Release",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Download, Color(0xFF2E7CF6)) },
                 onClick = onOpenGithub,
             )
         }
         ArrowPreference(
             title = "网盘下载",
             summary = "GitHub 无法访问时使用",
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Download, Color(0xFF17A2BA)) },
             onClick = onOpenDrive,
         )
         SwitchPreference(
             title = "自动检查更新",
-            summary = if (autoCheck) "打开应用时检查" else "仅手动检查",
+            summary = if (autoCheck) "打开应用时静默检查" else "仅手动检查",
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Update, Color(0xFF3482FF)) },
             checked = autoCheck,
             onCheckedChange = onToggleAutoCheck,
         )
@@ -1297,12 +1379,12 @@ private fun UpdateBlock(
 }
 
 /**
- * 账号卡只调整信息布局，保持现有 Miuix Card、圆角、背景和文字层级。
- * 身份信息单独占行：教学班/专业再长也不挤在学号后面被省略。
+ * OS4 学生身份卡：彻底移除突兀的单字姓氏圆框，采用清爽的柔光卡片 + 学校徽章 + 一键同步胶囊 + 标签化信息栏。
  */
 @Composable
 private fun AccountHeader(
     name: String,
+    schoolLabel: String,
     studentId: String,
     className: String,
     major: String,
@@ -1311,81 +1393,167 @@ private fun AccountHeader(
     busy: Boolean,
     onSync: () -> Unit,
 ) {
+    val dark = LocalQingkeDark.current
     val primary = MiuixTheme.colorScheme.primary
-    val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
+    val subLine = listOf(studentId, campus).filter { it.isNotBlank() }.joinToString(" · ")
+    val details = listOf("专业" to major, "班级" to className).filter { it.second.isNotBlank() }
+
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        Column(Modifier.fillMaxWidth().padding(Inset.card)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(name.take(1), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Medium, color = primary)
-                }
-                Spacer(Modifier.width(Space.m))
-                Text(
-                    name,
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onBackground,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            primary.copy(alpha = if (dark) 0.16f else 0.09f),
+                            Color.Transparent,
+                        ),
+                    ),
                 )
-            }
-            Spacer(Modifier.height(Space.m))
-            AccountFact("学号", studentId)
-            AccountFact("教学班", className)
-            AccountFact("专业", major)
-            AccountFact("校区", campus)
-        }
-        HairlineDivider(modifier = Modifier.padding(horizontal = Inset.page), color = divider)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.m),
-            verticalAlignment = Alignment.CenterVertically,
+                .border(
+                    width = 0.65.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            primary.copy(alpha = if (dark) 0.30f else 0.18f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    shape = shape,
+                ),
         ) {
-            Text(
-                if (busy) "正在同步…" else sync,
-                modifier = Modifier.weight(1f).padding(end = Space.s),
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
-            )
-            Text(
-                if (busy) "同步中" else "立即同步",
-                modifier = Modifier
-                    .clip(Radius.pill)
-                    .background(primary.copy(alpha = if (busy) 0.08f else 0.12f))
-                    .clickable(enabled = !busy, onClick = onSync)
-                    .padding(horizontal = Space.l, vertical = Space.xs + Space.xs / 2),
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = if (busy) primary.copy(alpha = 0.6f) else primary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(Inset.card),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SettingsIconBadge(
+                    symbol = MiuixIcons.Symbol.EducationTraining,
+                    tint = primary,
+                    size = 44.dp,
+                    iconSize = 24.dp,
+                )
+                Spacer(Modifier.width(Space.m))
+                Column(Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        Text(
+                            name,
+                            style = MiuixTheme.textStyles.title3,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (schoolLabel.isNotBlank()) {
+                            StatusTag(schoolLabel)
+                        }
+                    }
+                    if (subLine.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            subLine,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = Tone.muted(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (details.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = Inset.page, end = Inset.page, bottom = Space.m),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    details.forEach { (label, value) ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(Radius.small)
+                                .background(MiuixTheme.colorScheme.onBackground.copy(alpha = if (dark) 0.06f else 0.04f))
+                                .padding(horizontal = Space.m, vertical = Space.s),
+                        ) {
+                            Text(label, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = Tone.muted())
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                value,
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            HairlineDivider(modifier = Modifier.padding(horizontal = Inset.page))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (busy) "正在同步数据…" else sync,
+                    modifier = Modifier.weight(1f).padding(end = Space.s),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = Tone.muted(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(Radius.pill)
+                        .background(primary.copy(alpha = if (busy) 0.08f else 0.14f))
+                        .clickable(enabled = !busy, onClick = onSync)
+                        .padding(horizontal = Space.m, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    if (busy) {
+                        InfiniteProgressIndicator(size = 14.dp, color = primary)
+                    } else {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = primary,
+                        )
+                    }
+                    Text(
+                        if (busy) "同步中" else "立即同步",
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (busy) primary.copy(alpha = 0.7f) else primary,
+                    )
+                }
+            }
         }
     }
 }
 
+/** ArrowPreference-like row with a multiline summary and optional leading icon badge. */
 @Composable
-private fun AccountFact(label: String, value: String) {
-    if (value.isBlank()) return
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(label, modifier = Modifier.width(52.dp), style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
-        Spacer(Modifier.width(Space.s))
-        Text(value, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onBackground)
-    }
-}
-
-/** ArrowPreference-like row with a multiline summary for the few settings that need it. */
-@Composable
-private fun ReadableArrowPreference(title: String, summary: String, onClick: () -> Unit) {
+private fun ReadableArrowPreference(
+    title: String,
+    summary: String,
+    startAction: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = Inset.rowMin)
             .clickable(onClick = onClick)
             .padding(horizontal = Inset.page, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (startAction != null) {
+            startAction()
+            Spacer(Modifier.width(Space.m))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MiuixTheme.textStyles.main, color = MiuixTheme.colorScheme.onBackground)
             if (summary.isNotBlank()) {

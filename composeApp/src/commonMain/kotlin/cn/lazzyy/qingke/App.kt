@@ -418,6 +418,7 @@ fun App() {
         LaunchedEffect(
             snapshot.settings.remindBeforeClass, snapshot.settings.remindLeadMinutes,
             snapshot.settings.liveCountdownEnabled, snapshot.settings.liveChipMode,
+            snapshot.settings.liveStyleMode,
             snapshot.settings.liveDuringClass, snapshot.settings.classQuietEnabled,
             snapshot.settings.classQuietMode, snapshot.settings.classQuietDnd,
             snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.customSlots, snapshot.settings.currentWeek,
@@ -784,6 +785,10 @@ fun App() {
                                 // 关闭时清掉测试窗口、撤销所有通知并停止后台服务；
                                 // 开启时立即按当前课表恢复 Live 通知。
                                 if (on) repo.refreshLive() else repo.stopLiveTest()
+                            },
+                            onPickCareTone = { tone ->
+                                repo.updateSettings { it.copy(careToneMode = tone) }
+                                toast(if (tone == cn.lazzyy.qingke.data.CARE_TONE_FUN) "已切为趣味整活贴士" else "已切为简洁正经贴士")
                             },
                         )
                         }

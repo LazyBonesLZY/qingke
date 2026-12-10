@@ -2,6 +2,7 @@ package cn.lazzyy.qingke.ui.grades
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,9 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.GradeItem
 import cn.lazzyy.qingke.data.ScoreDistribution
@@ -73,6 +77,7 @@ import cn.lazzyy.qingke.ui.components.tabPagePadding
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -510,50 +515,76 @@ private fun GpaHero(
     actionText: String,
     onClick: (() -> Unit)?,
 ) {
+    val dark = LocalQingkeDark.current
     val muted = Tone.muted()
     val primary = MiuixTheme.colorScheme.primary
+    val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
     val heroBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("学分绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
-            if (actionText.isNotBlank()) StatusTag(actionText)
-        }
-        Spacer(Modifier.height(Space.xs))
-        // 还没有绩点时用弱色破折号，别拿主题色去强调一个空值。
-        Text(
-            value ?: "—",
-            fontSize = Type.display,
-            lineHeight = Type.displayLine,
-            fontWeight = FontWeight.SemiBold,
-            color = if (value != null) primary else muted,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(Space.xs))
-        Text(summary, style = MiuixTheme.textStyles.body2, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (progress != null) {
-            Spacer(Modifier.height(Space.m))
-            ProgressTrack(
-                progress = progress,
-                modifier = Modifier.fillMaxWidth(),
-                color = primary,
-                trackColor = primary.copy(alpha = 0.16f),
-                height = ProgressHeight,
-            )
-            if (progressLabel.isNotBlank()) {
-                Spacer(Modifier.height(Space.s))
-                Text(
-                    progressLabel,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            primary.copy(alpha = if (dark) 0.16f else 0.08f),
+                            Color.Transparent,
+                        ),
+                    ),
                 )
+                .border(
+                    width = 0.65.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            primary.copy(alpha = if (dark) 0.30f else 0.18f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    shape = shape,
+                )
+                .padding(Inset.card),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("学分绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
+                if (actionText.isNotBlank()) StatusTag(actionText)
+            }
+            Spacer(Modifier.height(Space.xs))
+            Text(
+                value ?: "—",
+                fontSize = Type.display,
+                lineHeight = Type.displayLine,
+                fontWeight = FontWeight.SemiBold,
+                color = if (value != null) primary else muted,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(Space.xs))
+            Text(summary, style = MiuixTheme.textStyles.body2, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (progress != null) {
+                Spacer(Modifier.height(Space.m))
+                ProgressTrack(
+                    progress = progress,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = primary,
+                    trackColor = primary.copy(alpha = 0.16f),
+                    height = ProgressHeight,
+                )
+                if (progressLabel.isNotBlank()) {
+                    Spacer(Modifier.height(Space.s))
+                    Text(
+                        progressLabel,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
     if (onClick != null) {
         GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = Inset.card,
+            insideMargin = PaddingValues(0.dp),
             pressFeedbackType = PressFeedbackType.Sink,
             onClick = onClick,
             content = heroBody,
@@ -561,7 +592,7 @@ private fun GpaHero(
     } else {
         GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = Inset.card,
+            insideMargin = PaddingValues(0.dp),
             content = heroBody,
         )
     }

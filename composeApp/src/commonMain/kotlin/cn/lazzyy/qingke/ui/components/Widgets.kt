@@ -327,6 +327,7 @@ data class ListRow(
     /** 右侧醒目的值：成绩、条数、状态；空就画箭头（可点时）。 */
     val badge: String = "",
     val tone: BadgeTone = BadgeTone.Neutral,
+    val leading: (@Composable () -> Unit)? = null,
     val onClick: (() -> Unit)? = null,
 )
 
@@ -341,7 +342,7 @@ fun ListGroup(rows: List<ListRow>, modifier: Modifier = Modifier.padding(horizon
         rows.forEachIndexed { index, row ->
             if (index > 0) {
                 // 分割线从文字起点开始、通到卡片右缘，和系统设置列表一致。
-                HairlineDivider(startIndent = Inset.page)
+                HairlineDivider(startIndent = Inset.page + if (row.leading != null) 44.dp else 0.dp)
             }
             ListRowItem(row)
         }
@@ -364,6 +365,10 @@ private fun ListRowItem(row: ListRow) {
             .padding(horizontal = Inset.page, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (row.leading != null) {
+            row.leading.invoke()
+            Spacer(Modifier.width(Space.m))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 row.title,

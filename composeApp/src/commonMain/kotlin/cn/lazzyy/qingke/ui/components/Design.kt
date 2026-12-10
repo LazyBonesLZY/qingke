@@ -10,8 +10,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,6 +30,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -203,6 +206,52 @@ object Tone {
     @Composable
     fun divider(): Color =
         if (LocalQingkeDark.current) MiuixTheme.colorScheme.outline else MiuixTheme.colorScheme.outline.copy(alpha = 0.6f)
+}
+
+/**
+ * OS4 设置与服务行统一的彩色图标徽章：32dp 连续超椭圆底 + 轻微顶光描边 + 18dp Miuix Symbol。
+ */
+@Composable
+fun SettingsIconBadge(
+    symbol: VariableSymbol,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    iconSize: Dp = 18.dp,
+) {
+    val dark = LocalQingkeDark.current
+    val shape = Radius.squircle(9.dp)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        tint.copy(alpha = if (dark) 0.24f else 0.16f),
+                        tint.copy(alpha = if (dark) 0.13f else 0.09f),
+                    ),
+                ),
+            )
+            .border(
+                width = 0.6.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        tint.copy(alpha = if (dark) 0.34f else 0.22f),
+                        tint.copy(alpha = 0.04f),
+                    ),
+                ),
+                shape = shape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(symbol),
+            contentDescription = null,
+            modifier = Modifier.size(iconSize),
+            tint = tint,
+        )
+    }
 }
 
 /** 0.5dp 细分割线，底层复用 Miuix HorizontalDivider。[startIndent] 让线从文字起点开始。 */

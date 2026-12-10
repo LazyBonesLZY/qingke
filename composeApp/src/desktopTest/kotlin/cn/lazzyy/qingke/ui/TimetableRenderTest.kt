@@ -351,8 +351,8 @@ class TimetableRenderTest {
             ui.moveTo(Offset(75f, point.y + 12f), durationMillis = 160)
             ui.hold(240)
             val held = ui.snapshot("timetable-pager-halfway-metadata")
-            // 排除会正常产生焦点反馈的网格，仅比翻页器标题/日期/周次条区域。
-            val metadataChanged = changedPixels(before, held, top = 140, width = ui.weekPaneWidth, bottom = 238)
+            // 排除会正常移动的 Pager 网格卡片（含卡片顶边与星期表头），仅比网格上方的顶栏与周次条区域。
+            val metadataChanged = changedPixels(before, held, top = 0, width = ui.weekPaneWidth, bottom = (point.y.toInt() - 68).coerceAtLeast(1))
             assertTrue(metadataChanged < 40,
                 "过半页持手不应提前替换标题/课次数/实践信息: changed=$metadataChanged")
             assertTrue(abs(ui.coursePoint(held).y - point.y) < 2f,
@@ -516,13 +516,7 @@ class TimetableRenderTest {
         fun selectDateInCurrentMonth(date: LocalDate) {
             val today = nowDateTime().date
             require(date.year == today.year && date.monthNumber == today.monthNumber)
-            val first = LocalDate(date.year, date.monthNumber, 1)
-            val cell = weekdayIndex(first) - 1 + date.dayOfMonth - 1
-            // 月历卡 x=16..384，内边距8，周次列28，7列间隔3；日期行58+3高。
-            val dayWidth = (352f - 28f - 7 * 3f) / 7f
-            val x = 24f + 28f + 3f + (cell % 7) * (dayWidth + 3f) + dayWidth / 2f
-            val y = 257f + (cell / 7) * 61f
-            click(Offset(x, y))
+            clickControl("date:$date")
         }
 
         fun openCourse(expectedWeek: Int) {

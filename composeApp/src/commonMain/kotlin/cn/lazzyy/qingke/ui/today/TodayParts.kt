@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,7 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import androidx.compose.ui.graphics.lerp
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -89,6 +91,8 @@ internal fun countdownParts(minutes: Int): List<Pair<String, String>> = when {
 internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
     val onPrimary = MiuixTheme.colorScheme.onPrimary
+    val deepAccent = lerp(primary, Color(0xFF14245E), 0.28f)
+    val heroShape = Radius.squircle(GlassCardDefaults.CornerRadius)
     GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         cornerRadius = GlassCardDefaults.CornerRadius,
@@ -100,11 +104,25 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                // 左上角压一层浅高光（linearGradient 默认左上→右下），纯色大卡不至于发闷。
+                .clip(heroShape)
                 .background(
                     Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                        listOf(
+                            lerp(primary, Color.White, 0.14f),
+                            primary,
+                            deepAccent,
+                        ),
                     ),
+                )
+                .border(
+                    width = 0.75.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.36f),
+                            Color.White.copy(alpha = 0.04f),
+                        ),
+                    ),
+                    shape = heroShape,
                 )
                 .padding(Inset.card),
         ) {
@@ -358,11 +376,18 @@ internal fun TodayTimeline(
 
 @Composable
 private fun TimelineItem(row: TimelineRow, accent: Color) {
+    val dark = LocalQingkeDark.current
     val muted = Tone.muted()
     val highlight = row.state == LessonState.Now || row.state == LessonState.Next
+    val activeBg = if (row.state == LessonState.Now) {
+        accent.copy(alpha = if (dark) 0.12f else 0.07f)
+    } else {
+        Color.Transparent
+    }
     Row(
         Modifier
             .fillMaxWidth()
+            .background(activeBg)
             .clickable(onClick = row.onClick)
             .heightIn(min = Inset.rowMin)
             .padding(horizontal = Inset.page, vertical = RowPadV)
@@ -533,40 +558,14 @@ private fun Chevron() {
     RowChevron()
 }
 
-// 顺序和课表的浅色块调色板一致（蓝、绿、橙、紫、红、青、靛、黄、粉、草绿），
-// 同一门课在课表和首页是同一个色相，只是这里饱和度高、能当细色条用。
-// 这是课程识别色，不是语义色，所以不走 Tone。
-private val AccentsLight = listOf(
-    Color(0xFF3482FF), Color(0xFF22A86B), Color(0xFFFF8A1F), Color(0xFF8A5CF6), Color(0xFFF2544B),
-    Color(0xFF1FA9C2), Color(0xFF5568F0), Color(0xFFE0A800), Color(0xFFF0568F), Color(0xFF4FA83E),
-)
-private val AccentsDark = listOf(
-    Color(0xFF6BA5FF), Color(0xFF4CC98E), Color(0xFFFFA455), Color(0xFFA889FF), Color(0xFFFF7D75),
-    Color(0xFF4FCADF), Color(0xFF8592FF), Color(0xFFF2C440), Color(0xFFFF82AE), Color(0xFF79C96A),
-)
-
-private fun parseAccentHex(hex: String): Color? {
-    val raw = hex.trim().removePrefix("#").trim()
-    if (raw.length != 6 && raw.length != 8) return null
-    if (!raw.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) return null
-    val value = raw.toLongOrNull(16) ?: return null
-    return if (raw.length == 6) Color(0xFF000000L or value) else Color(value).copy(alpha = 1f)
-}
-
 private fun lessonAccent(
     key: String,
     dark: Boolean,
     customHex: String = "",
     courseColors: Map<String, String> = emptyMap(),
-): Color {
-    val effectiveHex = customHex.trim().ifBlank { courseColors[key]?.trim().orEmpty() }
-    if (effectiveHex.isNotBlank()) {
-        parseAccentHex(effectiveHex)?.let { base ->
-            return if (dark) lerp(base, Color.White, 0.22f) else lerp(base, Color.Black, 0.16f)
-        }
-    }
-    // 与课表 courseTint 相同的哈希取色方式。
-    val hash = key.hashCode().let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) }
-    val palette = if (dark) AccentsDark else AccentsLight
-    return palette[hash % palette.size]
-}
+): Color = resolveCourseAccent(
+    key = key,
+    dark = dark,
+    customTintHex = customHex,
+    courseColors = courseColors,
+)

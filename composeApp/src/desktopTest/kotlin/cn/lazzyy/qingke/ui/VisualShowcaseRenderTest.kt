@@ -1,0 +1,197 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+package cn.lazzyy.qingke.ui
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.unit.Density
+import cn.lazzyy.qingke.QingkeTheme
+import cn.lazzyy.qingke.data.AppSettings
+import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.CARE_TONE_FUN
+import cn.lazzyy.qingke.data.ExamItem
+import cn.lazzyy.qingke.data.GradeItem
+import cn.lazzyy.qingke.data.LessonSlot
+import cn.lazzyy.qingke.data.School
+import cn.lazzyy.qingke.data.SessionState
+import cn.lazzyy.qingke.data.StudentProfile
+import cn.lazzyy.qingke.data.THEME_DARK
+import cn.lazzyy.qingke.data.THEME_LIGHT
+import cn.lazzyy.qingke.data.mondayOf
+import cn.lazzyy.qingke.data.nowDateTime
+import cn.lazzyy.qingke.nav.QingkeNavigator
+import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.LocalQingkeWide
+import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
+import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
+import cn.lazzyy.qingke.ui.mine.MineScreen
+import cn.lazzyy.qingke.ui.timetable.TimetableScreen
+import cn.lazzyy.qingke.ui.today.TodayScreen
+import java.io.File
+import javax.swing.SwingUtilities
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.minus
+
+/** 渲染核心页面（5天/7天课表、今日、我的、实况设置、服务）离屏预览并校验无崩溃与非空输出。 */
+class VisualShowcaseRenderTest {
+    @Test
+    fun rendersAllRedesignedOs4ScreensCleanly() = onUiThread {
+        val base = realisticSnapshot(themeMode = THEME_DARK, showWeekend = false)
+        renderPreview("showcase-timetable-5day-dark", base) {
+            TimetableScreen(base, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val lightFive = base.copy(settings = base.settings.copy(themeMode = THEME_LIGHT))
+        renderPreview("showcase-timetable-5day-light", lightFive) {
+            TimetableScreen(lightFive, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val darkSeven = base.copy(settings = base.settings.copy(showWeekend = true))
+        renderPreview("showcase-timetable-7day-dark", darkSeven) {
+            TimetableScreen(darkSeven, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("showcase-today-dark", base) {
+            TodayScreen(base, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
+        renderPreview("showcase-mine-dark", base) {
+            MineScreen(
+                snapshot = base,
+                nav = QingkeNavigator(TabDest.Mine),
+                contentPadding = PaddingValues(),
+                busy = false,
+                error = null,
+                onLogin = { _, _, _ -> },
+                onSync = {},
+                onToggleRemind = {},
+                onPickRemindLead = {},
+                onPickTermStart = {},
+                onPickWeek = {},
+                onLogout = {},
+                liveTesting = false,
+                onLiveTest = {},
+                onStopLiveTest = {},
+            )
+        }
+        renderPreview("showcase-live-settings-dark", base) {
+            LiveSettingsScreen(
+                snapshot = base,
+                contentPadding = PaddingValues(),
+                liveTesting = false,
+                onToggleRemind = {},
+                onToggleCountdown = {},
+                onPickRemindLead = {},
+                onUpdateSettings = {},
+                onToggleTomorrowReminder = {},
+                onToggleDailyCare = {},
+                onLiveTest = {},
+                onStopLiveTest = {},
+            )
+        }
+        renderPreview("showcase-services-dark", base) {
+            JwxtScreen(base, QingkeNavigator(TabDest.Jwxt), PaddingValues())
+        }
+    }
+
+    private fun renderPreview(
+        name: String,
+        snapshot: AppSnapshot,
+        content: @androidx.compose.runtime.Composable () -> Unit,
+    ) {
+        val scene = ImageComposeScene(width = 412, height = 892, density = Density(1f)) {
+            QingkeTheme(snapshot.settings) {
+                CompositionLocalProvider(LocalQingkeWide provides false) {
+                    content()
+                }
+            }
+        }
+        try {
+            var now = 0L
+            repeat(12) {
+                now += 16L
+                scene.render(now * 1_000_000L).close()
+            }
+            val bytes = scene.render((now + 16L) * 1_000_000L).use { it.encodeToData()!!.bytes }
+            assertTrue(bytes.size > 1_000, "Preview $name unexpectedly small: ${bytes.size}")
+            val out = File("build/ui-preview/$name.png")
+            out.parentFile.mkdirs()
+            out.writeBytes(bytes)
+        } finally {
+            scene.close()
+        }
+    }
+
+    private fun realisticSnapshot(themeMode: String, showWeekend: Boolean): AppSnapshot {
+        val today = nowDateTime().date
+        val termStart = mondayOf(today).minus(DatePeriod(days = 14 * 7)).toString()
+        fun s(id: String, name: String, teacher: String, room: String, day: Int, period: String) = LessonSlot(
+            courseId = id,
+            courseName = name,
+            credit = "3",
+            teacher = teacher,
+            room = room,
+            weekday = day,
+            weekdayName = "",
+            period = period,
+            periodLabel = period,
+            weeks = "1-20",
+        )
+        return AppSnapshot(
+            settings = AppSettings(
+                schoolId = School.Gzus.id,
+                termStart = termStart,
+                currentWeek = 15,
+                weekCount = 20,
+                themeMode = themeMode,
+                showWeekend = showWeekend,
+                compactTimetable = true,
+                careToneMode = CARE_TONE_FUN,
+                tomorrowReminderEnabled = true,
+            ),
+            session = SessionState(loggedIn = true, studentId = "2024010101", lastSyncAt = 1L),
+            profile = StudentProfile(
+                name = "林青禾",
+                studentId = "2024010101",
+                className = "软件工程2401班",
+                major = "软件工程",
+                campus = "广州校区",
+                yearName = "2026-2027",
+                termLabel = "第一学期",
+            ),
+            slots = listOf(
+                s("cs101", "计算机科学导论", "陈明", "H3-104", 1, "1-2"),
+                s("math101", "高等数学(上)", "张伟", "H1-208", 1, "3-4"),
+                s("off101", "办公软件高级应用", "李娜", "H1-303", 1, "9-10"),
+                s("off101", "办公软件高级应用", "李娜", "H1-303", 1, "13-14"),
+                s("math101", "高等数学(上)", "张伟", "H2-510", 2, "1-2"),
+                s("cs101", "计算机科学导论", "陈明", "H3-205", 2, "11-12"),
+                s("ee101", "电路分析基础", "王涛", "H3-106", 2, "15-16"),
+                s("ee101", "电路分析基础", "王涛", "H3-106", 3, "1-2"),
+                s("c101", "C语言程序设计", "赵刚", "H3-104", 3, "3-4"),
+                s("eng101", "大学英语", "周敏", "H3-508", 3, "7-8"),
+                s("math101", "高等数学(上)", "张伟", "H2-510", 3, "9-10"),
+                s("c101", "C语言程序设计", "赵刚", "H4-402", 3, "13-14"),
+                s("ee101", "电路分析基础", "王涛", "S-204", 3, "15-16"),
+                s("his101", "中国近现代史纲要", "刘芳", "H4-311", 4, "1-2"),
+                s("pe101", "大学体育", "孙磊", "TY105", 4, "3-4"),
+                s("pe102", "体质健康测试", "孙磊", "TY104", 4, "5-6"),
+                s("eng101", "大学英语", "周敏", "H3-407", 4, "11-12"),
+                s("his101", "中国近现代史纲要", "刘芳", "H4-612", 5, "1-2"),
+            ),
+            exams = listOf(
+                ExamItem("高等数学(上)", "${today.year}-${today.monthNumber.toString().padStart(2, '0')}-${today.dayOfMonth.toString().padStart(2, '0')} 09:00", "H2-301", "18", "已安排"),
+            ),
+            grades = listOf(
+                GradeItem("math101", "高等数学(上)", "4.0", "93", "4.3", "2026-2027-1", "考试"),
+            ),
+        )
+    }
+
+    private fun onUiThread(block: () -> Unit) {
+        var failure: Throwable? = null
+        SwingUtilities.invokeAndWait {
+            try { block() } catch (error: Throwable) { failure = error }
+        }
+        failure?.let { throw it }
+    }
+}

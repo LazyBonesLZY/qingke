@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.coursePickBrief
@@ -32,6 +33,7 @@ import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ScreenHeader
+import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
@@ -39,6 +41,14 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
+import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Location
+import top.yukonga.miuix.kmp.icon.symbol.Messages
+import top.yukonga.miuix.kmp.icon.symbol.Power
+import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -81,6 +91,7 @@ fun JwxtScreen(
                             snapshot.hall.leaves.isNotEmpty() || snapshot.session.loggedIn -> snapshot.hall.leaveSummary()
                             else -> "门户登录后同步"
                         },
+                        leading = { SettingsIconBadge(MiuixIcons.Symbol.Document, Color(0xFF3482FF)) },
                         onClick = { nav.open(Route.Leave) },
                     ),
                     ListRow(
@@ -88,6 +99,7 @@ fun JwxtScreen(
                         summary = snapshot.utilityBrief(),
                         badge = if (snapshot.utility.isLow()) "该充值了" else "",
                         tone = if (snapshot.utility.isLow()) BadgeTone.Warn else BadgeTone.Neutral,
+                        leading = { SettingsIconBadge(MiuixIcons.Symbol.Power, Color(0xFF1CA672)) },
                         onClick = { nav.open(Route.Utility) },
                     ),
                     ListRow(
@@ -101,6 +113,7 @@ fun JwxtScreen(
                         },
                         badge = if (snapshot.hall.todos.isNotEmpty()) "${snapshot.hall.todos.size} 条待办" else "",
                         tone = BadgeTone.Accent,
+                        leading = { SettingsIconBadge(MiuixIcons.Symbol.Tasks, Color(0xFF8255F0)) },
                         onClick = { nav.open(Route.Hall) },
                     ),
                 ),
@@ -119,6 +132,7 @@ fun JwxtScreen(
                         },
                         badge = if (snapshot.exams.isEmpty()) "" else "${snapshot.exams.size} 场",
                         tone = BadgeTone.Accent,
+                        leading = { SettingsIconBadge(MiuixIcons.Symbol.Alarm, Color(0xFFE84C63)) },
                         onClick = { nav.open(Route.Exams) },
                     ),
                 )
@@ -132,6 +146,7 @@ fun JwxtScreen(
                         },
                         badge = if (snapshot.notices.isEmpty()) "" else "${snapshot.notices.size} 条",
                         tone = BadgeTone.Accent,
+                        leading = { SettingsIconBadge(MiuixIcons.Symbol.Messages, Color(0xFFEB7B18)) },
                         onClick = { nav.open(Route.Notices) },
                     ),
                 )
@@ -143,11 +158,19 @@ fun JwxtScreen(
                             snapshot.session.loggedIn -> "按星期与节次查询"
                             else -> "登录后查询"
                         },
+                        leading = { SettingsIconBadge(MiuixIcons.Symbol.Location, Color(0xFF17A2BA)) },
                         onClick = { nav.open(Route.EmptyRoom) },
                     ),
                 )
                 if (school.supportsCoursePick) {
-                    add(ListRow(title = "选课", summary = snapshot.coursePickBrief(), onClick = { nav.open(Route.CoursePick) }))
+                    add(
+                        ListRow(
+                            title = "选课",
+                            summary = snapshot.coursePickBrief(),
+                            leading = { SettingsIconBadge(MiuixIcons.Symbol.BookCourseSchedule, Color(0xFF5568F0)) },
+                            onClick = { nav.open(Route.CoursePick) },
+                        ),
+                    )
                 }
             },
         )

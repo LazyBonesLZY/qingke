@@ -31,8 +31,7 @@ import cn.lazzyy.qingke.data.forDate
 import cn.lazzyy.qingke.data.liveTiming
 import cn.lazzyy.qingke.data.liveRefreshDelayMillis
 import cn.lazzyy.qingke.data.greeting
-import cn.lazzyy.qingke.data.dailyCareHint
-import cn.lazzyy.qingke.data.tomorrowCareHint
+import cn.lazzyy.qingke.data.smartDailyCareHint
 import cn.lazzyy.qingke.data.hasTermStart
 import cn.lazzyy.qingke.data.isLow
 import cn.lazzyy.qingke.data.lowPower
@@ -59,6 +58,7 @@ import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatRow
+import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.datetime.Clock
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -137,7 +137,6 @@ fun TodayScreen(
     val subtitle = buildList {
         val term = listOf(snapshot.profile.yearName, snapshot.profile.termLabel).filter { it.isNotBlank() }.joinToString(" ")
         if (term.isNotBlank()) add(term)
-        if (snapshot.hasTimetable && week >= 1) add("第${week}周")
         if (snapshot.profile.campus.isNotBlank()) add(snapshot.profile.campus)
     }.joinToString(" · ")
     // 「第N周周X」：没开学/没选开学日时 week 可能是 0，别显示「第0周」。
@@ -157,6 +156,9 @@ fun TodayScreen(
             subtitle = listOf(greeting(now.hour), source, subtitle)
                 .filter { it.isNotBlank() }
                 .joinToString(" · "),
+            trailing = if (snapshot.hasTimetable && week >= 1) {
+                { StatusTag("第${week}周") }
+            } else null,
         )
         Spacer(Modifier.height(Space.m))
         // 没选第1周周一时下面的「今天的课」可能整个对错了天，这张提示要放在最前面。
@@ -246,21 +248,19 @@ fun TodayScreen(
                 onAction = { nav.goTab(TabDest.Mine) },
             )
         }
-        // 不制造新的提醒压力：仅在确有帮助时显示，不弹窗、不震动、不联网。
-        if (snapshot.settings.dailyCareEnabled && snapshot.settings.hasTermStart() && snapshot.hasTimetable) {
-            val hint = dailyCareHint(
-                today = todaySlots,
-                upcoming = if (inClass) null else hero,
-                school = school,
-                nowMinutes = now.hour * 60 + now.minute,
-                upcomingExamName = soonestExam?.first?.courseName,
-                daysUntilExam = soonestExam?.second,
-                tomorrow = if (now.hour >= 19) tomorrowCareHint(snapshot, now.date) else null,
-            )
-            if (hint != null) {
-                Spacer(Modifier.height(Space.m))
-                TodayCareCard(hint)
-            }
+        // 智能情境贴士：避开正在上的晚课，覆盖深夜熬夜、周末耍起、换教室、临近考试、早课与满课等场景。
+        val smartHint = smartDailyCareHint(
+            snapshot = snapshot,
+            todaySlots = todaySlots,
+            hero = hero,
+            inClass = inClass,
+            now = now,
+            soonestExam = soonestExam,
+            remainingMinutes = timing?.remainingMinutes?.toInt() ?: remain,
+        )
+        if (smartHint != null) {
+            Spacer(Modifier.height(Space.m))
+            TodayCareCard(smartHint)
         }
         // 今天没课时上面的空状态已经说清楚了，这里不再重复一张空卡。
         if (todaySlots.isNotEmpty()) {

@@ -47,25 +47,29 @@ import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import kotlinx.datetime.LocalTime
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /** 空教室结果一次最多画这么多行；整列在滚动 Column 里一次性组合，太多会卡。 */
 private const val RoomLimit = 200
@@ -104,7 +108,7 @@ private fun PageLead(text: String) {
  */
 @Composable
 private fun LoadingState(text: String, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
-    Card(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
+    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -162,16 +166,15 @@ fun EmptyRoomScreen(
         onQuery((dayIndex + 1).toString(), start, end)
     }
     HubColumn(contentPadding) {
-        PageLead("选星期和大节，查那个时段空着的教室。")
-        Spacer(Modifier.height(Space.m))
-        TabRow(
+        GlassSegmentedTabRow(
             tabs = WeekdayNames,
-            selectedTabIndex = dayIndex,
-            onTabSelected = { if (!busy) dayIndex = it },
-            modifier = Modifier.padding(horizontal = Inset.page),
+            selectedIndex = dayIndex,
+            onSelect = { if (!busy) dayIndex = it },
+            backdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         )
         SmallTitle(text = "大节")
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
         ) {
@@ -355,11 +358,11 @@ private fun NoticeCard(
     onToggle: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    // 站内消息只有标题，仓库层不会去拉正文。
     val titleOnly = notice.id.startsWith("msg:")
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
+        pressFeedbackType = PressFeedbackType.Sink,
         onClick = onToggle,
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -398,21 +401,24 @@ private fun NoticeCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (!open) return@Card
-        Spacer(Modifier.height(Space.m))
-        val parts = notice.bodyParts()
-        if (parts.isEmpty()) {
-            NoticeBodyStatus(loading = loading, titleOnly = titleOnly, onRetry = onRetry)
-        } else {
-            parts.forEachIndexed { index, part ->
-                if (index > 0) Spacer(Modifier.height(Space.m))
-                when (part) {
-                    is NoticePart.Text -> Text(
-                        part.text,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
-                    is NoticePart.Table -> NoticeTableView(part)
+        ExpandPanel(visible = open) {
+            Column(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(Space.m))
+                val parts = notice.bodyParts()
+                if (parts.isEmpty()) {
+                    NoticeBodyStatus(loading = loading, titleOnly = titleOnly, onRetry = onRetry)
+                } else {
+                    parts.forEachIndexed { index, part ->
+                        if (index > 0) Spacer(Modifier.height(Space.m))
+                        when (part) {
+                            is NoticePart.Text -> Text(
+                                part.text,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onBackground,
+                            )
+                            is NoticePart.Table -> NoticeTableView(part)
+                        }
+                    }
                 }
             }
         }

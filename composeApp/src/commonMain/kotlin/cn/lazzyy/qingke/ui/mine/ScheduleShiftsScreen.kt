@@ -47,6 +47,7 @@ import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -58,10 +59,10 @@ import kotlinx.datetime.plus
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -80,15 +81,16 @@ fun ScheduleShiftsScreen(
     val cloud = applicableAdjust(snapshot.settings, snapshot.scheduleAdjust)
     val cloudShifts = resolvedScheduleShifts(snapshot.settings, snapshot.scheduleAdjust, today)
         .filter { shift -> shifts.none { it.id == shift.id } }
+    val allSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
     val (offDays, makeupDays) = remember(
         snapshot.holidays,
         snapshot.settings.termStart,
         snapshot.settings.weekCount,
         snapshot.settings.currentWeek,
-        snapshot.slots,
+        allSlots,
         today,
     ) {
-        holidayShiftHints(snapshot.holidays, snapshot.settings, snapshot.slots, today)
+        holidayShiftHints(snapshot.holidays, snapshot.settings, allSlots, today)
     }
     var from by remember { mutableStateOf<LocalDate?>(null) }
     var to by remember { mutableStateOf<LocalDate?>(null) }
@@ -106,20 +108,9 @@ fun ScheduleShiftsScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        Text(
-            // 自动拉调休只有广软有（MineScreen 里的开关也只对广软显示），别的学校别提它。
-            if (snapshot.settings.school() == School.Gzus) {
-                "放假日没课。广软的补课可以在「我的」里自动拉，也可以在下面手动加。"
-            } else {
-                "放假日没课。补课按学校通知，在下面选原上课日和调到哪天。"
-            },
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
-        )
         if (cloud.offs.isNotEmpty() || cloudShifts.isNotEmpty()) {
             SmallTitle(text = cloud.title.ifBlank { "云端调休" })
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -144,11 +135,11 @@ fun ScheduleShiftsScreen(
         SmallTitle(text = if (shifts.isEmpty()) "已有调课" else "已有调课 · ${shifts.size} 条")
         if (shifts.isEmpty()) {
             EmptyState(
-                title = "还没有调课",
-                detail = "在下面按原上课日和调到哪天各选一天。",
+                title = "暂无手动调课",
+                detail = "在下方选择原上课日与补课日期添加",
             )
         } else {
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -185,16 +176,16 @@ fun ScheduleShiftsScreen(
             }
         }
         SmallTitle(text = "添加调课")
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
         ) {
             ArrowPreference(
                 title = "原上课日",
-                summary = from?.let { formatLongDate(it) } ?: "放假那天，或学校通知里的原上课日",
+                summary = from?.let { formatLongDate(it) } ?: "选择日期",
                 onClick = { picking = if (picking == "from") null else "from" },
             )
-            if (picking == "from") {
+            ExpandPanel(visible = picking == "from") {
                 ShiftDayPicker(
                     initial = from ?: today,
                     onPick = { date ->
@@ -207,10 +198,10 @@ fun ScheduleShiftsScreen(
             }
             ArrowPreference(
                 title = "调到哪天",
-                summary = to?.let { formatLongDate(it) } ?: "补班那天，或学校通知里的新上课日",
+                summary = to?.let { formatLongDate(it) } ?: "选择日期",
                 onClick = { picking = if (picking == "to") null else "to" },
             )
-            if (picking == "to") {
+            ExpandPanel(visible = picking == "to") {
                 ShiftDayPicker(
                     initial = to ?: today,
                     onPick = { date ->
@@ -296,7 +287,7 @@ private fun HolidayHintCard(
     days: List<HolidayDay>,
     onPick: (LocalDate) -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(0.dp),
     ) {
@@ -421,7 +412,7 @@ private fun ShiftDayPicker(
             body()
         }
     } else {
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.m),
         ) {

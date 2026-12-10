@@ -28,8 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -137,15 +137,11 @@ fun InfoCard(
     val align = if (center) TextAlign.Center else TextAlign.Start
     val titleColor = if (tintTitle) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground
     val muted = Tone.muted()
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (height != null) Modifier.height(height) else Modifier.heightIn(min = CanvasRowHeight))
-            .alpha(if (dimmed) 0.45f else 1f),
-        insideMargin = Inset.card,
-        pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
-        onClick = onClick,
-    ) {
+    val cardMod = modifier
+        .fillMaxWidth()
+        .then(if (height != null) Modifier.height(height) else Modifier.heightIn(min = CanvasRowHeight))
+        .alpha(if (dimmed) 0.45f else 1f)
+    val body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         Column(
             modifier = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             verticalArrangement = if (progress != null && !wrap) Arrangement.SpaceBetween else Arrangement.Center,
@@ -203,6 +199,21 @@ fun InfoCard(
             }
         }
     }
+    if (onClick != null) {
+        GlassCard(
+            modifier = cardMod,
+            insideMargin = Inset.card,
+            pressFeedbackType = PressFeedbackType.Sink,
+            onClick = onClick,
+            content = body,
+        )
+    } else {
+        GlassCard(
+            modifier = cardMod,
+            insideMargin = Inset.card,
+            content = body,
+        )
+    }
 }
 
 @Composable
@@ -234,12 +245,8 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
         horizontalArrangement = Arrangement.spacedBy(TileGap),
     ) {
         items.forEachIndexed { index, (value, label) ->
-            Card(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
-                pressFeedbackType = if (onClicks.getOrNull(index) != null) PressFeedbackType.Sink else PressFeedbackType.None,
-                onClick = onClicks.getOrNull(index),
-            ) {
+            val click = onClicks.getOrNull(index)
+            val tileBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 Column(
                     Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -260,6 +267,21 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
                     )
                 }
             }
+            if (click != null) {
+                GlassCard(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
+                    pressFeedbackType = PressFeedbackType.Sink,
+                    onClick = click,
+                    content = tileBody,
+                )
+            } else {
+                GlassCard(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
+                    content = tileBody,
+                )
+            }
         }
     }
 }
@@ -277,7 +299,7 @@ fun FactGrid(
                 horizontalArrangement = Arrangement.spacedBy(TileGap),
             ) {
                 row.forEach { (label, value) ->
-                    Card(
+                    GlassCard(
                         modifier = (if (row.size == 1) Modifier.fillMaxWidth() else Modifier.weight(1f))
                             .fillMaxHeight(),
                         insideMargin = PaddingValues(Space.m),
@@ -315,7 +337,7 @@ data class ListRow(
 @Composable
 fun ListGroup(rows: List<ListRow>, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
     if (rows.isEmpty()) return
-    Card(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = Space.xs)) {
+    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = Space.xs)) {
         rows.forEachIndexed { index, row ->
             if (index > 0) {
                 // 分割线从文字起点开始、通到卡片右缘，和系统设置列表一致。

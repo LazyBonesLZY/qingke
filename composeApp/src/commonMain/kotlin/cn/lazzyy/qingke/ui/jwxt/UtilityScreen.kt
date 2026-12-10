@@ -54,6 +54,7 @@ import cn.lazzyy.qingke.data.utilityPriceLabel
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -62,11 +63,11 @@ import cn.lazzyy.qingke.ui.components.Type
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import kotlinx.coroutines.delay
@@ -131,13 +132,6 @@ fun UtilityScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        Text(
-            "绑定宿舍后看电和水的余额，不用登录。",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
-        )
-        Spacer(Modifier.height(Space.m))
         when {
             // 没绑宿舍：一张空状态把「手动搜」和「登录自动认」两条路说清楚；已经绑好了就别再劝人去登录
             !bound -> {
@@ -191,25 +185,25 @@ fun UtilityScreen(
         }
         SmallTitle(text = "宿舍")
         if (bound && !searching) {
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
                 ArrowPreference(
                     title = bind.label,
-                    summary = "点这里换宿舍",
+                    summary = "更换宿舍",
                     onClick = { searching = true },
                 )
             }
         } else {
-            TextField(
+            GlassTextField(
                 state = queryState,
                 label = "输入楼栋或房间号搜索",
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
             Spacer(Modifier.height(Space.s))
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -287,7 +281,7 @@ fun UtilityScreen(
             }
         }
         SmallTitle(text = "单价")
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
         ) {
@@ -297,51 +291,52 @@ fun UtilityScreen(
                 checked = custom,
                 onCheckedChange = { on ->
                     custom = on
-                    // 以前直接 toDoubleOrNull，填了 0 或负数也会被开关存进去，绕过下面的校验
                     onSavePrice(on, waterPrice ?: JIANGMEN_WATER_PRICE, electricPrice ?: JIANGMEN_ELECTRIC_PRICE)
                 },
             )
         }
-        if (custom) {
-            Spacer(Modifier.height(Space.s))
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                verticalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                TextField(
-                    state = waterState,
-                    label = "水单价，元/吨",
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextField(
-                    state = electricState,
-                    label = "电单价，元/度",
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        ExpandPanel(visible = custom) {
+            Column(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(Space.s))
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    verticalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    GlassTextField(
+                        state = waterState,
+                        label = "水单价，元/吨",
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    GlassTextField(
+                        state = electricState,
+                        label = "电单价，元/度",
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (waterPrice == null || electricPrice == null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        "水、电单价都需填写大于 0 的数字",
+                        modifier = Modifier.padding(horizontal = Inset.page + Space.l),
+                        color = Tone.danger(),
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
+                }
+                Spacer(Modifier.height(Space.m))
+                Button(
+                    onClick = {
+                        if (waterPrice != null && electricPrice != null) onSavePrice(true, waterPrice, electricPrice)
+                    },
+                    enabled = waterPrice != null && electricPrice != null && priceChanged,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    minHeight = ButtonHeight,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text(if (priceChanged) "保存单价" else "单价已保存") }
             }
-            if (waterPrice == null || electricPrice == null) {
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    "水、电单价都需填写大于 0 的数字",
-                    modifier = Modifier.padding(horizontal = Inset.page + Space.l),
-                    color = Tone.danger(),
-                    style = MiuixTheme.textStyles.footnote1,
-                )
-            }
-            Spacer(Modifier.height(Space.m))
-            Button(
-                onClick = {
-                    if (waterPrice != null && electricPrice != null) onSavePrice(true, waterPrice, electricPrice)
-                },
-                enabled = waterPrice != null && electricPrice != null && priceChanged,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                minHeight = ButtonHeight,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text(if (priceChanged) "保存单价" else "单价已保存") }
         }
     }
 }
@@ -379,7 +374,7 @@ private fun BalanceCard(snapshot: AppSnapshot, fallbackBind: UtilityBind) {
         meter("冷水", utility.coldWater, "吨", waterPrice, UTILITY_LOW_WATER),
         meter("热水", utility.hotWater, "吨", waterPrice, null),
     )
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
+    GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 bind.label.ifBlank { "已绑定宿舍" },

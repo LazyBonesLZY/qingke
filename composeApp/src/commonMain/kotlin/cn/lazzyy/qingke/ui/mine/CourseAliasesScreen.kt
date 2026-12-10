@@ -26,16 +26,17 @@ import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.compactCourseName
 import cn.lazzyy.qingke.data.uniqueCourses
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -59,21 +60,15 @@ fun CourseAliasesScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        Text(
-            "只改课表格子里的简称，课程全名不受影响。",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
-        )
         if (courses.isEmpty()) {
             Spacer(Modifier.height(Space.m))
             EmptyState(
-                title = "还没有课程",
-                detail = "同步课表后，这里会列出每门课，可以逐个改缩写。",
+                title = "暂无课程",
+                detail = "同步或添加课程后可设置简称",
             )
         } else {
             SmallTitle(text = "课程 · ${courses.size} 门")
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -83,7 +78,7 @@ fun CourseAliasesScreen(
                     val custom = !aliases[key].isNullOrBlank() || !aliases[course.courseName].isNullOrBlank()
                     ArrowPreference(
                         title = course.courseName,
-                        summary = "格子里显示 $shown",
+                        summary = "显示：$shown",
                         endActions = {
                             when {
                                 receiptKey == key -> StatusTag(receiptText, color = Tone.success())
@@ -92,7 +87,7 @@ fun CourseAliasesScreen(
                         },
                         onClick = { editingId = if (editingId == key) null else key },
                     )
-                    if (editingId == key) {
+                    ExpandPanel(visible = editingId == key) {
                         AliasEditor(
                             courseId = course.courseId,
                             courseName = course.courseName,
@@ -126,9 +121,9 @@ private fun AliasEditor(
     }
     val trimmed = draftState.text.toString().trim()
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.xs, bottom = Space.l)) {
-        TextField(
+        GlassTextField(
             state = draftState,
-            label = "课表格子缩写",
+            label = "课表简称",
             inputTransformation = InputTransformation.maxLengthTrim(4),
             lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier.fillMaxWidth(),

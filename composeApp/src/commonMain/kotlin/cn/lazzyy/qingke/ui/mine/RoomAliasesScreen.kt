@@ -26,16 +26,17 @@ import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.compactRoomName
 import cn.lazzyy.qingke.data.uniqueRooms
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -59,21 +60,15 @@ fun RoomAliasesScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        Text(
-            "只改课表格子里的教室写法。默认会砍掉「电教实训室」这类尾巴，只留楼名和房号。",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
-        )
         if (rooms.isEmpty()) {
             Spacer(Modifier.height(Space.m))
             EmptyState(
-                title = "还没有教室",
-                detail = "同步课表后，这里会列出用到的教室，可以逐个改缩写。",
+                title = "暂无教室",
+                detail = "同步或添加课程后可设置教室缩写",
             )
         } else {
             SmallTitle(text = "教室 · ${rooms.size} 间")
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -82,7 +77,7 @@ fun RoomAliasesScreen(
                     val custom = !aliases[room].isNullOrBlank()
                     ArrowPreference(
                         title = room,
-                        summary = if (shown == room && !custom) "格子里照原样显示" else "格子里显示 $shown",
+                        summary = if (shown == room && !custom) "原样显示" else "显示：$shown",
                         endActions = {
                             when {
                                 receiptRoom == room -> StatusTag(receiptText, color = Tone.success())
@@ -91,7 +86,7 @@ fun RoomAliasesScreen(
                         },
                         onClick = { editing = if (editing == room) null else room },
                     )
-                    if (editing == room) {
+                    ExpandPanel(visible = editing == room) {
                         RoomAliasEditor(
                             room = room,
                             aliases = aliases,
@@ -122,9 +117,9 @@ private fun RoomAliasEditor(
     }
     val trimmed = draftState.text.toString().trim()
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.xs, bottom = Space.l)) {
-        TextField(
+        GlassTextField(
             state = draftState,
-            label = "课表格子缩写",
+            label = "教室简称",
             inputTransformation = InputTransformation.maxLengthTrim(8),
             lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier.fillMaxWidth(),

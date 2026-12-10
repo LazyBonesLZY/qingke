@@ -36,7 +36,7 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -62,9 +62,9 @@ fun CourseSearchScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextField(
+            GlassTextField(
                 state = queryState,
-                label = "搜课程名、教师、教室、缩写或备注…",
+                label = "搜索课程、教师、教室或备注…",
                 inputTransformation = InputTransformation.maxLengthTrim(40),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f),

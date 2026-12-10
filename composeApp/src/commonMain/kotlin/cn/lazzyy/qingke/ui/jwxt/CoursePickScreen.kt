@@ -47,21 +47,23 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTabRow
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 整宽表单按钮的高度；卡片内并排的小按钮用 [CompactButtonHeight]。 */
@@ -132,10 +134,10 @@ fun CoursePickScreen(
     ) {
         Spacer(Modifier.height(Space.s))
         Text(
-            "搜到课可以立刻提交，也可以排队到点自动提交。到点那一刻应用要开着。",
+            "定时选课需保持应用在前台",
             modifier = Modifier.padding(horizontal = Inset.page),
             color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
+            style = MiuixTheme.textStyles.footnote1,
         )
         if (!school.supportsCoursePick) {
             Spacer(Modifier.height(Space.m))
@@ -222,10 +224,11 @@ fun CoursePickScreen(
                     onAction = onLoadScopes,
                 )
             } else {
-                TabRow(
+                GlassTabRow(
                     tabs = scopes.map { it.name.ifBlank { it.id } },
-                    selectedTabIndex = scopeIndex.coerceIn(0, scopes.lastIndex),
-                    onTabSelected = { scopeIndex = it },
+                    selectedIndex = scopeIndex.coerceIn(0, scopes.lastIndex),
+                    onSelect = { scopeIndex = it },
+                    backdrop = LocalQingkeSurfaceBackdrop.current,
                     modifier = Modifier.padding(horizontal = Inset.page),
                 )
             }
@@ -234,9 +237,9 @@ fun CoursePickScreen(
                 modifier = Modifier.padding(horizontal = Inset.page),
                 verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                TextField(
+                GlassTextField(
                     state = queryState,
-                    label = "课程名或课号，留空列出全部",
+                    label = "课程名或课号（留空查全部）",
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -380,7 +383,7 @@ private fun ErrorLine(text: String, modifier: Modifier = Modifier) {
 /** 加载中占位：转圈 + 一句在做什么，和 EmptyState 同宽同边距。 */
 @Composable
 private fun LoadingCard(text: String) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
@@ -411,7 +414,7 @@ private fun OfferPanel(
 ) {
     val muted = Tone.muted()
     val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
     ) {
@@ -538,7 +541,7 @@ private fun QueueCard(
         "waiting", "running" -> MiuixTheme.colorScheme.primary
         else -> muted
     }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
     ) {
@@ -594,49 +597,50 @@ private fun QueueCard(
                 minHeight = CompactButtonHeight,
             ) { Text("删除", color = if (removable) Tone.danger() else muted) }
         }
-        if (editing) {
-            // 先在本地解析一遍，格式不对或时间已过就别让人点确认
-            val fireAt = parseCoursePickWhen(dateState.text.toString(), timeState.text.toString())
-            val nowMillis = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
-            val hint = when {
-                fireAt <= 0L -> "日期写成 2026-09-01，时间写成 12:30:00"
-                fireAt <= nowMillis -> "这个时间已经过去了"
-                else -> "将在 ${formatCoursePickWhen(fireAt)} 自动提交，到点时应用要开着"
-            }
-            val valid = fireAt > nowMillis
-            Spacer(Modifier.height(Space.m))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                TextField(
-                    state = dateState,
-                    label = "日期 yyyy-MM-dd",
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.weight(1f),
+        ExpandPanel(visible = editing) {
+            Column(Modifier.fillMaxWidth()) {
+                val fireAt = parseCoursePickWhen(dateState.text.toString(), timeState.text.toString())
+                val nowMillis = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+                val hint = when {
+                    fireAt <= 0L -> "格式：2026-09-01 和 12:30:00"
+                    fireAt <= nowMillis -> "时间已过"
+                    else -> "将在 ${formatCoursePickWhen(fireAt)} 自动提交"
+                }
+                val valid = fireAt > nowMillis
+                Spacer(Modifier.height(Space.m))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    GlassTextField(
+                        state = dateState,
+                        label = "日期 yyyy-MM-dd",
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassTextField(
+                        state = timeState,
+                        label = "时间 HH:mm:ss",
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(Space.s))
+                Text(
+                    hint,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = if (valid) muted else Tone.danger(),
+                    modifier = Modifier.padding(horizontal = Space.xs),
                 )
-                TextField(
-                    state = timeState,
-                    label = "时间 HH:mm:ss",
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.weight(1f),
-                )
+                Spacer(Modifier.height(Space.m))
+                Button(
+                    onClick = { onConfirmClock(fireAt) },
+                    enabled = !busy && valid,
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = FormButtonHeight,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text("确认定时") }
             }
-            Spacer(Modifier.height(Space.s))
-            Text(
-                hint,
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (valid) muted else Tone.danger(),
-                modifier = Modifier.padding(horizontal = Space.xs),
-            )
-            Spacer(Modifier.height(Space.m))
-            Button(
-                onClick = { onConfirmClock(fireAt) },
-                enabled = !busy && valid,
-                modifier = Modifier.fillMaxWidth(),
-                minHeight = FormButtonHeight,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text("确认到点自动选") }
         }
     }
 }

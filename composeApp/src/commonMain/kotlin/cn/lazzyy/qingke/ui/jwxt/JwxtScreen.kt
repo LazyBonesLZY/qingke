@@ -35,10 +35,10 @@ import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -113,9 +113,9 @@ fun JwxtScreen(
                     ListRow(
                         title = "考试",
                         summary = when {
-                            snapshot.syncWarnings.any { it.startsWith("考试未更新") } -> "考试同步失败 · 可能显示上次结果"
+                            snapshot.syncWarnings.any { it.startsWith("考试未更新") } -> "同步失败 · 显示上次缓存"
                             snapshot.exams.isEmpty() -> "暂无安排"
-                            else -> "考场、座位号和时间"
+                            else -> "考场、时间与座位"
                         },
                         badge = if (snapshot.exams.isEmpty()) "" else "${snapshot.exams.size} 场",
                         tone = BadgeTone.Accent,
@@ -127,7 +127,7 @@ fun JwxtScreen(
                         title = "通知",
                         summary = when {
                             snapshot.notices.isNotEmpty() -> snapshot.notices.first().title
-                            snapshot.session.loggedIn -> "同步后出现"
+                            snapshot.session.loggedIn -> "暂无通知"
                             else -> "登录后同步"
                         },
                         badge = if (snapshot.notices.isEmpty()) "" else "${snapshot.notices.size} 条",
@@ -139,9 +139,9 @@ fun JwxtScreen(
                     ListRow(
                         title = "空教室",
                         summary = when {
-                            !school.supportsFreeRooms -> "${jwxt}没有空教室查询"
-                            snapshot.session.loggedIn -> "按星期和大节向${jwxt}查询"
-                            else -> "登录后才能查"
+                            !school.supportsFreeRooms -> "${jwxt}暂不支持"
+                            snapshot.session.loggedIn -> "按星期与节次查询"
+                            else -> "登录后查询"
                         },
                         onClick = { nav.open(Route.EmptyRoom) },
                     ),
@@ -182,7 +182,7 @@ fun JwxtScreen(
  */
 @Composable
 internal fun JwxtLoadingCard(text: String, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
-    Card(modifier = modifier.fillMaxWidth(), insideMargin = Inset.card) {
+    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = Inset.card) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

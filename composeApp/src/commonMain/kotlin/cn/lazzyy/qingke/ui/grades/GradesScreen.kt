@@ -1,10 +1,10 @@
 package cn.lazzyy.qingke.ui.grades
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +61,7 @@ import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ProgressTrack
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
@@ -69,10 +70,10 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.tabPagePadding
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -133,7 +134,7 @@ fun GradesScreen(
         // A failed fetch is different from a valid empty grade list. Never mislead students.
         val gradeWarning = snapshot.syncWarnings.firstOrNull { it.startsWith("成绩未更新") }
         if (gradeWarning != null) {
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
+            GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
                 Column {
                     Text(gradeWarning, color = Tone.warning(), style = MiuixTheme.textStyles.body2)
                     Text("以下可能是上次保存的成绩，稍后可重试同步。", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
@@ -234,6 +235,11 @@ fun GradesScreen(
                         filter to label
                     }
             }
+            LaunchedEffect(allTermKeys) {
+                if (termFilter != GradeTermFilter.All && allTermKeys.none { it.first == termFilter }) {
+                    termFilter = GradeTermFilter.All
+                }
+            }
             val query = queryState.text.toString().trim()
             val filteredScored = remember(scored, termFilter, query) {
                 filterGrades(
@@ -249,9 +255,9 @@ fun GradesScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextField(
+                GlassTextField(
                     state = queryState,
-                    label = "搜课程名、课程号或分数…",
+                    label = "搜索课程或分数…",
                     inputTransformation = InputTransformation.maxLengthTrim(32),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f),
@@ -361,16 +367,26 @@ private fun FilterChip(
     onClick: () -> Unit,
 ) {
     val primary = MiuixTheme.colorScheme.primary
+    val bg by animateColorAsState(
+        targetValue = if (selected) primary else MiuixTheme.colorScheme.surfaceContainer,
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "grade-chip-bg",
+    )
+    val ink by animateColorAsState(
+        targetValue = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "grade-chip-ink",
+    )
     Text(
         label,
         modifier = Modifier
             .clip(Radius.pill)
-            .background(if (selected) primary else MiuixTheme.colorScheme.surfaceContainer)
+            .background(bg)
             .clickable(onClick = onClick)
             .padding(horizontal = Space.m, vertical = 6.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+        color = ink,
         maxLines = 1,
     )
 }
@@ -384,7 +400,7 @@ private fun GradeAnalyticsCard(
     val primary = MiuixTheme.colorScheme.primary
     val trendPoints = trend.filter { it.weightedGpa != null }
     val scaleMax = maxOf(4.0, trendPoints.maxOfOrNull { it.weightedGpa ?: 0.0 } ?: 4.0)
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
@@ -496,12 +512,7 @@ private fun GpaHero(
 ) {
     val muted = Tone.muted()
     val primary = MiuixTheme.colorScheme.primary
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = Inset.card,
-        pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
-        onClick = onClick,
-    ) {
+    val heroBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("学分绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
             if (actionText.isNotBlank()) StatusTag(actionText)
@@ -538,5 +549,20 @@ private fun GpaHero(
                 )
             }
         }
+    }
+    if (onClick != null) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = Inset.card,
+            pressFeedbackType = PressFeedbackType.Sink,
+            onClick = onClick,
+            content = heroBody,
+        )
+    } else {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = Inset.card,
+            content = heroBody,
+        )
     }
 }

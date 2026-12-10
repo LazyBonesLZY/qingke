@@ -18,9 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.lazzyy.qingke.data.cookieRecords
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -66,10 +66,11 @@ class JwxtWebActivity : ComponentActivity() {
                 Scaffold(
                     containerColor = MiuixTheme.colorScheme.surface,
                     topBar = {
-                        SmallTopAppBar(
+                        GlassTopAppBar(
                             title = title.value,
+                            expandable = false,
                             navigationIcon = {
-                                IconButton(onClick = { finish() }) {
+                                GlassIconButton(onClick = { finish() }, inheritTopBarMaterial = true) {
                                     DirectionalSymbolIcon(
                                         symbol = MiuixIcons.Symbol.Back,
                                         contentDescription = "返回",

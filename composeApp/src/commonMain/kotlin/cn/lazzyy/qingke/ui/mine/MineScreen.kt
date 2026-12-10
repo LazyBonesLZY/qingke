@@ -1,5 +1,6 @@
 package cn.lazzyy.qingke.ui.mine
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,9 +78,11 @@ import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.InfoCard
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.ScreenHeader
@@ -95,13 +98,13 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -203,8 +206,7 @@ fun MineScreen(
         ScreenHeader(
             "",
             "我的",
-            // 已登录时同步时间在账号头卡里，这里不再重复。
-            if (snapshot.session.loggedIn) "" else "选好学校，用${school.loginName}账号登录",
+            if (snapshot.session.loggedIn) "" else "使用${school.loginName}账号登录",
         )
         Spacer(Modifier.height(Space.m))
         if (snapshot.session.loggedIn) {
@@ -220,7 +222,7 @@ fun MineScreen(
             )
         }
         SmallTitle(text = if (snapshot.session.loggedIn) "账号" else "登录")
-        Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             ReadableArrowPreference(
                 title = "当前学校",
                 summary = school.label,
@@ -230,19 +232,21 @@ fun MineScreen(
                     pickingSchool = open
                 },
             )
-            if (pickingSchool) {
-                SchoolOptions(
-                    selected = selected,
-                    selectedLabel = school.label,
-                    onPick = { next ->
-                        pickingSchool = false
-                        when {
-                            next == selected -> Unit
-                            hasLocalData -> confirmSchool = next
-                            else -> onSelectSchool(next)
-                        }
-                    },
-                )
+            ExpandPanel(visible = pickingSchool) {
+                Column(Modifier.fillMaxWidth()) {
+                    SchoolOptions(
+                        selected = selected,
+                        selectedLabel = school.label,
+                        onPick = { next ->
+                            pickingSchool = false
+                            when {
+                                next == selected -> Unit
+                                hasLocalData -> confirmSchool = next
+                                else -> onSelectSchool(next)
+                            }
+                        },
+                    )
+                }
             }
             if (selected == School.Gzus) {
                 GzusChannelRows(
@@ -260,7 +264,7 @@ fun MineScreen(
             if (snapshot.session.loggedIn) {
                 SwitchPreference(
                     title = "启动时自动同步",
-                    summary = if (snapshot.settings.autoSyncOnStart) "打开应用时更新课表和水电" else "仅手动同步",
+                    summary = if (snapshot.settings.autoSyncOnStart) "启动时同步课表与水电" else "仅手动同步",
                     checked = snapshot.settings.autoSyncOnStart,
                     onCheckedChange = onToggleAutoSync,
                 )
@@ -310,30 +314,30 @@ fun MineScreen(
         }
         // 顺序按使用频率：学期 → 课表 → 提醒 → 外观 → 更新 → 开发者，退出登录单独放最底下。
         SmallTitle(text = "课表")
-        Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             val mergedSlots = snapshot.allSlots()
             val courses = uniqueCourses(mergedSlots)
             val rooms = uniqueRooms(mergedSlots)
             val customCount = snapshot.settings.customSlots.size
             ArrowPreference(
                 title = "自定义课程",
-                summary = if (customCount == 0) "手动添加课表之外的课程或日程" else "已添加 $customCount 节",
-                onClick = { nav.open(Route.CustomCourses) },
+                summary = if (customCount == 0) "添加课表外的课程" else "已添加 $customCount 节",
+                onClick = { nav.open(Route.CustomCourses()) },
             )
             ArrowPreference(
                 title = "课表缩写",
-                summary = if (courses.isEmpty()) "同步课表后可用" else "${courses.size} 门课程",
+                summary = if (courses.isEmpty()) "暂无课程" else "${courses.size} 门课程",
                 onClick = { nav.open(Route.CourseAliases) },
             )
             ArrowPreference(
                 title = "教室缩写",
-                summary = if (rooms.isEmpty()) "同步课表后可用" else "${rooms.size} 间教室",
+                summary = if (rooms.isEmpty()) "暂无教室" else "${rooms.size} 间教室",
                 onClick = { nav.open(Route.RoomAliases) },
             )
             val customized = snapshot.settings.periodTimeOverrides.size
             ArrowPreference(
                 title = "节次时间",
-                summary = if (customized == 0) "使用学校作息" else "已自定义 $customized 节",
+                summary = if (customized == 0) "默认作息" else "已自定义 $customized 节",
                 onClick = { nav.open(Route.PeriodTime) },
             )
             if (snapshot.settings.school() == School.Gzus) {
@@ -344,40 +348,32 @@ fun MineScreen(
                     summary = when {
                         !on -> "仅使用手动调课"
                         !snapshot.settings.hasTermStart() -> "需设置第1周周一"
-                        pulled.fetchedAt == 0L -> "等待拉取调休安排"
-                        else -> "已同步 · 放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
+                        pulled.fetchedAt == 0L -> "等待拉取"
+                        else -> "放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
                     },
                     checked = on,
                     onCheckedChange = onToggleScheduleAdjust,
                 )
-                if (on) {
-                    val extraNote = when {
-                        !snapshot.settings.hasTermStart() -> "需先设置第1周周一，补课才能对上周次"
-                        pulled.fetchedAt == 0L -> "从 qingke.lazzyy.cn 获取放假与补课安排"
-                        pulled.title.isNotBlank() -> pulled.title
-                        else -> ""
-                    }
-                    if (extraNote.isNotBlank()) {
-                        Text(
-                            extraNote,
-                            modifier = Modifier.fillMaxWidth().padding(
-                                start = Inset.page, end = Inset.page, bottom = Space.m,
-                            ),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = Tone.muted(),
-                        )
-                    }
+                if (on && pulled.title.isNotBlank() && snapshot.settings.hasTermStart()) {
+                    Text(
+                        pulled.title,
+                        modifier = Modifier.fillMaxWidth().padding(
+                            start = Inset.page, end = Inset.page, bottom = Space.m,
+                        ),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = Tone.muted(),
+                    )
                 }
             }
             val shifts = snapshot.settings.scheduleShifts.size
             ArrowPreference(
                 title = "调课",
-                summary = if (shifts == 0) "按学校通知添加补课安排" else "$shifts 条",
+                summary = if (shifts == 0) "手动添加补课调课" else "$shifts 条",
                 onClick = { nav.open(Route.ScheduleShifts) },
             )
             ArrowPreference(
                 title = "备份与日历导出",
-                summary = "本地 JSON 备份恢复 · 导出标准 .ics 日历",
+                summary = "JSON 备份 · .ics 日历",
                 onClick = { nav.open(Route.Backup) },
             )
         }
@@ -389,7 +385,7 @@ fun MineScreen(
             onToggleDailyCare = onToggleDailyCare,
         )
         SmallTitle(text = "外观")
-        Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "主题设置",
                 summary = "背景、底栏、界面缩放、课程配色",
@@ -411,9 +407,8 @@ fun MineScreen(
             onSave = onSaveCustom,
         )
         if (snapshot.session.loggedIn) {
-            // 危险操作单独一组放在最底下，不和常用开关挤在一起，避免误点；点了先弹确认框。
             Spacer(Modifier.height(Space.xl))
-            Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+            GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -507,7 +502,7 @@ private fun LoggedOutMine(
 
     // 表单：输入框之间统一 Space.s，和上面的分组卡拉开 Space.m。
     Spacer(Modifier.height(Space.m))
-    TextField(
+    GlassTextField(
         state = studentIdState,
         label = "学号",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -518,7 +513,7 @@ private fun LoggedOutMine(
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
-    TextField(
+    GlassTextField(
         state = passwordState,
         label = "密码",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -546,7 +541,7 @@ private fun LoggedOutMine(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            TextField(
+            GlassTextField(
                 state = captchaState,
                 label = school.captchaHint.ifBlank { "验证码" },
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -591,7 +586,7 @@ private fun LoggedOutMine(
     if (firstLogin) {
         // 首登认证：这次登录走不通，说明 + 去处放在登录按钮之前，先看到该做什么。
         Spacer(Modifier.height(Space.m))
-        Card(modifier = GroupModifier, insideMargin = Inset.card) {
+        GlassCard(modifier = GroupModifier, insideMargin = Inset.card) {
             Text(
                 "需要首登认证",
                 style = MiuixTheme.textStyles.main,
@@ -643,7 +638,7 @@ private fun LoggedOutMine(
     }
     if (snapshot.settings.school() == School.Gzus && snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS) {
         Text(
-            "密码加密保存在本机，仅用于会话过期后自动重登；退出登录即清除。",
+            "密码仅加密存于本机，退出即清除",
             color = Tone.muted(),
             style = MiuixTheme.textStyles.footnote1,
             modifier = Modifier.padding(FieldNotePadding),
@@ -653,7 +648,7 @@ private fun LoggedOutMine(
         Spacer(Modifier.height(Space.m))
         InfoCard(
             title = "本地已有课表",
-            summary = "${uniqueCourses(snapshot.slots).size} 门课 · ${formatSync(snapshot.session.lastSyncAt)}",
+            summary = "${uniqueCourses(snapshot.allSlots()).size} 门课 · ${formatSync(snapshot.session.lastSyncAt)}",
             modifier = Modifier.padding(horizontal = Inset.page),
             onClick = { nav.goTab(TabDest.Timetable) },
         )
@@ -721,15 +716,15 @@ private fun SemesterBlock(
     val today = nowDateTime().date
     val start = snapshot.settings.termStartMonday()
     val week = resolvedCurrentWeek(snapshot.settings, today)
-    val maxWeek = maxOf(teachingWeeks(snapshot.slots), snapshot.settings.weekCount, 16).coerceIn(1, 30)
+    val maxWeek = maxOf(teachingWeeks(snapshot.allSlots()), snapshot.settings.weekCount, 16).coerceIn(1, 30)
     SmallTitle(text = "学期")
-    Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
             title = "第1周周一",
-            summary = start?.let { formatLongDate(it) } ?: "未设置 · 同步后自动填入",
+            summary = start?.let { formatLongDate(it) } ?: "未设置",
             onClick = onToggleDate,
         )
-        if (pickingDate) {
+        ExpandPanel(visible = pickingDate) {
             TermStartPicker(
                 initial = start ?: mondayOf(today),
                 onPick = onPickTermStart,
@@ -740,12 +735,12 @@ private fun SemesterBlock(
             title = "当前教学周",
             summary = when {
                 !snapshot.settings.hasTermStart() -> "登录后自动对齐"
-                week >= 1 -> "第${week}周 · 与${school.jwxtName}对齐"
+                week >= 1 -> "第${week}周"
                 else -> "学期未开始"
             },
             onClick = onToggleWeek,
         )
-        if (pickingWeek) {
+        ExpandPanel(visible = pickingWeek) {
             ChoiceChipPanel(title = "今天是第几周") {
                 (1..maxWeek).chunked(4).forEach { row ->
                     ChoiceChipRow(
@@ -880,7 +875,7 @@ private fun TermStartPicker(
             body()
         }
     } else {
-        Card(modifier = GroupModifier, insideMargin = Inset.card) {
+        GlassCard(modifier = GroupModifier, insideMargin = Inset.card) {
             body()
         }
     }
@@ -907,7 +902,7 @@ private fun RemindSummaryBlock(
         }.joinToString(" · ")
     }
     SmallTitle(text = "提醒")
-    Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
             title = "提醒与流体云",
             summary = summary,
@@ -918,7 +913,7 @@ private fun RemindSummaryBlock(
         )
         SwitchPreference(
             title = "今日贴士",
-            summary = "显示换教室、考试和晚间明日课程等贴士",
+            summary = "换教室、考试与明日预告",
             checked = settings.dailyCareEnabled,
             onCheckedChange = onToggleDailyCare,
         )
@@ -956,16 +951,26 @@ private fun ChoiceChipRow(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         items.forEachIndexed { index, (label, selected) ->
+            val bg by animateColorAsState(
+                targetValue = if (selected) primary.copy(alpha = 0.14f) else idle,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "mine-chip-bg",
+            )
+            val ink by animateColorAsState(
+                targetValue = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "mine-chip-ink",
+            )
             Text(
                 label,
                 modifier = Modifier
                     .weight(1f)
                     .clip(Radius.small)
-                    .background(if (selected) primary.copy(alpha = 0.12f) else idle)
+                    .background(bg)
                     .clickable { onPick(index) }
                     .padding(vertical = Space.s + Space.xs),
                 textAlign = TextAlign.Center,
-                color = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+                color = ink,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 style = MiuixTheme.textStyles.body2,
                 maxLines = 1,
@@ -1026,14 +1031,14 @@ private fun DeveloperBlock(
     val kindLabel = CustomKinds.firstOrNull { it.first == kind }?.second ?: "正方"
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
     SmallTitle(text = "开发者")
-    Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ReadableArrowPreference(
             title = "自定义教务",
-            summary = if (origin.isBlank()) "未配置 · 支持正方、强智、联奕" else "$kindLabel · $origin",
+            summary = if (origin.isBlank()) "支持正方、强智、联奕" else "$kindLabel · $origin",
             onClick = { expanded = !expanded },
         )
-        if (expanded) {
-            ChoiceChipPanel(title = "教务类型 · 仅改请求地址与路径，作息和空教室需学校系统支持") {
+        ExpandPanel(visible = expanded) {
+            ChoiceChipPanel(title = "教务类型") {
                 ChoiceChipRow(
                     items = CustomKinds.map { (id, label) -> label to (kind == id) },
                     onPick = { index -> kind = CustomKinds[index].first },
@@ -1043,14 +1048,13 @@ private fun DeveloperBlock(
         }
     }
     if (!expanded) return
-    // 不写协议时仓库会自动补 https://（CustomJwxt.originClean），这里只拦明显填错的协议。
     val originValid = origin.isNotBlank() && (
         "://" !in origin ||
             origin.startsWith("http://", ignoreCase = true) ||
             origin.startsWith("https://", ignoreCase = true)
         )
     Spacer(Modifier.height(Space.m))
-    TextField(
+    GlassTextField(
         state = nameState,
         label = "显示名称",
         inputTransformation = InputTransformation.maxLengthTrim(20),
@@ -1058,14 +1062,13 @@ private fun DeveloperBlock(
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
-    TextField(
+    GlassTextField(
         state = originState,
         label = "教务地址，例如 https://jwxt.xxx.edu.cn",
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = fieldModifier,
     )
-    // 错误提示紧跟出错的那个输入框，而不是堆到按钮旁边。
     if (origin.isNotBlank() && !originValid) {
         Text(
             "仅支持 http:// 或 https://，也可以只填域名",
@@ -1075,7 +1078,7 @@ private fun DeveloperBlock(
         )
     }
     Spacer(Modifier.height(Space.s))
-    TextField(
+    GlassTextField(
         state = loginUrlState,
         label = "登录页（可选）",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -1083,7 +1086,7 @@ private fun DeveloperBlock(
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
-    TextField(
+    GlassTextField(
         state = changePasswordUrlState,
         label = "改密页（可选）",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -1092,7 +1095,7 @@ private fun DeveloperBlock(
     )
     if (kind == "lyuap") {
         Spacer(Modifier.height(Space.s))
-        TextField(
+        GlassTextField(
             state = casOriginState,
             label = "门户地址（可选）",
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -1100,7 +1103,7 @@ private fun DeveloperBlock(
             modifier = fieldModifier,
         )
         Spacer(Modifier.height(Space.s))
-        TextField(
+        GlassTextField(
             state = casServiceState,
             label = "CAS service（可选）",
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -1110,7 +1113,7 @@ private fun DeveloperBlock(
     }
     if (kind == "zhengfang") {
         Spacer(Modifier.height(Space.s))
-        TextField(
+        GlassTextField(
             state = pathsState,
             label = "路径覆盖 key=value",
             lineLimits = TextFieldLineLimits.MultiLine(),
@@ -1124,7 +1127,7 @@ private fun DeveloperBlock(
         )
     }
     Spacer(Modifier.height(Space.m))
-    Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         if (kind == "zhengfang") {
             SwitchPreference(
                 title = "空教室",
@@ -1163,7 +1166,7 @@ private fun DeveloperBlock(
     }
     if (showsCaptcha || kind == "lyuap") {
         Spacer(Modifier.height(Space.s))
-        TextField(
+        GlassTextField(
             state = captchaHintState,
             label = "验证码提示（可选）",
             inputTransformation = InputTransformation.maxLengthTrim(30),
@@ -1234,7 +1237,7 @@ private fun UpdateBlock(
     onOpenDrive: () -> Unit,
 ) {
     SmallTitle(text = "更新")
-    Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         // 「当前版本」和「检查更新」原来是两行、点了效果一样，合成一行；检查中不重复发请求。
         ArrowPreference(
             title = "检查更新",
@@ -1277,7 +1280,7 @@ private fun UpdateBlock(
     val notes = update?.notes.orEmpty()
     if (notes.isNotBlank()) {
         Spacer(Modifier.height(Space.s))
-        Card(modifier = GroupModifier, insideMargin = Inset.card) {
+        GlassCard(modifier = GroupModifier, insideMargin = Inset.card) {
             Text(
                 if (update?.newer == true) "${update.versionName} 更新内容" else "更新内容",
                 style = MiuixTheme.textStyles.footnote1,
@@ -1310,7 +1313,7 @@ private fun AccountHeader(
 ) {
     val primary = MiuixTheme.colorScheme.primary
     val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-    Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         Column(Modifier.fillMaxWidth().padding(Inset.card)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(

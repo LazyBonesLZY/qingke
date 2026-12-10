@@ -1,9 +1,17 @@
 package cn.lazzyy.qingke.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,19 +39,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeDark
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -49,7 +62,48 @@ import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+
+/**
+ * 当前页面可供 OS4 玻璃弹层（GlassDialog / GlassBottomSheet / GlassDropdownPreference / GlassTopAppBar）
+ * 实时采样的背景图层；关闭模糊或在独立预览环境中为 null，玻璃组件自动退回轻量半透明表面。
+ */
+val LocalQingkeGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+/**
+ * 根背景采样图层（仅包含壁纸/纯色背景，不包含页面内容），
+ * 可供页面内部的 GlassSegmentedTabRow / GlassTabRow 安全采样，无自反馈风险。
+ */
+val LocalQingkeSurfaceBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+/** 全应用统一的轻量弹簧参数：跟手、低过冲、低帧预算。 */
+object QingkeMotion {
+    fun <T> contentSpring() = spring<T>(dampingRatio = 0.86f, stiffness = 420f)
+    fun sizeSpring() = spring<IntSize>(dampingRatio = 0.86f, stiffness = 420f)
+    fun floatSpring() = spring<Float>(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+    fun colorSpring() = spring<Color>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f)
+}
+
+/** 统一的折叠/展开面板动效：用于设置项子选项、日历面板、行内编辑器与冲突列表。 */
+@Composable
+fun ExpandPanel(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = expandVertically(
+            animationSpec = QingkeMotion.sizeSpring(),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(animationSpec = QingkeMotion.floatSpring()),
+        exit = shrinkVertically(
+            animationSpec = QingkeMotion.sizeSpring(),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(animationSpec = QingkeMotion.floatSpring()),
+        content = content,
+    )
+}
 
 /**
  * 全应用统一的尺寸刻度。页面里不要再写零散的 6dp / 14dp / 18dp：
@@ -194,7 +248,7 @@ fun RowChevron(modifier: Modifier = Modifier, color: Color = Tone.muted().copy(a
     )
 }
 
-/** 4dp 细进度条，底层复用 Miuix LinearProgressIndicator（带无障碍进度语义）。 */
+/** 4dp 细进度条，底层复用 Miuix LinearProgressIndicator，带弹簧过渡。 */
 @Composable
 fun ProgressTrack(
     progress: Float,
@@ -203,9 +257,13 @@ fun ProgressTrack(
     trackColor: Color = color.copy(alpha = 0.18f),
     height: Dp = 4.dp,
 ) {
-    val clamped = progress.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = QingkeMotion.floatSpring(),
+        label = "qingke-progress",
+    )
     LinearProgressIndicator(
-        progress = { clamped },
+        progress = { animated },
         modifier = modifier,
         colors = ProgressIndicatorDefaults.progressIndicatorColors(
             foregroundColor = color,
@@ -244,7 +302,7 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier.padding(horizontal = Inset.page),
 ) {
-    Card(modifier = modifier.fillMaxWidth(), insideMargin = Inset.emptyState) {
+    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = Inset.emptyState) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 title,
@@ -276,8 +334,8 @@ fun EmptyState(
 }
 
 /**
- * 统一确认框，底层使用 Miuix [WindowDialog]。不可逆操作（提交、删除、清空、退出）都走它；
- * [destructive] 为 true 时确认按钮用危险色文字。
+ * 统一确认框，底层使用 Miuix OS4 [GlassDialog] 与 [GlassDialogButton]。
+ * 不可逆操作（提交、删除、清空、退出）都走它；[destructive] 为 true 时确认按钮使用危险角色。
  */
 @Composable
 fun ConfirmDialog(
@@ -287,32 +345,33 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = false,
+    show: Boolean = true,
 ) {
-    WindowDialog(
-        show = true,
+    GlassDialog(
+        show = show,
+        backdrop = LocalQingkeGlassBackdrop.current,
         title = title,
         summary = message.ifBlank { null },
         onDismissRequest = onDismiss,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-            TextButton(
-                text = "取消",
+            GlassDialogButton(
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = confirmText,
+                role = GlassDialogButtonRole.Normal,
+            ) {
+                Text("取消", maxLines = 1)
+            }
+            GlassDialogButton(
                 onClick = {
                     onDismiss()
                     onConfirm()
                 },
                 modifier = Modifier.weight(1f),
-                colors = if (destructive) {
-                    ButtonDefaults.textButtonColors(textColor = Tone.danger())
-                } else {
-                    ButtonDefaults.textButtonColorsPrimary()
-                },
-            )
+                role = if (destructive) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
+            ) {
+                Text(confirmText, maxLines = 1)
+            }
         }
     }
 }

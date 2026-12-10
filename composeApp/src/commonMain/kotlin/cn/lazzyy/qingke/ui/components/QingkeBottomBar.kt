@@ -1,7 +1,9 @@
 package cn.lazzyy.qingke.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -221,12 +223,22 @@ fun QingkeSideRail(
     ) {
         items.forEach { (dest, item) ->
             val on = dest == selected
+            val bgColor by animateColorAsState(
+                targetValue = if (on) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "rail-bg",
+            )
+            val tint by animateColorAsState(
+                targetValue = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "rail-tint",
+            )
             Column(
                 modifier = Modifier
                     .padding(horizontal = 8.dp)
                     .fillMaxWidth()
                     .clip(Radius.large)
-                    .background(if (on) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .background(bgColor)
                     .semantics(mergeDescendants = true) {
                         this.selected = on
                         this.role = Role.Tab
@@ -242,7 +254,7 @@ fun QingkeSideRail(
                     ),
                     contentDescription = if (showLabels) null else item.second,
                     modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
-                    tint = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                    tint = tint,
                 )
                 if (showLabels) {
                     Spacer(Modifier.height(Space.xs))
@@ -251,7 +263,7 @@ fun QingkeSideRail(
                         fontSize = Type.tiny,
                         fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
-                        color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        color = tint,
                     )
                 }
             }
@@ -270,7 +282,9 @@ fun QingkeBottomBar(
     onSelect: (TabDest) -> Unit,
 ) {
     val items = remember(tabs) { resolveBarItems(tabs) }
-    val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val matchedIndex = items.indexOfFirst { it.first == selected }
+    val hasSelected = matchedIndex >= 0
+    val selectedIndex = matchedIndex.coerceAtLeast(0)
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
@@ -280,17 +294,23 @@ fun QingkeBottomBar(
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val animationScope = rememberCoroutineScope()
-    val tabsCount = items.size
+    val tabsCount = items.size.coerceAtLeast(1)
     val onSelectUpdated by rememberUpdatedState(onSelect)
     val itemsUpdated by rememberUpdatedState(items)
+    val selectedUpdated by rememberUpdatedState(selected)
 
-    var tabWidthPx by remember { mutableFloatStateOf(0f) }
     var totalWidthPx by remember { mutableFloatStateOf(0f) }
     val horizontalInsetPx = with(density) { 8.dp.toPx() }
-    if (totalWidthPx > 0f && tabsCount > 0) {
-        val computed = ((totalWidthPx - horizontalInsetPx) / tabsCount).coerceAtLeast(0f)
-        if (tabWidthPx != computed) tabWidthPx = computed
+    val tabWidthPxState = remember(tabsCount, horizontalInsetPx) {
+        derivedStateOf {
+            if (totalWidthPx > 0f && tabsCount > 0) {
+                ((totalWidthPx - horizontalInsetPx) / tabsCount).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+        }
     }
+    val tabWidthPx = tabWidthPxState.value
     val offsetAnimation = remember { Animatable(0f) }
     val rubberBandPx = with(density) { 4.dp.toPx() }
     val panelOffset by remember(rubberBandPx) {
@@ -305,14 +325,20 @@ fun QingkeBottomBar(
     }
 
     var currentIndex by remember(tabsCount) { mutableIntStateOf(selectedIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))) }
+    val indicatorVisibility by animateFloatAsState(
+        targetValue = if (hasSelected) 1f else 0f,
+        animationSpec = QingkeMotion.floatSpring(),
+        label = "bar-indicator-vis",
+    )
 
     fun indexAt(positionX: Float): Int {
-        if (tabWidthPx == 0f) return currentIndex
+        val w = tabWidthPxState.value
+        if (w <= 0f) return currentIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
         val horizontalPaddingPx = with(density) { 4.dp.toPx() }
         val logicalX = if (isLtr) positionX else totalWidthPx - positionX
-        return ((logicalX - horizontalPaddingPx) / tabWidthPx)
+        return ((logicalX - horizontalPaddingPx) / w)
             .toInt()
-            .coerceIn(0, tabsCount - 1)
+            .coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
     }
 
     val dampedDrag = remember(animationScope, tabsCount, density, isLtr) {
@@ -330,10 +356,11 @@ fun QingkeBottomBar(
                 updateValue(indexAt(position.x).toFloat())
             },
             onDragStopped = {
-                val targetIndex = targetValue.roundToInt().coerceIn(0, tabsCount - 1)
-                if (currentIndex != targetIndex) {
+                val targetIndex = targetValue.roundToInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+                val targetDest = itemsUpdated.getOrNull(targetIndex)?.first
+                if (currentIndex != targetIndex || targetDest != selectedUpdated) {
                     currentIndex = targetIndex
-                    itemsUpdated.getOrNull(targetIndex)?.first?.let(onSelectUpdated)
+                    targetDest?.let(onSelectUpdated)
                 }
                 updateValue(targetIndex.toFloat())
                 animationScope.launch {
@@ -341,16 +368,17 @@ fun QingkeBottomBar(
                 }
             },
             onDragCancelled = {
-                updateValue(currentIndex.toFloat())
+                updateValue(currentIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat())
                 animationScope.launch {
                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
                 }
             },
             onDrag = { _, dragAmount ->
-                if (tabWidthPx > 0f && dragAmount.x != 0f) {
+                val w = tabWidthPxState.value
+                if (w > 0f && dragAmount.x != 0f) {
                     updateValue(
-                        (targetValue + dragAmount.x / tabWidthPx * if (isLtr) 1f else -1f)
-                            .coerceIn(0f, (tabsCount - 1).toFloat()),
+                        (targetValue + dragAmount.x / w * if (isLtr) 1f else -1f)
+                            .coerceIn(0f, (tabsCount - 1).coerceAtLeast(0).toFloat()),
                     )
                     animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
@@ -360,7 +388,7 @@ fun QingkeBottomBar(
         )
     }
 
-    LaunchedEffect(selectedIndex, tabsCount) {
+    LaunchedEffect(selectedIndex, tabsCount, items) {
         val clamped = selectedIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
         if (currentIndex != clamped) {
             currentIndex = clamped
@@ -369,22 +397,25 @@ fun QingkeBottomBar(
     }
 
     fun activateTab(index: Int) {
-        if (currentIndex != index) {
-            currentIndex = index
-            itemsUpdated.getOrNull(index)?.first?.let(onSelectUpdated)
+        val safe = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+        val targetDest = itemsUpdated.getOrNull(safe)?.first
+        if (currentIndex != safe || targetDest != selectedUpdated) {
+            currentIndex = safe
+            targetDest?.let(onSelectUpdated)
         }
-        dampedDrag.animateToValue(index.toFloat())
+        dampedDrag.animateToValue(safe.toFloat())
     }
 
-    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag) {
+    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag, tabWidthPxState) {
         InteractiveHighlight(
             animationScope = animationScope,
             position = { layerSize, _ ->
+                val w = tabWidthPxState.value
                 Offset(
                     x = if (isLtr) {
-                        (dampedDrag.value + 0.5f) * tabWidthPx + panelOffset
+                        (dampedDrag.value + 0.5f) * w + panelOffset
                     } else {
-                        layerSize.width - (dampedDrag.value + 0.5f) * tabWidthPx + panelOffset
+                        layerSize.width - (dampedDrag.value + 0.5f) * w + panelOffset
                     },
                     y = layerSize.height / 2f,
                 )
@@ -482,7 +513,6 @@ fun QingkeBottomBar(
                         .selectableGroup()
                         .onSizeChanged { coords ->
                             totalWidthPx = coords.width.toFloat()
-                            tabWidthPx = ((totalWidthPx - horizontalInsetPx) / tabsCount).coerceAtLeast(0f)
                         }
                         .graphicsLayer { translationX = panelOffset }
                         .then(
@@ -629,6 +659,7 @@ fun QingkeBottomBar(
                         .graphicsLayer {
                             val progressOffset = dampedDrag.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
+                            alpha = indicatorVisibility
                         }
                         .then(indicatorBg)
                         .then(

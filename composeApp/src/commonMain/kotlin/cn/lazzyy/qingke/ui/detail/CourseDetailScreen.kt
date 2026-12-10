@@ -1,5 +1,7 @@
 package cn.lazzyy.qingke.ui.detail
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,11 +27,13 @@ import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
@@ -53,6 +57,7 @@ import cn.lazzyy.qingke.ui.components.FactGrid
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -61,11 +66,11 @@ import cn.lazzyy.qingke.ui.components.Type
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -272,16 +277,10 @@ private fun CourseColorPickerCard(
     val normalized = selectedHex.trim().removePrefix("#").uppercase()
     val primary = MiuixTheme.colorScheme.primary
     val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.45f)
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
-        Text(
-            "为这门课单独指定底色，课表、今日时间线与桌面小组件会同步生效。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = Tone.muted(),
-        )
-        Spacer(Modifier.height(Space.m))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -290,6 +289,16 @@ private fun CourseColorPickerCard(
         ) {
             CourseColorSwatches.forEach { item ->
                 val isSelected = normalized == item.hex.removePrefix("#").uppercase()
+                val scale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.08f else 1f,
+                    animationSpec = QingkeMotion.floatSpring(),
+                    label = "swatch-scale",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) primary else outline,
+                    animationSpec = QingkeMotion.colorSpring(),
+                    label = "swatch-border",
+                )
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -300,11 +309,15 @@ private fun CourseColorPickerCard(
                     Box(
                         modifier = Modifier
                             .size(30.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
                             .clip(CircleShape)
                             .background(item.color ?: MiuixTheme.colorScheme.surfaceContainerHigh)
                             .border(
                                 width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) primary else outline,
+                                color = borderColor,
                                 shape = CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
@@ -339,7 +352,7 @@ private fun CourseColorPickerCard(
         if (globalOverrideActive) {
             Spacer(Modifier.height(Space.s))
             Text(
-                "提示：当前在「主题设置」开启了全局统一色块底色，需改回「跟随课程自动」后单课配色才会展示。",
+                "已开启全局统一底色，单课配色暂不生效",
                 style = MiuixTheme.textStyles.footnote1,
                 color = Tone.warning(),
             )
@@ -356,13 +369,13 @@ private fun CourseNoteCard(
     val noteState = remember(courseKey, savedNote) { TextFieldState(savedNote) }
     val draft = noteState.text.toString().trim()
     val dirty = draft != savedNote.trim()
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
-        TextField(
+        GlassTextField(
             state = noteState,
-            label = "记录考勤、作业、考试范围或教室补充…",
+            label = "添加课程备注…",
             inputTransformation = InputTransformation.maxLengthTrim(240),
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 5),
             modifier = Modifier.fillMaxWidth(),

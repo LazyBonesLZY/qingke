@@ -22,8 +22,8 @@ import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Unobtrusive and dismissable globally from settings. No extra notification permissions. */
@@ -34,7 +34,7 @@ internal fun TodayCareCard(hint: DailyCareHint) {
     } else {
         MiuixTheme.colorScheme.primary
     }
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
+    GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier

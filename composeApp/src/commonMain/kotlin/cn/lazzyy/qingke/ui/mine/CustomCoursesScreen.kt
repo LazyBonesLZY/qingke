@@ -1,5 +1,7 @@
 package cn.lazzyy.qingke.ui.mine
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,7 @@ import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +45,7 @@ import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -49,11 +53,11 @@ import cn.lazzyy.qingke.ui.components.Tone
 import kotlinx.datetime.Clock
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CustomGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
@@ -90,6 +94,7 @@ internal fun createCustomLessonSlot(
 fun CustomCoursesScreen(
     snapshot: AppSnapshot,
     contentPadding: PaddingValues,
+    initialEditCourseId: String? = null,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onSaved: (String) -> Unit,
 ) {
@@ -127,6 +132,11 @@ fun CustomCoursesScreen(
         period = slot.period.ifBlank { defaultPeriod }
     }
 
+    LaunchedEffect(initialEditCourseId) {
+        val targetId = initialEditCourseId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        customSlots.firstOrNull { it.courseId == targetId }?.let(::startEdit)
+    }
+
     val name = nameState.text.toString().trim()
     val weeksText = weeksState.text.toString().trim()
     val parsedWeeks = remember(weeksText) { parseWeekSet(weeksText) }
@@ -139,17 +149,14 @@ fun CustomCoursesScreen(
             .padding(contentPadding),
     ) {
         Spacer(Modifier.height(Space.s))
-        SmallTitle(text = if (editingId == null) "添加自定义课程" else "编辑自定义课程")
-        Card(modifier = CustomGroupModifier, insideMargin = Inset.card) {
-            Text(
-                "自定义课程会与教务课表合并展示，同步教务时不会丢失，并自动参与今日课表、桌面小组件与流体云提醒。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
-            )
-            Spacer(Modifier.height(Space.m))
-            TextField(
+        SmallTitle(text = if (editingId == null) "添加课程" else "编辑课程")
+        GlassCard(
+            modifier = CustomGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+            insideMargin = Inset.card,
+        ) {
+            GlassTextField(
                 state = nameState,
-                label = "课程名称（必填）",
+                label = "课程名称",
                 inputTransformation = InputTransformation.maxLengthTrim(32),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
@@ -159,16 +166,16 @@ fun CustomCoursesScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                TextField(
+                GlassTextField(
                     state = roomState,
-                    label = "教室（可选）",
+                    label = "教室",
                     inputTransformation = InputTransformation.maxLengthTrim(24),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f),
                 )
-                TextField(
+                GlassTextField(
                     state = teacherState,
-                    label = "老师（可选）",
+                    label = "教师",
                     inputTransformation = InputTransformation.maxLengthTrim(16),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f),
@@ -215,16 +222,16 @@ fun CustomCoursesScreen(
                 }
             }
             Spacer(Modifier.height(Space.m))
-            TextField(
+            GlassTextField(
                 state = weeksState,
-                label = "周次（如 1-16、1-16单、2-16双、3,5,7）",
+                label = "周次（如 1-16、1-15单）",
                 inputTransformation = InputTransformation.maxLengthTrim(32),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(Space.xs))
             Text(
-                if (parsedWeeks.isEmpty()) "周次格式无效，请输入如 1-16 或 1-15单" else "已识别 ${parsedWeeks.size} 周（第 ${parsedWeeks.min()}–${parsedWeeks.max()} 周）",
+                if (parsedWeeks.isEmpty()) "周次格式无效，如 1-16 或 1-15单" else "共 ${parsedWeeks.size} 周（第 ${parsedWeeks.min()}–${parsedWeeks.max()} 周）",
                 style = MiuixTheme.textStyles.footnote1,
                 color = if (parsedWeeks.isEmpty()) Tone.danger() else Tone.muted(),
             )
@@ -273,7 +280,10 @@ fun CustomCoursesScreen(
 
         if (customSlots.isNotEmpty()) {
             SmallTitle(text = "已添加 · ${customSlots.size} 节")
-            Card(modifier = CustomGroupModifier, insideMargin = PaddingValues(vertical = Space.xs)) {
+            GlassCard(
+                modifier = CustomGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+                insideMargin = PaddingValues(vertical = Space.xs),
+            ) {
                 customSlots.forEachIndexed { index, slot ->
                     if (index > 0) HairlineDivider(startIndent = Inset.page)
                     Row(
@@ -354,18 +364,27 @@ private fun SelectChip(
     onClick: () -> Unit,
 ) {
     val primary = MiuixTheme.colorScheme.primary
-    val idle = Tone.muted().copy(alpha = 0.08f)
+    val bg by animateColorAsState(
+        targetValue = if (selected) primary.copy(alpha = 0.14f) else Tone.muted().copy(alpha = 0.08f),
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "chip-bg",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "chip-text",
+    )
     Text(
         label,
         modifier = modifier
             .clip(Radius.small)
-            .background(if (selected) primary.copy(alpha = 0.14f) else idle)
+            .background(bg)
             .clickable(onClick = onClick)
             .padding(vertical = Space.s),
         textAlign = TextAlign.Center,
         style = MiuixTheme.textStyles.footnote1,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+        color = textColor,
         maxLines = 1,
     )
 }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -93,6 +94,7 @@ import cn.lazzyy.qingke.nav.resolvedDefaultTab
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.QingkePullRefresh
@@ -129,12 +131,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.Clock
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -160,8 +162,11 @@ fun App() {
     ) {
         val nav = remember { QingkeNavigator(start = snapshot.settings.resolvedDefaultTab()) }
         val visibleTabs = remember(snapshot.settings.visibleTabs) { snapshot.settings.resolvedVisibleTabs() }
-        LaunchedEffect(visibleTabs, nav.tab) {
-            if (nav.tab !in visibleTabs) nav.goTab(TabDest.Today)
+        val homeTab = remember(snapshot.settings.visibleTabs, snapshot.settings.defaultTab) {
+            snapshot.settings.resolvedDefaultTab()
+        }
+        LaunchedEffect(visibleTabs) {
+            if (nav.tab !in visibleTabs) nav.goTab(homeTab)
         }
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -360,7 +365,7 @@ fun App() {
             }
         }
 
-        LaunchedEffect(snapshot.settings.termStart, snapshot.settings.weekCount, snapshot.slots.size) {
+        LaunchedEffect(snapshot.settings.termStart, snapshot.settings.weekCount, snapshot.slots.size, snapshot.settings.customSlots.size) {
             activeRequest { repo.syncHolidays() }
         }
 
@@ -440,9 +445,9 @@ fun App() {
             }
         }
 
-        // 在课表 / 成绩等 tab 按返回先回「今日」，再按才退出，不至于一按就把应用关掉。
-        QingkeBackHandler(enabled = nav.canPop || nav.tab != TabDest.Today) {
-            if (!nav.pop()) nav.goTab(TabDest.Today)
+        // 在非默认页按返回先回默认首页，再按才退出，不至于一按就把应用关掉。
+        QingkeBackHandler(enabled = nav.canPop || nav.tab != homeTab) {
+            if (!nav.pop()) nav.goTab(homeTab)
         }
 
         var heldRoute by remember { mutableStateOf<Route?>(null) }
@@ -517,9 +522,15 @@ fun App() {
                 if (overlay == null) SnackbarHost(state = snackbar)
             },
         ) { padding ->
+            val mainGlassBackdrop = if (snapshot.settings.blurEnabled) {
+                if (!wide) barBackdrop else backdrop
+            } else null
+            CompositionLocalProvider(
+                LocalQingkeGlassBackdrop provides mainGlassBackdrop,
+            ) {
             Box(
                 Modifier.fillMaxSize().then(
-                    if (snapshot.settings.blurEnabled && snapshot.settings.floatingBottomBar && !wide) {
+                    if (snapshot.settings.blurEnabled && !wide) {
                         Modifier.qingkeLayer(pageBackdrop)
                     } else Modifier,
                 ),
@@ -536,11 +547,12 @@ fun App() {
                 val pullSync: () -> Unit = {
                     if (!busy) syncNow()
                 }
-                // tab 之间做一次很短的淡入淡出：旧页先退，新页稍晚进来，避免两页文字叠在一起。
+                // OS4 风格轻缩放淡入切换：旧页快退，新页顺滑浮入，不叠字。
                 AnimatedContent(
                     targetState = nav.tab,
                     transitionSpec = {
-                        fadeIn(tween(durationMillis = 200, delayMillis = 60)) togetherWith
+                        (fadeIn(tween(durationMillis = 200, delayMillis = 45)) +
+                            scaleIn(initialScale = 0.985f, animationSpec = tween(durationMillis = 220, delayMillis = 45))) togetherWith
                             fadeOut(tween(durationMillis = 100))
                     },
                     label = "qingke-tab",
@@ -779,22 +791,32 @@ fun App() {
                 }
                 }
             }
+            }
         }
             overlay?.let { dest ->
+                val overlayContentBackdrop = rememberQingkeBackdrop()
+                val overlayGlassBackdrop = rememberCombinedBackdrop(backdrop, overlayContentBackdrop)
+                val activeOverlayBackdrop = if (snapshot.settings.blurEnabled) overlayGlassBackdrop else null
                 Scaffold(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             translationX = (1f - stackProgress.value) * pageWidthPx
                         },
-                    containerColor = MiuixTheme.colorScheme.surface,
+                    containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
                     snackbarHost = { SnackbarHost(state = snackbar) },
                     topBar = {
-                        SmallTopAppBar(
+                        GlassTopAppBar(
                             title = routeTitle(dest),
+                            expandable = false,
+                            progressiveBlur = snapshot.settings.blurEnabled,
+                            backdrop = activeOverlayBackdrop,
                             navigationIcon = {
-                                IconButton(onClick = { nav.pop() }) {
+                                GlassIconButton(
+                                    onClick = { nav.pop() },
+                                    inheritTopBarMaterial = true,
+                                ) {
                                     DirectionalSymbolIcon(
                                         symbol = MiuixIcons.Symbol.Back,
                                         contentDescription = "返回",
@@ -805,7 +827,17 @@ fun App() {
                         )
                     },
                 ) { padding ->
-                    Box(Modifier.fillMaxSize().imePadding()) {
+                    CompositionLocalProvider(LocalQingkeGlassBackdrop provides activeOverlayBackdrop) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MiuixTheme.colorScheme.surface)
+                            .then(
+                                if (snapshot.settings.blurEnabled) Modifier.qingkeLayer(overlayContentBackdrop)
+                                else Modifier,
+                            )
+                            .imePadding(),
+                    ) {
                     QingkeWideFrame {
                     AnimatedContent(
                         targetState = dest,
@@ -857,7 +889,7 @@ fun App() {
                                     copyToClipboard(text)
                                     toast("已复制$label")
                                 },
-                                onEditCustomCourse = { nav.open(Route.CustomCourses) },
+                                onEditCustomCourse = { nav.open(Route.CustomCourses(editCourseId = current.courseId)) },
                             )
                             is Route.EmptyRoom -> EmptyRoomScreen(
                                 snapshot = snapshot,
@@ -1230,6 +1262,7 @@ fun App() {
                             is Route.CustomCourses -> CustomCoursesScreen(
                                 snapshot = snapshot,
                                 contentPadding = padding,
+                                initialEditCourseId = current.editCourseId,
                                 onUpdate = { transform ->
                                     repo.updateSettings(transform)
                                     repo.refreshLive()
@@ -1248,6 +1281,7 @@ fun App() {
                                 contentPadding = padding,
                             )
                         }
+                    }
                     }
                     }
                     }

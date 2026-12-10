@@ -24,10 +24,13 @@ import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.resolvedWallpaperBlur
 import cn.lazzyy.qingke.data.resolvedWallpaperDim
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.qingkeLayer
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -118,16 +121,19 @@ fun QingkeTheme(
             colorSchemeMode = schemeMode,
             lightColors = lightColors,
             darkColors = darkColors,
+            colorSpec = ThemeColorSpec.Spec2025,
         )
     }
     MiuixTheme(controller = controller) {
         val base = LocalDensity.current
+        val surfaceBackdrop = backdrop ?: rememberQingkeBackdrop()
         CompositionLocalProvider(
             // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
             // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
             LocalDensity provides Density(base.density * uiScale, base.fontScale),
             LocalQingkeUiScale provides uiScale,
             LocalQingkeDark provides dark,
+            LocalQingkeSurfaceBackdrop provides surfaceBackdrop,
         ) {
             ApplySystemBars()
             Box(Modifier.fillMaxSize()) {
@@ -139,7 +145,7 @@ fun QingkeTheme(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (backdrop != null) Modifier.qingkeLayer(backdrop) else Modifier),
+                        .qingkeLayer(surfaceBackdrop),
                 ) {
                     if (customBg) {
                         val blurDp = settings.resolvedWallpaperBlur()

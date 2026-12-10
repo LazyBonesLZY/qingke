@@ -20,9 +20,19 @@ import androidx.compose.ui.unit.LayoutDirection
 import cn.lazzyy.qingke.QingkeTheme
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.nav.resolvedVisibleTabs
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.qingkeLayer
+import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import cn.lazzyy.qingke.data.THEME_DARK
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
@@ -67,6 +77,167 @@ class BottomBarRenderTest {
         // on≈395（玻璃透出内容），off≈34（0.92 白半透明只轻微混色）
         assertTrue(on > 200, "玻璃未采样下层组件: $on")
         assertTrue(off < 60, "关闭模糊后仍像玻璃一样采样下层组件: $off")
+    }
+
+    @Test
+    fun dynamicTabReorderHideAndThemeSettingsRenderWithoutCrash() = onUiThread {
+        val settingsState = mutableStateOf(AppSettings())
+        val selected = mutableStateOf(TabDest.Mine)
+        val scene = ImageComposeScene(width = 400, height = 800, density = Density(1f)) {
+            val backdrop = rememberQingkeBackdrop()
+            val settings = settingsState.value
+            val visibleTabs = settings.resolvedVisibleTabs()
+            QingkeTheme(settings = settings, backdrop = backdrop) {
+                Scaffold(
+                    topBar = {
+                        GlassTopAppBar(
+                            title = "主题设置",
+                            expandable = false,
+                            progressiveBlur = settings.blurEnabled,
+                            backdrop = if (settings.blurEnabled) backdrop else null,
+                        )
+                    },
+                    bottomBar = {
+                        QingkeBottomBar(
+                            selected = selected.value,
+                            backdrop = backdrop,
+                            floating = settings.floatingBottomBar,
+                            blurEnabled = settings.blurEnabled,
+                            tabs = visibleTabs,
+                            showLabels = settings.bottomBarShowLabels,
+                            onSelect = { selected.value = it },
+                        )
+                    },
+                ) { padding ->
+                    CompositionLocalProvider(
+                        LocalQingkeGlassBackdrop provides (if (settings.blurEnabled) backdrop else null),
+                    ) {
+                        ThemeSettingsScreen(
+                            settings = settings,
+                            contentPadding = padding,
+                            onUpdate = { transform -> settingsState.value = transform(settingsState.value) },
+                        )
+                    }
+                }
+            }
+        }
+        try {
+            fun pump(frames: Int = 8) {
+                repeat(frames) { i -> scene.render((i + 1) * 16_000_000L).close() }
+            }
+            pump()
+            // 模拟用户在底栏设置里隐藏标签、调换顺序、关闭文字标签、切换悬浮与模糊
+            settingsState.value = settingsState.value.copy(
+                visibleTabs = listOf(TabDest.Today.name, TabDest.Mine.name),
+            )
+            pump()
+            settingsState.value = settingsState.value.copy(
+                visibleTabs = listOf(TabDest.Mine.name, TabDest.Timetable.name, TabDest.Today.name),
+                bottomBarShowLabels = false,
+            )
+            pump()
+            // 选中隐藏中的标签（如从首页点“查看课表”跳到被隐藏的标签）不应崩溃
+            selected.value = TabDest.Grades
+            pump()
+            settingsState.value = settingsState.value.copy(floatingBottomBar = false, blurEnabled = false)
+            pump()
+            var bytes = ByteArray(0)
+            scene.render(999_000_000L).use { image -> bytes = image.encodeToData()!!.bytes }
+            val output = File("build/ui-preview/theme-settings-os4.png")
+            output.parentFile.mkdirs()
+            output.writeBytes(bytes)
+            assertTrue(output.length() > 0)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun bottomBarCustomizeSheetOpensReordersHidesAndCloses() = onUiThread {
+        val settingsState = mutableStateOf(AppSettings())
+        val scene = ImageComposeScene(width = 400, height = 960, density = Density(1f)) {
+            val backdrop = rememberQingkeBackdrop()
+            val settings = settingsState.value
+            QingkeTheme(settings = settings, backdrop = backdrop) {
+                Scaffold(
+                    topBar = {
+                        GlassTopAppBar(
+                            title = "主题设置",
+                            expandable = false,
+                            progressiveBlur = settings.blurEnabled,
+                            backdrop = backdrop,
+                        )
+                    },
+                ) { padding ->
+                    CompositionLocalProvider(LocalQingkeGlassBackdrop provides backdrop) {
+                        ThemeSettingsScreen(
+                            settings = settings,
+                            contentPadding = padding,
+                            onUpdate = { transform -> settingsState.value = transform(settingsState.value) },
+                        )
+                    }
+                }
+            }
+        }
+        try {
+            var nowMs = 0L
+            fun pump(frames: Int = 12) {
+                repeat(frames) {
+                    nowMs += 16L
+                    scene.render(nowMs * 1_000_000L).close()
+                }
+            }
+            fun findNode(text: String): SemanticsNode? {
+                fun walk(node: SemanticsNode): SemanticsNode? {
+                    val label = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+                    if (label == text || label.contains(text)) return node
+                    for (child in node.children) {
+                        walk(child)?.let { return it }
+                    }
+                    return null
+                }
+                return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
+            }
+            fun tapNode(text: String) {
+                val node = findNode(text) ?: error("未找到语义节点: $text")
+                val c = node.boundsInRoot.center
+                nowMs += 40L
+                scene.sendPointerEvent(PointerEventType.Press, c, timeMillis = nowMs)
+                scene.render(nowMs * 1_000_000L).close()
+                nowMs += 40L
+                scene.sendPointerEvent(PointerEventType.Release, c, timeMillis = nowMs)
+                pump(18)
+            }
+            pump(16)
+            // 点开「底栏标签与顺序」GlassBottomSheet
+            tapNode("底栏标签与顺序")
+            assertTrue(findNode("「首页」与「我的」固定显示") != null, "点击底栏标签与顺序后应打开 OS4 GlassBottomSheet")
+            // 截图供视觉验收 OS4 底部玻璃弹窗
+            var sheetBytes = ByteArray(0)
+            nowMs += 16L
+            scene.render(nowMs * 1_000_000L).use { image -> sheetBytes = image.encodeToData()!!.bytes }
+            val sheetOut = File("build/ui-preview/bottombar-sheet-os4.png")
+            sheetOut.parentFile.mkdirs()
+            sheetOut.writeBytes(sheetBytes)
+            assertTrue(sheetOut.length() > 0)
+            // 隐藏一个可选标签并验证状态更新
+            tapNode("隐藏")
+            assertEquals(4, settingsState.value.resolvedVisibleTabs().size, "点击隐藏后可见标签应变为 4 个")
+            // 恢复默认并自动关闭弹窗
+            tapNode("恢复默认")
+            assertEquals(5, settingsState.value.resolvedVisibleTabs().size, "恢复默认后应回到全部 5 个标签")
+            // 深色模式渲染冒烟
+            settingsState.value = settingsState.value.copy(themeMode = THEME_DARK)
+            pump(16)
+            var darkBytes = ByteArray(0)
+            nowMs += 16L
+            scene.render(nowMs * 1_000_000L).use { image -> darkBytes = image.encodeToData()!!.bytes }
+            val darkOut = File("build/ui-preview/theme-settings-os4-dark.png")
+            darkOut.writeBytes(darkBytes)
+            assertTrue(darkOut.length() > 0)
+        } finally {
+            scene.close()
+        }
     }
 
     private class InteractiveScene(

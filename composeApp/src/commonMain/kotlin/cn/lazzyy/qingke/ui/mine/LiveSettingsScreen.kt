@@ -1,5 +1,6 @@
 package cn.lazzyy.qingke.ui.mine
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,14 +44,16 @@ import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedClassQuietMode
 import cn.lazzyy.qingke.data.resolvedLiveChipMode
 import cn.lazzyy.qingke.data.resolvedRemindLead
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -62,14 +65,14 @@ import top.yukonga.miuix.kmp.utils.platform
 private val LiveGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
 
 private val ChipModes = listOf(
-    Triple(LIVE_CHIP_COUNTDOWN, "倒计时分钟", "胶囊显示剩余时间（如 15分钟），默认推荐"),
-    Triple(LIVE_CHIP_COURSE, "课程名称", "课前胶囊优先显示课程缩写，上课后自动切回下课倒计时"),
-    Triple(LIVE_CHIP_ROOM, "上课教室", "课前胶囊优先显示教室缩写，上课后自动切回下课倒计时"),
+    Triple(LIVE_CHIP_COUNTDOWN, "倒计时分钟", "胶囊显示剩余时间"),
+    Triple(LIVE_CHIP_COURSE, "课程名称", "课前显示课程缩写，开课后切回倒计时"),
+    Triple(LIVE_CHIP_ROOM, "上课教室", "课前显示教室缩写，开课后切回倒计时"),
 )
 
 private val QuietModes = listOf(
-    Triple(QUIET_MODE_SILENT, "静音模式", "开课设为静音（无勿扰权限时自动降级为仅振动）"),
-    Triple(QUIET_MODE_VIBRATE, "仅振动模式", "开课切换为振动，不打扰课堂且不漏重要来电"),
+    Triple(QUIET_MODE_SILENT, "静音模式", "无勿扰权限时自动降级为仅振动"),
+    Triple(QUIET_MODE_VIBRATE, "仅振动", "开课切为振动，下课恢复"),
 )
 
 @Composable
@@ -110,13 +113,13 @@ fun LiveSettingsScreen(
             .padding(contentPadding),
     ) {
         Spacer(Modifier.height(Space.m))
-        Card(modifier = LiveGroupModifier, insideMargin = Inset.card) {
+        GlassCard(modifier = LiveGroupModifier, insideMargin = Inset.card) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    "流体云与实况状态",
+                    "流体云状态",
                     style = MiuixTheme.textStyles.body1,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onBackground,
@@ -137,17 +140,17 @@ fun LiveSettingsScreen(
             }
             Spacer(Modifier.height(Space.xs))
             Text(
-                if (school.hasPeriodClock) liveStatus else "${school.jwxtName}未公布作息，可先在「节次时间」补全作息表",
+                if (school.hasPeriodClock) liveStatus else "未公布作息，可先在「节次时间」补全",
                 style = MiuixTheme.textStyles.footnote1,
                 color = Tone.muted(),
             )
         }
 
         SmallTitle(text = "流体云与上课提醒")
-        Card(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
             SwitchPreference(
                 title = "上课提醒",
-                summary = if (school.hasPeriodClock) "按课表自动弹出课前提醒与上课进度" else "${school.jwxtName}未公布作息",
+                summary = if (school.hasPeriodClock) "按课表自动推送课前提醒" else "${school.jwxtName}未公布作息",
                 checked = school.hasPeriodClock && settings.remindBeforeClass,
                 onCheckedChange = { if (school.hasPeriodClock) onToggleRemind(it) },
                 enabled = school.hasPeriodClock,
@@ -155,42 +158,28 @@ fun LiveSettingsScreen(
             if (school.hasPeriodClock) {
                 SwitchPreference(
                     title = "流体云与实时胶囊",
-                    summary = if (settings.liveCountdownEnabled) {
-                        "适配 Android 16 / ColorOS 流体云胶囊、展开卡片与快捷操作"
-                    } else {
-                        "已关闭，不发送胶囊与上课通知"
-                    },
+                    summary = if (settings.liveCountdownEnabled) "实况胶囊、卡片进度与快捷操作" else "已关闭",
                     checked = settings.liveCountdownEnabled,
                     onCheckedChange = onToggleCountdown,
                 )
                 SwitchPreference(
                     title = "上课中保留进度条",
-                    summary = if (settings.liveDuringClass) {
-                        "开课后自动切换为流体云单段进度条，显示距离下课分钟数"
-                    } else {
-                        "仅课前提醒，开课后自动收起通知"
-                    },
+                    summary = if (settings.liveDuringClass) "显示距下课时间与进度" else "开课后自动收起",
                     checked = settings.liveDuringClass,
                     enabled = settings.liveCountdownEnabled && settings.remindBeforeClass,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(liveDuringClass = on) } },
                 )
                 ArrowPreference(
                     title = "提前提醒时间",
-                    summary = if (settings.remindBeforeClass) "上课前 $lead 分钟" else "上课前 $lead 分钟 · 提醒已关闭",
+                    summary = if (settings.remindBeforeClass) "上课前 $lead 分钟" else "上课前 $lead 分钟 · 已关闭",
                     onClick = { pickingLead = !pickingLead },
                 )
-                if (pickingLead) {
+                ExpandPanel(visible = pickingLead) {
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = Inset.page, end = Inset.page, top = Space.xs, bottom = Space.l),
+                            .padding(start = Inset.page, end = Inset.page, top = Space.xs, bottom = Space.m),
                     ) {
-                        Text(
-                            "上课前多久弹出流体云胶囊与通知",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = Tone.muted(),
-                        )
-                        Spacer(Modifier.height(Space.s))
                         RemindLeadMinutes.chunked(4).forEach { row ->
                             LeadChipRow(
                                 items = row.map { item -> "$item 分钟" to (item == lead) },
@@ -205,67 +194,71 @@ fun LiveSettingsScreen(
             }
             if (school.hasPeriodClock || liveTesting) {
                 ArrowPreference(
-                    title = if (liveTesting) "停止流体云测试" else "预览流体云通知",
-                    summary = if (liveTesting) "测试进行中 · 1 分钟课前胶囊 → 2 分钟课中进度条" else "立即体验课前快捷按钮、胶囊与课中进度切换",
+                    title = if (liveTesting) "停止测试" else "预览流体云通知",
+                    summary = if (liveTesting) "课前胶囊 → 课中进度条演示中" else "立即体验胶囊与课中进度",
                     endActions = { if (liveTesting) StatusTag("进行中", color = Tone.success()) },
                     onClick = { if (liveTesting) onStopLiveTest() else onLiveTest() },
                 )
             }
         }
 
-        if (school.hasPeriodClock && settings.liveCountdownEnabled) {
-            SmallTitle(text = "课前胶囊显示内容")
-            Card(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
-                ChipModes.forEach { (id, title, summary) ->
-                    RadioButtonPreference(
-                        title = title,
-                        summary = summary,
-                        selected = chipMode == id,
-                        radioButtonLocation = RadioButtonLocation.End,
-                        onClick = { onUpdateSettings { it.copy(liveChipMode = id) } },
-                    )
+        ExpandPanel(visible = school.hasPeriodClock && settings.liveCountdownEnabled) {
+            Column(Modifier.fillMaxWidth()) {
+                SmallTitle(text = "课前胶囊内容")
+                GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+                    ChipModes.forEach { (id, title, summary) ->
+                        RadioButtonPreference(
+                            title = title,
+                            summary = summary,
+                            selected = chipMode == id,
+                            radioButtonLocation = RadioButtonLocation.End,
+                            onClick = { onUpdateSettings { it.copy(liveChipMode = id) } },
+                        )
+                    }
                 }
             }
         }
 
         if (!isDesktop && school.hasPeriodClock) {
-            SmallTitle(text = "上课自动静音与勿扰")
-            Card(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+            SmallTitle(text = "上课自动静音")
+            GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
                 SwitchPreference(
                     title = "上课自动静音",
-                    summary = "进入上课时间自动静默，下课恢复课前状态；课中手动修改不覆写",
+                    summary = "开课静默、下课恢复，不覆写课中手动调整",
                     checked = settings.classQuietEnabled,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietEnabled = on) } },
                 )
-                if (settings.classQuietEnabled) {
-                    QuietModes.forEach { (id, title, summary) ->
-                        RadioButtonPreference(
-                            title = title,
-                            summary = summary,
-                            selected = quietMode == id,
-                            radioButtonLocation = RadioButtonLocation.End,
-                            onClick = { onUpdateSettings { it.copy(classQuietMode = id) } },
+                ExpandPanel(visible = settings.classQuietEnabled) {
+                    Column(Modifier.fillMaxWidth()) {
+                        QuietModes.forEach { (id, title, summary) ->
+                            RadioButtonPreference(
+                                title = title,
+                                summary = summary,
+                                selected = quietMode == id,
+                                radioButtonLocation = RadioButtonLocation.End,
+                                onClick = { onUpdateSettings { it.copy(classQuietMode = id) } },
+                            )
+                        }
+                        SwitchPreference(
+                            title = "同步开启优先勿扰",
+                            summary = if (dndGranted) "开课切至优先勿扰，下课还原" else "需先授予勿扰权限",
+                            checked = settings.classQuietDnd,
+                            onCheckedChange = { on ->
+                                onUpdateSettings { it.copy(classQuietDnd = on) }
+                                if (on && !dndGranted) openDndPolicySettings()
+                            },
+                        )
+                        SwitchPreference(
+                            title = "同时静音媒体音量",
+                            summary = "下课自动恢复原音量",
+                            checked = settings.classQuietMuteMedia,
+                            onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietMuteMedia = on) } },
                         )
                     }
-                    SwitchPreference(
-                        title = "同步开启优先勿扰",
-                        summary = if (dndGranted) "已授权勿扰权限，上课自动切至优先勿扰，下课还原" else "需授予系统勿扰权限后生效",
-                        checked = settings.classQuietDnd,
-                        onCheckedChange = { on ->
-                            onUpdateSettings { it.copy(classQuietDnd = on) }
-                            if (on && !dndGranted) openDndPolicySettings()
-                        },
-                    )
-                    SwitchPreference(
-                        title = "上课同时静音媒体音量",
-                        summary = "开课将媒体音量设为 0，下课恢复原音量",
-                        checked = settings.classQuietMuteMedia,
-                        onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietMuteMedia = on) } },
-                    )
                 }
                 ArrowPreference(
                     title = "系统勿扰权限",
-                    summary = if (dndGranted) "已授权，支持上课静音、自动勿扰与通知栏一键开关勿扰" else "未授权，点此前往系统设置开启",
+                    summary = if (dndGranted) "已授权" else "前往系统设置授权",
                     endActions = {
                         StatusTag(
                             text = if (dndGranted) "已授权" else "去授权",
@@ -277,19 +270,19 @@ fun LiveSettingsScreen(
             }
         }
 
-        SmallTitle(text = "晚间提醒与后台保活")
-        Card(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        SmallTitle(text = "晚间提醒与保活")
+        GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
             if (!isDesktop) {
                 SwitchPreference(
                     title = "明日课程晚间提醒",
-                    summary = "每晚 20:30 提醒次日课程，Android 16 / ColorOS 16 支持流体云胶囊预览",
+                    summary = "每晚 20:30 推送次日课程预览",
                     checked = settings.tomorrowReminderEnabled,
                     onCheckedChange = onToggleTomorrowReminder,
                 )
             }
             SwitchPreference(
-                title = "今日轻贴士",
-                summary = "在今日页提示换教室、临近考试与晚间明日课程",
+                title = "今日贴士",
+                summary = "换教室、临近考试与晚间明日预告",
                 checked = settings.dailyCareEnabled,
                 onCheckedChange = onToggleDailyCare,
             )
@@ -301,7 +294,7 @@ fun LiveSettingsScreen(
                 )
                 ArrowPreference(
                     title = "系统通知与流体云设置",
-                    summary = if (needsAttention) liveStatus else "管理通知权限、渠道与「实时更新」系统开关",
+                    summary = if (needsAttention) liveStatus else "管理通知渠道与实时更新开关",
                     endActions = {
                         if (needsAttention) StatusTag("待处理", color = Tone.warning())
                     },
@@ -325,16 +318,26 @@ private fun LeadChipRow(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         items.forEachIndexed { index, (label, selected) ->
+            val bg by animateColorAsState(
+                targetValue = if (selected) primary.copy(alpha = 0.14f) else idle,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "lead-bg",
+            )
+            val ink by animateColorAsState(
+                targetValue = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "lead-ink",
+            )
             Text(
                 label,
                 modifier = Modifier
                     .weight(1f)
                     .clip(Radius.small)
-                    .background(if (selected) primary.copy(alpha = 0.12f) else idle)
+                    .background(bg)
                     .clickable { onPick(index) }
                     .padding(vertical = Space.s + Space.xs),
                 textAlign = TextAlign.Center,
-                color = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+                color = ink,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 style = MiuixTheme.textStyles.body2,
                 maxLines = 1,

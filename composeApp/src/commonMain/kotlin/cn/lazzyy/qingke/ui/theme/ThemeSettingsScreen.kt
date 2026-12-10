@@ -1,5 +1,7 @@
 package cn.lazzyy.qingke.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,14 +56,21 @@ import cn.lazzyy.qingke.nav.resolvedDefaultTab
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.nav.tabDestLabel
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -70,7 +79,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
 import top.yukonga.miuix.kmp.utils.platform
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * KernelSU/Miuix 风格的主题设置页。
@@ -88,13 +96,18 @@ fun ThemeSettingsScreen(
     val themeMode = settings.resolvedThemeMode()
     val visibleTabs = remember(settings.visibleTabs) { settings.resolvedVisibleTabs() }
     val defaultTab = remember(settings.visibleTabs, settings.defaultTab) { settings.resolvedDefaultTab() }
+    val glassBackdrop = LocalQingkeGlassBackdrop.current
 
-    var showUiScaleDialog by remember { mutableStateOf(false) }
     var showTintDialog by remember { mutableStateOf(false) }
     var showInkDialog by remember { mutableStateOf(false) }
-    var showDefaultTabDialog by remember { mutableStateOf(false) }
-    var showCustomizeTabsDialog by remember { mutableStateOf(false) }
+    var showCustomizeTabsSheet by remember { mutableStateOf(false) }
     var confirmClearImage by remember { mutableStateOf(false) }
+
+    val defaultTabIndex = visibleTabs.indexOf(defaultTab).coerceAtLeast(0)
+    val uiScaleIndex = remember(settings.uiScale) {
+        UiScaleChoices.indexOfFirst { kotlin.math.abs(it.value - settings.uiScale) < 0.004f }
+            .takeIf { it >= 0 } ?: 2
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -103,33 +116,33 @@ fun ThemeSettingsScreen(
         item(key = "top-space") { Spacer(Modifier.height(Space.s)) }
         item(key = "title-appearance") { SmallTitle(text = "外观与配色") }
         item(key = "card-appearance") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
             ) {
                 BackgroundModeOption(
                     label = "跟随系统",
-                    summary = "随系统深浅色自动切换",
+                    summary = null,
                     selected = themeMode == THEME_SYSTEM,
                     onClick = { onUpdate { it.copy(themeMode = THEME_SYSTEM) } },
                 )
                 BackgroundModeOption(
                     label = "浅色模式",
-                    summary = "始终保持清爽浅色外观",
+                    summary = null,
                     selected = themeMode == THEME_LIGHT,
                     onClick = { onUpdate { it.copy(themeMode = THEME_LIGHT) } },
                 )
                 BackgroundModeOption(
                     label = "深色模式",
-                    summary = "始终保持柔和暗色外观",
+                    summary = null,
                     selected = themeMode == THEME_DARK,
                     onClick = { onUpdate { it.copy(themeMode = THEME_DARK) } },
                 )
                 if (wallpaperSupported) {
                     SwitchPreference(
                         title = "莫奈动态取色",
-                        summary = if (settings.useMonet) "跟随系统壁纸主题色（Material You）" else "使用青课经典蓝配色",
+                        summary = if (settings.useMonet) "跟随系统壁纸主题色" else null,
                         checked = settings.useMonet,
                         onCheckedChange = { on -> onUpdate { it.copy(useMonet = on) } },
                     )
@@ -138,128 +151,138 @@ fun ThemeSettingsScreen(
         }
         item(key = "title-bg") { SmallTitle(text = "背景") }
         item(key = "card-bg") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
             ) {
                 BackgroundModeOption(
                     label = "纯色背景",
-                    summary = "应用默认背景色，简洁省电",
+                    summary = null,
                     selected = settings.backgroundMode == BACKGROUND_SYSTEM,
                     onClick = { onUpdate { it.copy(backgroundMode = BACKGROUND_SYSTEM) } },
                 )
                 if (wallpaperSupported) {
                     BackgroundModeOption(
                         label = "手机壁纸",
-                        summary = "用当前系统壁纸当背景",
+                        summary = "使用当前系统壁纸",
                         selected = settings.backgroundMode == BACKGROUND_WALLPAPER,
                         onClick = { onUpdate { it.copy(backgroundMode = BACKGROUND_WALLPAPER) } },
                     )
                 }
                 BackgroundModeOption(
                     label = "自定义图片",
-                    summary = "从相册里挑一张",
+                    summary = "从相册选择",
                     selected = settings.backgroundMode == BACKGROUND_CUSTOM,
                     onClick = { onUpdate { it.copy(backgroundMode = BACKGROUND_CUSTOM) } },
                 )
-                if (settings.backgroundMode == BACKGROUND_CUSTOM) {
-                    CustomBackgroundActions(
-                        uri = settings.backgroundImageUri,
-                        onPicked = { uri ->
-                            onUpdate { it.copy(backgroundImageUri = uri, backgroundMode = BACKGROUND_CUSTOM) }
-                        },
-                        onClear = { confirmClearImage = true },
-                    )
+                ExpandPanel(visible = settings.backgroundMode == BACKGROUND_CUSTOM) {
+                    Column(Modifier.fillMaxWidth()) {
+                        CustomBackgroundActions(
+                            uri = settings.backgroundImageUri,
+                            onPicked = { uri ->
+                                onUpdate { it.copy(backgroundImageUri = uri, backgroundMode = BACKGROUND_CUSTOM) }
+                            },
+                            onClear = { confirmClearImage = true },
+                        )
+                    }
                 }
-                if (settings.backgroundMode != BACKGROUND_SYSTEM) {
+                ExpandPanel(visible = settings.backgroundMode != BACKGROUND_SYSTEM) {
                     val blur = settings.resolvedWallpaperBlur()
                     val dim = settings.resolvedWallpaperDim()
-                    SliderPreference(
-                        value = blur,
-                        onValueChange = { v -> onUpdate { it.copy(wallpaperBlur = v.coerceIn(0f, 24f)) } },
-                        title = "背景模糊度",
-                        summary = "适当虚化壁纸可让课程文字更易读",
-                        valueText = if (blur < 0.5f) "无" else "${blur.toInt()} dp",
-                        valueRange = 0f..24f,
-                    )
-                    SliderPreference(
-                        value = dim,
-                        onValueChange = { v -> onUpdate { it.copy(wallpaperDim = v.coerceIn(0f, 0.6f)) } },
-                        title = "背景遮罩浓度",
-                        summary = "调节壁纸上层的柔光/压暗强度",
-                        valueText = "${(dim * 100).toInt()}%",
-                        valueRange = 0f..0.6f,
-                    )
+                    Column(Modifier.fillMaxWidth()) {
+                        SliderPreference(
+                            value = blur,
+                            onValueChange = { v -> onUpdate { it.copy(wallpaperBlur = v.coerceIn(0f, 24f)) } },
+                            title = "背景模糊度",
+                            valueText = if (blur < 0.5f) "无" else "${blur.toInt()} dp",
+                            valueRange = 0f..24f,
+                        )
+                        SliderPreference(
+                            value = dim,
+                            onValueChange = { v -> onUpdate { it.copy(wallpaperDim = v.coerceIn(0f, 0.6f)) } },
+                            title = "背景遮罩浓度",
+                            valueText = "${(dim * 100).toInt()}%",
+                            valueRange = 0f..0.6f,
+                        )
+                    }
                 }
             }
         }
-        item(key = "title-effect") { SmallTitle(text = "效果") }
+        item(key = "title-effect") { SmallTitle(text = "底栏与界面") }
         item(key = "card-effect") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
             ) {
                 SwitchPreference(
-                    title = "底栏模糊",
-                    summary = if (settings.blurEnabled) "底栏对下层内容做实时模糊" else "关闭后底栏用半透明纯色",
+                    title = "液态玻璃模糊",
+                    summary = if (settings.blurEnabled) "底栏、顶栏与弹层实时模糊" else "关闭后使用轻量半透明",
                     checked = settings.blurEnabled,
                     onCheckedChange = { v -> onUpdate { it.copy(blurEnabled = v) } },
                 )
                 SwitchPreference(
                     title = "悬浮底栏",
-                    summary = if (settings.floatingBottomBar) "圆角胶囊悬浮在内容上方" else "贴底常驻，不占内容区",
+                    summary = if (settings.floatingBottomBar) "悬浮胶囊" else "贴底常驻",
                     checked = settings.floatingBottomBar,
                     onCheckedChange = { v -> onUpdate { it.copy(floatingBottomBar = v) } },
                 )
                 SwitchPreference(
-                    title = "显示底栏文字标签",
-                    summary = if (settings.bottomBarShowLabels) "图标下方同时显示文字名称" else "精简纯图标底栏，视觉更清爽",
+                    title = "底栏文字标签",
                     checked = settings.bottomBarShowLabels,
                     onCheckedChange = { v -> onUpdate { it.copy(bottomBarShowLabels = v) } },
                 )
                 ArrowPreference(
                     title = "底栏标签与顺序",
                     summary = visibleTabs.joinToString(" · ") { tabDestLabel(it) },
-                    onClick = { showCustomizeTabsDialog = true },
+                    onClick = { showCustomizeTabsSheet = true },
                 )
-                ArrowPreference(
+                GlassDropdownPreference(
                     title = "启动默认页面",
-                    summary = "打开应用时自动进入的标签页",
-                    endActions = { ValueText(tabDestLabel(defaultTab)) },
-                    onClick = { showDefaultTabDialog = true },
+                    items = visibleTabs.map { tabDestLabel(it) },
+                    selectedIndex = defaultTabIndex,
+                    backdrop = glassBackdrop,
+                    onSelectedIndexChange = { idx ->
+                        visibleTabs.getOrNull(idx)?.let { tab ->
+                            onUpdate { it.copy(defaultTab = tab.name) }
+                        }
+                    },
                 )
-                ArrowPreference(
+                GlassDropdownPreference(
                     title = "界面缩放",
-                    summary = "全局字号与间距同步缩放",
-                    endActions = { ValueText(uiScaleLabel(settings.uiScale)) },
-                    onClick = { showUiScaleDialog = true },
+                    items = UiScaleChoices.map { "${uiScaleLabel(it.value)} · ${it.summary}" },
+                    selectedIndex = uiScaleIndex,
+                    backdrop = glassBackdrop,
+                    onSelectedIndexChange = { idx ->
+                        UiScaleChoices.getOrNull(idx)?.let { choice ->
+                            onUpdate { it.copy(uiScale = choice.value) }
+                        }
+                    },
                 )
             }
         }
         item(key = "title-timetable") { SmallTitle(text = "课表") }
         item(key = "card-timetable") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
             ) {
                 SwitchPreference(
                     title = "单屏显示整周",
-                    summary = if (settings.compactTimetable) "缩小行高与字号，一周尽量放一屏" else "恢复宽松行高，课多时可上下滑",
+                    summary = "紧凑行高，一周尽量同屏",
                     checked = settings.compactTimetable,
                     onCheckedChange = { v -> onUpdate { it.copy(compactTimetable = v) } },
                 )
                 SwitchPreference(
                     title = "显示非本周课程",
-                    summary = if (settings.showNonCurrentWeekCourses) "空节次以淡色卡片展示其他周次的课程" else "仅展示当前教学周的课程",
+                    summary = "空节次淡色预览其他周课程",
                     checked = settings.showNonCurrentWeekCourses,
                     onCheckedChange = { v -> onUpdate { it.copy(showNonCurrentWeekCourses = v) } },
                 )
                 SwitchPreference(
                     title = "课表网格参考线",
-                    summary = if (settings.showTimetableGridLines) "空节次显示淡色细框，便于核对节次与星期" else "隐藏空节次边框，视觉更简洁",
                     checked = settings.showTimetableGridLines,
                     onCheckedChange = { v -> onUpdate { it.copy(showTimetableGridLines = v) } },
                 )
@@ -267,16 +290,14 @@ fun ThemeSettingsScreen(
         }
         item(key = "title-tint") { SmallTitle(text = "课程色块") }
         item(key = "card-tint") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
             ) {
-                // 先看效果再改：三个示例色块按当前底色 / 透明度 / 字色实时渲染。
                 CourseTintPreview(settings)
                 SettingTriggerRow(
                     label = "色块底色",
-                    summary = "所有课程统一用一种底色，或按课程自动配色",
                     value = tintLabel(settings.courseTintHex),
                     swatch = tintSwatch(settings.courseTintHex),
                     onClick = { showTintDialog = true },
@@ -285,7 +306,6 @@ fun ThemeSettingsScreen(
                     value = settings.courseTintAlpha.coerceIn(0.2f, 1f),
                     onValueChange = { v -> onUpdate { it.copy(courseTintAlpha = v.coerceIn(0.2f, 1f)) } },
                     title = "色块不透明度",
-                    summary = "越低越透出壁纸背景",
                     valueText = "${(settings.courseTintAlpha.coerceIn(0.2f, 1f) * 100).toInt()}%",
                     valueRange = 0.2f..1f,
                 )
@@ -293,14 +313,12 @@ fun ThemeSettingsScreen(
                 SliderPreference(
                     value = corner,
                     onValueChange = { v -> onUpdate { it.copy(courseCornerRadius = v.coerceIn(4f, 14f)) } },
-                    title = "色块平滑圆角",
-                    summary = "调整课表课程卡片的 G2 超椭圆圆角半径",
+                    title = "色块圆角",
                     valueText = "${corner.toInt()} dp",
                     valueRange = 4f..14f,
                 )
                 SettingTriggerRow(
                     label = "文字颜色",
-                    summary = "色块上课程名的颜色",
                     value = inkLabel(settings.courseInkMode),
                     swatch = inkSwatch(settings.courseInkMode),
                     onClick = { showInkDialog = true },
@@ -310,7 +328,7 @@ fun ThemeSettingsScreen(
         if (pinWidgetSupported) {
             item(key = "title-widgets") { SmallTitle(text = "桌面小组件") }
             item(key = "card-widgets") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = Inset.page),
@@ -324,7 +342,7 @@ fun ThemeSettingsScreen(
                                 val ok = requestPinHomeWidget(kind)
                                 onMessage(
                                     if (ok) "已发起添加「${kind.title}」，请在桌面弹窗确认"
-                                    else "当前桌面暂不支持应用内快捷添加，请长按桌面空白处添加",
+                                    else "当前桌面暂不支持应用内添加，请长按桌面空白处添加",
                                 )
                             },
                         )
@@ -335,33 +353,15 @@ fun ThemeSettingsScreen(
         item(key = "bottom-space") { Spacer(Modifier.height(Space.xl)) }
     }
 
-    if (confirmClearImage) {
-        // 清掉后要重新去相册挑，走统一确认框。
-        ConfirmDialog(
-            title = "清除自定义图片？",
-            message = "背景会恢复为跟随系统，之后想用需要重新选择图片。",
-            confirmText = "清除",
-            // 清掉图片后还停在「自定义图片」只会得到空背景，顺手退回跟随系统。
-            onConfirm = { onUpdate { it.copy(backgroundImageUri = "", backgroundMode = BACKGROUND_SYSTEM) } },
-            onDismiss = { confirmClearImage = false },
-            destructive = true,
-        )
-    }
-
-    ChoiceDialog(show = showUiScaleDialog, title = "界面缩放", onDismiss = { showUiScaleDialog = false }) {
-        UiScaleChoices.forEach { choice ->
-            ChoiceOptionRow(
-                label = uiScaleLabel(choice.value),
-                summary = choice.summary,
-                swatch = null,
-                selected = kotlin.math.abs(settings.uiScale - choice.value) < 0.004f,
-                onClick = {
-                    onUpdate { it.copy(uiScale = choice.value) }
-                    showUiScaleDialog = false
-                },
-            )
-        }
-    }
+    ConfirmDialog(
+        show = confirmClearImage,
+        title = "清除自定义图片？",
+        message = "背景将恢复为纯色背景。",
+        confirmText = "清除",
+        onConfirm = { onUpdate { it.copy(backgroundImageUri = "", backgroundMode = BACKGROUND_SYSTEM) } },
+        onDismiss = { confirmClearImage = false },
+        destructive = true,
+    )
 
     ChoiceDialog(show = showTintDialog, title = "色块底色", onDismiss = { showTintDialog = false }) {
         CourseTintChoices.forEach { choice ->
@@ -393,25 +393,10 @@ fun ThemeSettingsScreen(
         }
     }
 
-    ChoiceDialog(show = showDefaultTabDialog, title = "启动默认页面", onDismiss = { showDefaultTabDialog = false }) {
-        visibleTabs.forEach { tab ->
-            ChoiceOptionRow(
-                label = tabDestLabel(tab),
-                summary = if (tab == TabDest.Today) "推荐，快速查看今日课表与倒计时" else "启动时直接打开「${tabDestLabel(tab)}」",
-                swatch = null,
-                selected = tab == defaultTab,
-                onClick = {
-                    onUpdate { it.copy(defaultTab = tab.name) }
-                    showDefaultTabDialog = false
-                },
-            )
-        }
-    }
-
-    CustomizeTabsDialog(
-        show = showCustomizeTabsDialog,
+    CustomizeTabsSheet(
+        show = showCustomizeTabsSheet,
         visibleTabs = visibleTabs,
-        onDismiss = { showCustomizeTabsDialog = false },
+        onDismiss = { showCustomizeTabsSheet = false },
         onSave = { nextOrder ->
             onUpdate { current ->
                 val nextDefault = if (current.defaultTab in nextOrder.map { it.name }) current.defaultTab else TabDest.Today.name
@@ -429,29 +414,35 @@ fun ThemeSettingsScreen(
                     bottomBarShowLabels = true,
                 )
             }
-            showCustomizeTabsDialog = false
-            onMessage("已恢复默认底栏配置")
+            showCustomizeTabsSheet = false
+            onMessage("已恢复默认底栏")
         },
     )
 }
 
 @Composable
-private fun CustomizeTabsDialog(
+private fun CustomizeTabsSheet(
     show: Boolean,
     visibleTabs: List<TabDest>,
     onDismiss: () -> Unit,
     onSave: (List<TabDest>) -> Unit,
     onReset: () -> Unit,
 ) {
-    WindowDialog(
+    GlassBottomSheet(
         show = show,
-        title = "自定义底栏标签",
+        backdrop = LocalQingkeGlassBackdrop.current,
+        title = "底栏标签与顺序",
         onDismissRequest = onDismiss,
-    ) {
+    ) { sheetPadding ->
         val hiddenTabs = TabDest.entries.filterNot { it in visibleTabs }
-        Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(sheetPadding)
+                .padding(bottom = Space.l),
+        ) {
             Text(
-                "可隐藏不常用的标签或调整排列顺序；「首页」和「我的」固定保留。",
+                "「首页」与「我的」固定显示",
                 style = MiuixTheme.textStyles.footnote1,
                 color = Tone.muted(),
             )
@@ -460,7 +451,8 @@ private fun CustomizeTabsDialog(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .animateContentSize(QingkeMotion.sizeSpring()),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 visibleTabs.forEachIndexed { index, tab ->
@@ -468,8 +460,8 @@ private fun CustomizeTabsDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(Radius.small)
-                            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                            .clip(Radius.medium)
+                            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
                             .padding(horizontal = Space.m, vertical = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -482,7 +474,7 @@ private fun CustomizeTabsDialog(
                                 color = MiuixTheme.colorScheme.onBackground,
                             )
                             Text(
-                                if (required) "固定显示" else "已显示 · 第 ${index + 1} 位",
+                                if (required) "固定" else "第 ${index + 1} 位",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = Tone.muted(),
                             )
@@ -515,7 +507,7 @@ private fun CustomizeTabsDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(Radius.small)
+                                .clip(Radius.medium)
                                 .background(Tone.muted().copy(alpha = 0.08f))
                                 .padding(horizontal = Space.m, vertical = Space.s),
                             verticalAlignment = Alignment.CenterVertically,
@@ -541,16 +533,20 @@ private fun CustomizeTabsDialog(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                TextButton(
-                    text = "恢复默认",
+                GlassDialogButton(
                     onClick = onReset,
                     modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = "完成",
+                    role = GlassDialogButtonRole.Normal,
+                ) {
+                    Text("恢复默认", maxLines = 1)
+                }
+                GlassDialogButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
-                )
+                    role = GlassDialogButtonRole.Primary,
+                ) {
+                    Text("完成", maxLines = 1)
+                }
             }
         }
     }
@@ -592,7 +588,7 @@ private fun ValueText(text: String) {
 @Composable
 private fun BackgroundModeOption(
     label: String,
-    summary: String,
+    summary: String?,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -617,22 +613,13 @@ private fun CustomBackgroundActions(
             .padding(horizontal = Inset.page, vertical = Space.s),
     ) {
         QingkeBackgroundPickerButton(
-            label = if (uri.isBlank()) "选择图片" else "重新选择图片",
+            label = if (uri.isBlank()) "选择图片" else "重新选择",
             onPicked = onPicked,
         )
     }
-    if (uri.isBlank()) {
-        Text(
-            "还没选图片，选好之前先显示默认背景",
-            modifier = Modifier.padding(start = Inset.page, end = Inset.page, bottom = Space.m),
-            style = MiuixTheme.textStyles.footnote1,
-            color = Tone.muted(),
-        )
-    } else {
-        // 原来摘要直接露出 content:// 这类长串路径，对用户没有意义。
+    if (uri.isNotBlank()) {
         ArrowPreference(
             title = "清除自定义图片",
-            summary = "恢复为跟随系统背景",
             onClick = onClear,
         )
     }
@@ -650,38 +637,50 @@ private fun CourseTintPreview(settings: AppSettings) {
     val autoTints = if (dark) PreviewTintsDark else PreviewTintsLight
     val alpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
     val previewShape = remember(settings.courseCornerRadius) { Radius.squircle(settings.resolvedCourseCornerRadius().dp) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.m, bottom = Space.xs)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PreviewNames.forEachIndexed { index, name ->
-                val tint = (fixed ?: autoTints[index]).copy(alpha = alpha)
-                val autoInk = if (tint.compositeOver(backdrop).luminance() > 0.6f) PreviewInkLight else PreviewInkDark
-                val ink = when (settings.courseInkMode) {
-                    "light" -> PreviewInkLight
-                    "dark" -> PreviewInkDark
-                    "custom" -> parsePreviewHex(settings.courseInkHex) ?: autoInk
-                    else -> autoInk
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .clip(previewShape)
-                        .background(tint),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        name,
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ink,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
-                }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Inset.page)
+            .padding(top = Space.m, bottom = Space.s),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        PreviewNames.forEachIndexed { index, name ->
+            val targetTint = (fixed ?: autoTints[index]).copy(alpha = alpha)
+            val tint by animateColorAsState(
+                targetValue = targetTint,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "preview-tint-$index",
+            )
+            val autoInk = if (targetTint.compositeOver(backdrop).luminance() > 0.6f) PreviewInkLight else PreviewInkDark
+            val targetInk = when (settings.courseInkMode) {
+                "light" -> PreviewInkLight
+                "dark" -> PreviewInkDark
+                "custom" -> parsePreviewHex(settings.courseInkHex) ?: autoInk
+                else -> autoInk
+            }
+            val ink by animateColorAsState(
+                targetValue = targetInk,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "preview-ink-$index",
+            )
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .clip(previewShape)
+                    .background(tint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    name,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
             }
         }
-        Spacer(Modifier.height(Space.xs))
-        Text("预览 · 课表里的色块会是这个样子", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
     }
 }
 
@@ -708,9 +707,9 @@ private fun parsePreviewHex(hex: String): Color? {
 @Composable
 private fun SettingTriggerRow(
     label: String,
-    summary: String,
     swatch: Color?,
     onClick: () -> Unit,
+    summary: String? = null,
     value: String = "",
 ) {
     val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
@@ -765,7 +764,7 @@ private fun ChoiceOptionRow(
     )
 }
 
-/** 选择对话框：使用 Miuix [WindowDialog]，保留可滚动档位列表与底部取消按钮。 */
+/** 选择对话框：使用 Miuix OS4 [GlassDialog] 与 [GlassDialogButton]，保留可滚动档位列表。 */
 @Composable
 private fun ChoiceDialog(
     show: Boolean,
@@ -773,8 +772,9 @@ private fun ChoiceDialog(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    WindowDialog(
+    GlassDialog(
         show = show,
+        backdrop = LocalQingkeGlassBackdrop.current,
         title = title,
         onDismissRequest = onDismiss,
     ) {
@@ -789,11 +789,13 @@ private fun ChoiceDialog(
                 content()
             }
             Spacer(Modifier.height(Space.m))
-            TextButton(
-                text = "取消",
+            GlassDialogButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
-            )
+                role = GlassDialogButtonRole.Normal,
+            ) {
+                Text("取消", maxLines = 1)
+            }
         }
     }
 }

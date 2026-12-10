@@ -1,5 +1,10 @@
 package cn.lazzyy.qingke.ui.today
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,12 +22,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -38,9 +45,10 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import androidx.compose.ui.graphics.lerp
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -81,8 +89,9 @@ internal fun countdownParts(minutes: Int): List<Pair<String, String>> = when {
 internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
     val onPrimary = MiuixTheme.colorScheme.onPrimary
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+        cornerRadius = GlassCardDefaults.CornerRadius,
         insideMargin = PaddingValues(),
         colors = CardDefaults.defaultColors(color = primary),
         pressFeedbackType = PressFeedbackType.Sink,
@@ -202,7 +211,28 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (live) {
-            Box(Modifier.size(Dot).clip(Radius.pill).background(color))
+            val pulseTransition = rememberInfiniteTransition(label = "live-dot")
+            val pulse by pulseTransition.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 950),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "live-dot-alpha",
+            )
+            Box(
+                Modifier
+                    .size(Dot)
+                    .graphicsLayer {
+                        alpha = pulse
+                        val s = 0.85f + 0.25f * pulse
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(Radius.pill)
+                    .background(color),
+            )
             Spacer(Modifier.width(Space.xs))
         }
         Text(
@@ -218,7 +248,7 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
 /** 空状态之外的提醒卡：左侧警示点 + 一句结论 + 一句怎么办，右侧是动作。整卡可点。 */
 @Composable
 internal fun NoticeCard(title: String, detail: String, actionText: String, onClick: () -> Unit) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
@@ -485,7 +515,7 @@ private val RowPadV = 10.dp
 /** 分组卡：上下留 [Space.xs]，左右不留，行自己带 [Inset.page]，点按反馈才能铺满整行。 */
 @Composable
 private fun GroupCard(content: @Composable () -> Unit) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
     ) {

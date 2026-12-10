@@ -39,10 +39,10 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -113,25 +113,17 @@ fun PeriodTimeScreen(
     ) {
         Spacer(Modifier.height(Space.s))
         Text(
-            "改的是课表左边那一列的时间。填 24 小时制，例如 08:00 和 09:40；两格都合法就自动保存。",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
-        )
-        Spacer(Modifier.height(Space.xs))
-        Text(
-            when {
-                fetched.isNotEmpty() ->
-                    "当前时间是从教务课表页自动抄下来的，共 ${fetched.size} 节。你改过的会盖在上面。"
-                else ->
-                    "还没从教务抄到节次时间。同步一次课表就会自动抄；抄不到就继续用内置预设，也可以自己改。"
+            if (fetched.isNotEmpty()) {
+                "已同步 ${fetched.size} 节教务作息 · 24 小时制输入自动保存"
+            } else {
+                "24 小时制（如 08:00），两格有效后自动保存"
             },
             modifier = Modifier.padding(horizontal = Inset.page),
             color = Tone.muted(),
             style = MiuixTheme.textStyles.footnote1,
         )
         SmallTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = Inset.card,
         ) {
@@ -239,7 +231,7 @@ private fun PeriodTimeRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            TextField(
+            GlassTextField(
                 state = startState,
                 label = "开始",
                 inputTransformation = InputTransformation.maxLengthTrim(5),
@@ -251,7 +243,7 @@ private fun PeriodTimeRow(
                 style = MiuixTheme.textStyles.body2,
                 color = Tone.muted(),
             )
-            TextField(
+            GlassTextField(
                 state = endState,
                 label = "结束",
                 inputTransformation = InputTransformation.maxLengthTrim(5),

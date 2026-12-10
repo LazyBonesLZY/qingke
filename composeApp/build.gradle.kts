@@ -61,6 +61,7 @@ kotlin {
                 implementation(libs.miuix.blur)
                 implementation(libs.miuix.material)
                 implementation(libs.miuix.squircle)
+                implementation(libs.miuix.glass)
                 implementation(libs.ktor.client.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)

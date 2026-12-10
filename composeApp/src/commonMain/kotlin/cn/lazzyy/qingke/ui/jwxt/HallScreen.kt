@@ -47,14 +47,6 @@ fun HallScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        Text(
-            "广软事务中心的待办、消息和办事。",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.body2,
-        )
-        Spacer(Modifier.height(Space.m))
-        // 请假入口和最近几条申请放一组，不再每条一张大卡
         ListGroup(
             buildList {
                 add(ListRow(title = "请假", summary = hall.leaveSummary(), onClick = { nav.open(Route.Leave) }))

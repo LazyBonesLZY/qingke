@@ -16,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.BackupPreview
@@ -33,12 +32,9 @@ import cn.lazzyy.qingke.rememberTextFileImporter
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
-import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val BackupGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
 
@@ -100,39 +96,31 @@ fun BackupScreen(
             .padding(contentPadding),
     ) {
         Spacer(Modifier.height(Space.s))
-        SmallTitle(text = "本地备份与恢复")
-        Card(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        SmallTitle(text = "本地备份")
+        GlassCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "导出课表与设置 (.json)",
-                summary = localSummary,
+                summary = "$localSummary · 不含密码与 Cookie",
                 onClick = {
                     val content = exportBackupJson(snapshot)
                     exportJson(suggestedBackupFileName(), content)
                 },
             )
             ArrowPreference(
-                title = "从备份文件恢复 (.json)",
-                summary = "恢复课表、自定义课程、缩写、调课与外观偏好",
+                title = "从备份恢复 (.json)",
+                summary = "恢复课表、自定义课程与个性化设置",
                 onClick = importJson,
-            )
-            Text(
-                "安全说明：备份文件仅包含课表、自定义课程和个人偏好设置，绝不包含密码、Cookie、登录状态或选课队列。",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Inset.page, end = Inset.page, top = Space.xs, bottom = Space.m),
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
             )
         }
 
-        SmallTitle(text = "导出到系统日历")
-        Card(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        SmallTitle(text = "系统日历")
+        GlassCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "导出标准日历 (.ics)",
                 summary = when {
                     !snapshot.hasTimetable -> "同步或添加课程后可导出"
                     !snapshot.settings.hasTermStart() -> "建议先在「我的」设置第1周周一"
-                    else -> "兼容系统日历、OPPO/小米日历、Apple / Google 日历"
+                    else -> "含单双周、调休与课前提醒"
                 },
                 onClick = {
                     if (!snapshot.hasTimetable) {
@@ -147,30 +135,6 @@ fun BackupScreen(
                     lastIcsEvents = result.eventCount
                     exportIcs(suggestedIcsFileName(), result.content)
                 },
-            )
-            Text(
-                "按真实教学周逐日展开，自动应用单双周、节假日调休、自定义节次时间与课前提醒。",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Inset.page, end = Inset.page, top = Space.xs, bottom = Space.m),
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
-            )
-        }
-
-        SmallTitle(text = "旧版本迁移提示")
-        Card(modifier = BackupGroupModifier, insideMargin = Inset.card) {
-            Text(
-                "已更换全新应用包名（cn.lazzyy.qingke）",
-                style = MiuixTheme.textStyles.main,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                "新版青课不再局限于单一高校，与旧包名（cn.edu.gzus.qingke）可并存安装。你可以直接在新版重新登录同步教务课表，或导入已导出的 .json 备份文件恢复自定义课程与个性化配置。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
             )
         }
         Spacer(Modifier.height(Space.xl))

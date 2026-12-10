@@ -44,6 +44,7 @@ import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
@@ -53,11 +54,11 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -259,7 +260,7 @@ fun LeaveScreen(
                                 if (!open && traces[traceId] == null) onLoadTrace(traceId)
                             },
                         )
-                        if (open) {
+                        ExpandPanel(visible = open) {
                             val steps = traces[traceId]
                             when {
                                 traceBusy == traceId && steps == null -> Row(
@@ -274,7 +275,6 @@ fun LeaveScreen(
                                         style = MiuixTheme.textStyles.footnote1,
                                     )
                                 }
-                                // 读失败时 traces 里没有这条；以前也显示「没有返回审批环节」，像是流程空了
                                 steps == null -> Row(
                                     modifier = Modifier.fillMaxWidth().padding(start = Space.l),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +361,7 @@ fun LeaveScreen(
 private fun LeaveCard(item: LeaveApplication, open: Boolean, onClick: () -> Unit) {
     val range = listOf(item.start, item.end).filter { it.isNotBlank() }.joinToString(" ~ ")
     val whenText = range.ifBlank { item.time }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
@@ -477,26 +477,28 @@ private fun LeaveFieldBlock(
     val choice = field.options.isNotEmpty() || field.type.contains("choice", ignoreCase = true) ||
         field.type.contains("select", ignoreCase = true)
     if (choice && field.options.isNotEmpty()) {
-        Card(
+        GlassCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(0.dp),
         ) {
             ArrowPreference(
                 title = label,
-                summary = value.ifBlank { "点这里选" },
+                summary = value.ifBlank { "请选择" },
                 onClick = onToggle,
             )
-            if (expanded) {
-                field.options.forEach { option ->
-                    RadioButtonPreference(
-                        title = option,
-                        selected = option == value,
-                        radioButtonLocation = RadioButtonLocation.End,
-                        onClick = {
-                            onChange(option)
-                            onToggle()
-                        },
-                    )
+            ExpandPanel(visible = expanded) {
+                Column(Modifier.fillMaxWidth()) {
+                    field.options.forEach { option ->
+                        RadioButtonPreference(
+                            title = option,
+                            selected = option == value,
+                            radioButtonLocation = RadioButtonLocation.End,
+                            onClick = {
+                                onChange(option)
+                                onToggle()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -519,7 +521,7 @@ private fun LeaveFieldBlock(
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        TextField(
+        GlassTextField(
             state = fieldState,
             label = label,
             lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),

@@ -1,5 +1,6 @@
 package cn.lazzyy.qingke.ui.timetable
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,9 +97,12 @@ import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
+import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.ScreenHeader
@@ -108,17 +112,18 @@ import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -419,11 +424,13 @@ fun TimetableScreen(
         }
         if (!wide) {
             Spacer(Modifier.height(Space.m))
-            TabRowWithContour(
+            GlassSegmentedTabRow(
                 tabs = listOf("周", "月"),
-                selectedTabIndex = mode,
-                onTabSelected = { mode = it; conflict = null },
-                modifier = Modifier.padding(horizontal = Inset.page),
+                selectedIndex = mode,
+                onSelect = { mode = it; conflict = null },
+                backdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop(),
+                height = 45.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
             Spacer(Modifier.height(Space.s))
         }
@@ -464,7 +471,7 @@ fun TimetableScreen(
                         )
                         PillAction(
                             text = "＋加课",
-                            onClick = { nav.open(Route.CustomCourses) },
+                            onClick = { nav.open(Route.CustomCourses()) },
                         )
                         PillAction(
                             text = when {
@@ -587,15 +594,19 @@ fun TimetableScreen(
                             )
                         }
                     }
-                    conflict?.let { picked ->
-                        Spacer(Modifier.height(Space.m))
-                        ConflictPanel(
-                            slots = picked,
-                            settings = settings,
-                            modifier = Modifier.bringIntoViewRequester(conflictRequester),
-                            onOpen = { nav.open(Route.Course(it)) },
-                            onClose = { conflict = null },
-                        )
+                    var lastConflict by remember { mutableStateOf<List<LessonSlot>>(emptyList()) }
+                    if (conflict != null) lastConflict = conflict.orEmpty()
+                    ExpandPanel(visible = conflict != null && lastConflict.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.height(Space.m))
+                            ConflictPanel(
+                                slots = lastConflict,
+                                settings = settings,
+                                modifier = Modifier.bringIntoViewRequester(conflictRequester),
+                                onOpen = { nav.open(Route.Course(it)) },
+                                onClose = { conflict = null },
+                            )
+                        }
                     }
                     if (!wide && weekSessions == 0 && weekPractices.isEmpty()) {
                         Spacer(Modifier.height(Space.m))
@@ -745,7 +756,7 @@ private fun HintCard(
     tone: Color,
     onClick: () -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
@@ -787,7 +798,7 @@ private class LessonRowData(
 @Composable
 private fun LessonGroup(rows: List<LessonRowData>, header: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier) {
     if (rows.isEmpty()) return
-    Card(
+    GlassCard(
         modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
     ) {
@@ -966,27 +977,34 @@ private fun WeekPager(
             ) {
                 used.forEach { item ->
                     val on = item == week
-                    // 选中：主色实底；本周（未选中）：主色描边文字，翻到别处也一眼找得到本周。
                     val isCurrent = item == currentWeek
-                    Text(
-                        "${item}周",
-                        modifier = Modifier
-                            .clip(Radius.pill)
-                            .background(
-                                when {
-                                    on -> MiuixTheme.colorScheme.primary
-                                    isCurrent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                    else -> MiuixTheme.colorScheme.surfaceContainer
-                                },
-                            )
-                            .clickable { onPick(item) }
-                            .padding(horizontal = Space.m, vertical = 6.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = when {
+                    val chipBg by animateColorAsState(
+                        targetValue = when {
+                            on -> MiuixTheme.colorScheme.primary
+                            isCurrent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            else -> MiuixTheme.colorScheme.surfaceContainer
+                        },
+                        animationSpec = QingkeMotion.colorSpring(),
+                        label = "week-chip-bg",
+                    )
+                    val chipInk by animateColorAsState(
+                        targetValue = when {
                             on -> MiuixTheme.colorScheme.onPrimary
                             isCurrent -> MiuixTheme.colorScheme.primary
                             else -> MiuixTheme.colorScheme.onSurface
                         },
+                        animationSpec = QingkeMotion.colorSpring(),
+                        label = "week-chip-ink",
+                    )
+                    Text(
+                        "${item}周",
+                        modifier = Modifier
+                            .clip(Radius.pill)
+                            .background(chipBg)
+                            .clickable { onPick(item) }
+                            .padding(horizontal = Space.m, vertical = 6.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = chipInk,
                         fontWeight = if (on || isCurrent) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
                     )
@@ -1136,7 +1154,7 @@ private fun ColumnScope.WeekGrid(
             ((bodyAvail - cellGap * (blocks.size - 1)) / blocks.size).coerceAtLeast(0.dp)
         }
         val useFit = fit && bySpace >= minReadable
-        Card(
+        GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (fit) Modifier.fillMaxHeight() else Modifier),
@@ -1536,7 +1554,7 @@ private fun MonthGrid(
             }
         }
     }
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(Space.s),
     ) {

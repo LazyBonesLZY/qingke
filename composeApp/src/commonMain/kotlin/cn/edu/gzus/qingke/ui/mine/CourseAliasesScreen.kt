@@ -45,7 +45,7 @@ fun CourseAliasesScreen(
     contentPadding: PaddingValues,
     onSaveAlias: (courseId: String, courseName: String, alias: String) -> Unit,
 ) {
-    val courses = uniqueCourses(snapshot.slots)
+    val courses = uniqueCourses(snapshot.allSlots())
     val aliases = snapshot.settings.courseAliases
     var editingId by remember { mutableStateOf<String?>(null) }
     // 刚保存 / 恢复过的那一行，右侧给一个成功回执，不然编辑区一收起像什么都没发生。

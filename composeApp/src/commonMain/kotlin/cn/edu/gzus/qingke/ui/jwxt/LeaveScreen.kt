@@ -42,6 +42,7 @@ import cn.edu.gzus.qingke.data.leaveSummary
 import cn.edu.gzus.qingke.data.parseCoursePickWhen
 import cn.edu.gzus.qingke.nav.QingkeNavigator
 import cn.edu.gzus.qingke.nav.TabDest
+import cn.edu.gzus.qingke.ui.components.ConfirmDialog
 import cn.edu.gzus.qingke.ui.components.EmptyState
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.ListGroup
@@ -328,7 +329,7 @@ fun LeaveScreen(
     }
 
     if (confirming) {
-        JwxtConfirmDialog(
+        ConfirmDialog(
             title = "提交请假",
             message = fields
                 .mapNotNull { field ->

@@ -29,14 +29,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 val CanvasStatHeight = 72.dp
 val CanvasRowHeight = 88.dp
-val CanvasHeroHeight = 120.dp
 private val TileGap = Space.s
 
 /** 列表行徽标的最大宽度：再长就省略，保证左侧标题至少有一大半宽度。 */
@@ -118,86 +116,6 @@ fun ScreenHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@Composable
-fun HeroCard(
-    title: String,
-    eyebrow: String = "",
-    facts: List<Pair<String, String>> = emptyList(),
-    progress: Float? = null,
-    progressLabel: String = "",
-    onClick: () -> Unit,
-) {
-    val onPrimary = MiuixTheme.colorScheme.onPrimary
-    // 主色底上的次要字：浅色主色本身偏亮，透明度太低会糊，统一压在 0.82 以上。
-    val onPrimarySoft = onPrimary.copy(alpha = 0.82f)
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page).heightIn(min = CanvasHeroHeight),
-        insideMargin = Inset.card,
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.primary),
-        pressFeedbackType = PressFeedbackType.Sink,
-        onClick = onClick,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            if (eyebrow.isNotBlank()) {
-                Text(
-                    eyebrow,
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                    color = onPrimarySoft,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Space.xs))
-            }
-            Text(
-                title,
-                style = MiuixTheme.textStyles.title2,
-                fontWeight = FontWeight.Medium,
-                color = onPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val shown = facts.filter { it.second.isNotBlank() }
-            shown.chunked(2).forEach { row ->
-                Spacer(Modifier.height(Space.m))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-                    row.forEach { (label, value) ->
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                label,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = onPrimarySoft,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(Space.xs))
-                            Text(
-                                value,
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Medium,
-                                color = onPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-            if (progress != null) {
-                Spacer(Modifier.height(Space.m))
-                CardProgressRow(
-                    progress = progress,
-                    progressLabel = progressLabel,
-                    track = onPrimary.copy(alpha = 0.24f),
-                    fill = onPrimary,
-                    labelColor = onPrimarySoft,
-                )
-            }
         }
     }
 }
@@ -346,61 +264,6 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
     }
 }
 
-/** 卡片标题：main + Medium，FactsCard / LabeledCard 共用。 */
-@Composable
-private fun CardTitle(text: String) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.main,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onBackground,
-    )
-}
-
-/** 一对「灰色小标签 + 正文值」，FactsCard / LabeledCard / ProfileCard 共用，保证三处行距一致。 */
-@Composable
-private fun LabeledValue(label: String, value: String) {
-    Text(label, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
-    Spacer(Modifier.height(Space.xs))
-    Text(value, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onBackground)
-}
-
-@Composable
-fun FactsCard(
-    fields: List<Pair<String, String>>,
-    modifier: Modifier = Modifier,
-    title: String = "",
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        insideMargin = Inset.card,
-    ) {
-        if (title.isNotBlank()) CardTitle(title)
-        fields.filter { it.second.isNotBlank() }.forEachIndexed { index, (label, value) ->
-            if (index > 0 || title.isNotBlank()) Spacer(Modifier.height(Space.m))
-            LabeledValue(label, value)
-        }
-    }
-}
-
-@Composable
-fun LabeledCard(
-    title: String,
-    rows: List<Pair<String, String>>,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        insideMargin = Inset.card,
-    ) {
-        CardTitle(title)
-        rows.filter { it.second.isNotBlank() }.forEach { (label, value) ->
-            Spacer(Modifier.height(Space.m))
-            LabeledValue(label, value)
-        }
-    }
-}
-
 @Composable
 fun FactGrid(
     fields: List<Pair<String, String>>,
@@ -430,52 +293,6 @@ fun FactGrid(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun ProfileCard(
-    name: String,
-    fields: List<Pair<String, String>>,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        insideMargin = Inset.card,
-        pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
-        onClick = onClick,
-    ) {
-        // 名字比卡片标题高一级（title3），但低于页面大标题，避免两个「大字」挤在一屏顶部。
-        Text(
-            name.ifBlank { "未登录" },
-            style = MiuixTheme.textStyles.title3,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        fields.filter { it.second.isNotBlank() }.forEach { (label, value) ->
-            Spacer(Modifier.height(Space.m))
-            LabeledValue(label, value)
-        }
-    }
-}
-
-/** 一句话的轻提示卡。需要标题 + 动作的空状态请用 [EmptyState]。 */
-@Composable
-fun EmptyHint(text: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = Inset.emptyState,
-    ) {
-        Text(
-            text,
-            modifier = Modifier.fillMaxWidth(),
-            style = MiuixTheme.textStyles.body2,
-            color = Tone.muted(),
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

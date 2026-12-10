@@ -1313,6 +1313,7 @@ fun formatSync(ts: Long): String {
 
 private fun AppSnapshot.widgetSignature(): Int {
     var h = slots.hashCode()
+    h = 31 * h + settings.customSlots.hashCode()
     h = 31 * h + holidays.days.hashCode()
     h = 31 * h + settings.termStart.hashCode()
     h = 31 * h + settings.currentWeek

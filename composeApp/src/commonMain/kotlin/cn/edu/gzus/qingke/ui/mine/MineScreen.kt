@@ -311,8 +311,15 @@ fun MineScreen(
         // 顺序按使用频率：学期 → 课表 → 提醒 → 外观 → 更新 → 开发者，退出登录单独放最底下。
         SmallTitle(text = "课表")
         Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-            val courses = uniqueCourses(snapshot.slots)
-            val rooms = uniqueRooms(snapshot.slots)
+            val mergedSlots = snapshot.allSlots()
+            val courses = uniqueCourses(mergedSlots)
+            val rooms = uniqueRooms(mergedSlots)
+            val customCount = snapshot.settings.customSlots.size
+            ArrowPreference(
+                title = "自定义课程",
+                summary = if (customCount == 0) "手动添加课表之外的课程或日程" else "已添加 $customCount 节",
+                onClick = { nav.open(Route.CustomCourses) },
+            )
             ArrowPreference(
                 title = "课表缩写",
                 summary = if (courses.isEmpty()) "同步课表后可用" else "${courses.size} 门课程",
@@ -338,27 +345,28 @@ fun MineScreen(
                         !on -> "仅使用手动调课"
                         !snapshot.settings.hasTermStart() -> "需设置第1周周一"
                         pulled.fetchedAt == 0L -> "等待拉取调休安排"
-                        else -> "${pulled.title.ifBlank { "已拉取" }} · 放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
+                        else -> "已同步 · 放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
                     },
                     checked = on,
                     onCheckedChange = onToggleScheduleAdjust,
                 )
-                // Miuix SwitchPreference keeps summaries compact. When the explanation is long,
-                // show it below the row in the same typography instead of hiding it behind an ellipsis.
                 if (on) {
-                    val fullStatus = when {
+                    val extraNote = when {
                         !snapshot.settings.hasTermStart() -> "需先设置第1周周一，补课才能对上周次"
                         pulled.fetchedAt == 0L -> "从 qingke.lazzyy.cn 获取放假与补课安排"
-                        else -> "${pulled.title.ifBlank { "已拉取" }} · 放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
+                        pulled.title.isNotBlank() -> pulled.title
+                        else -> ""
                     }
-                    Text(
-                        fullStatus,
-                        modifier = Modifier.fillMaxWidth().padding(
-                            start = Inset.page, end = Inset.page, bottom = Space.m,
-                        ),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = Tone.muted(),
-                    )
+                    if (extraNote.isNotBlank()) {
+                        Text(
+                            extraNote,
+                            modifier = Modifier.fillMaxWidth().padding(
+                                start = Inset.page, end = Inset.page, bottom = Space.m,
+                            ),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = Tone.muted(),
+                        )
+                    }
                 }
             }
             val shifts = snapshot.settings.scheduleShifts.size

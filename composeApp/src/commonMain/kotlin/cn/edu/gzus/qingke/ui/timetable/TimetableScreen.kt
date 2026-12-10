@@ -29,7 +29,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -67,6 +68,7 @@ import cn.edu.gzus.qingke.data.LessonSlot
 import cn.edu.gzus.qingke.data.PeriodBlock
 import cn.edu.gzus.qingke.data.WeekdayNames
 import cn.edu.gzus.qingke.data.resolved
+import cn.edu.gzus.qingke.data.resolvedCourseCornerRadius
 import cn.edu.gzus.qingke.data.activeIn
 import cn.edu.gzus.qingke.data.compactCourseLines
 import cn.edu.gzus.qingke.data.compactRoomName
@@ -159,7 +161,7 @@ private val CourseInkDark = Color(0xFFF3F3F3)
 private val SlotCol = 32.dp
 private val SlotColCompact = 24.dp
 private val SlotColWithClock = 40.dp
-private val SlotColWithClockCompact = 30.dp
+private val SlotColWithClockCompact = 34.dp
 private val WeekNumCol = 28.dp
 // 网格是全应用唯一比 Space 刻度更密的地方：格间距 3/2dp，单独定义、只在本文件用。
 private val CellGap = 3.dp
@@ -167,9 +169,6 @@ private val CellGapCompact = 2.dp
 private val WeekCellHeight = 64.dp
 private val WeekCellHeightCompact = 46.dp
 private val MonthCellHeight = 58.dp
-/** 格子圆角：常规取 Radius.small 的 8dp，紧凑模式格子窄，收到 6dp。卡片内边距按同心关系配（见 WeekGrid）。 */
-private val CellRadius = 8.dp
-private val CellRadiusCompact = 6.dp
 
 /** 每次点击都是独立请求，避免 A→B→A 时旧 A 的 finally 清除新 A。 */
 private class WeekNavigationRequest(val week: Int)
@@ -282,13 +281,16 @@ fun TimetableScreen(
     // 从后台切回来时重组一次：跨过零点后「今天」高亮、本周和月历才会跟着换天。
     var resumeTick by remember { mutableIntStateOf(0) }
     QingkeOnResume { resumeTick++ }
-    val today = resumeTick.let { nowDateTime().date }
+    val nowDt = resumeTick.let { nowDateTime() }
+    val today = nowDt.date
+    val nowMinutes = nowDt.hour * 60 + nowDt.minute
     val settings = snapshot.settings
+    val allSlots = remember(snapshot.slots, settings.customSlots) { snapshot.allSlots() }
     val school = remember(snapshot) { snapshot.resolved() }
     val currentWeek = resolvedCurrentWeek(settings, today)
-    val used = remember(snapshot.slots) { weeksInUse(snapshot.slots) }
+    val used = remember(allSlots) { weeksInUse(allSlots) }
     val weekLo = 1
-    val weekHi = settings.resolvedWeekCount(snapshot.slots).coerceAtLeast(1)
+    val weekHi = settings.resolvedWeekCount(allSlots).coerceAtLeast(1)
     val dark = LocalQingkeDark.current
     // 周/月切换要跨 tab 保留：切去成绩再回来，不该又被打回周视图。
     var mode by rememberSaveable { mutableIntStateOf(0) }
@@ -327,9 +329,9 @@ fun TimetableScreen(
     val visibleDays = visibleTimetableDays(settings.showWeekend)
     val visibleEnd = monday.plus(DatePeriod(days = visibleDays.last - 1))
     // 缓存全部七天的节数：折叠周末时总数只统计可见列，按钮提醒隐藏的周末课程。
-    val sessionsPerDay = remember(snapshot.slots, monday, settings, today, snapshot.scheduleAdjust) {
+    val sessionsPerDay = remember(allSlots, monday, settings, today, snapshot.scheduleAdjust) {
         (1..7).map { weekday ->
-            snapshot.slots.forDate(
+            allSlots.forDate(
                 monday.plus(DatePeriod(days = weekday - 1)),
                 settings,
                 today,
@@ -418,8 +420,12 @@ fun TimetableScreen(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.xs),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End),
                     ) {
+                        PillAction(
+                            text = "＋加课",
+                            onClick = { nav.open(Route.CustomCourses) },
+                        )
                         PillAction(
                             text = when {
                                 settings.showWeekend -> "隐藏周末"
@@ -511,9 +517,10 @@ fun TimetableScreen(
                             Modifier.fillMaxWidth().then(if (wide) Modifier.fillMaxHeight() else Modifier),
                         ) {
                             WeekGrid(
-                                slots = snapshot.slots,
+                                slots = allSlots,
                                 monday = pageMonday,
                                 today = today,
+                                nowMinutes = nowMinutes,
                                 holidays = snapshot.holidays,
                                 aliases = settings.courseAliases,
                                 blocks = school.periodBlocks,
@@ -598,7 +605,7 @@ fun TimetableScreen(
                         settings = settings,
                         weekLo = weekLo,
                         weekHi = weekHi,
-                        slots = snapshot.slots,
+                        slots = allSlots,
                         adjust = snapshot.scheduleAdjust,
                         holidays = snapshot.holidays,
                         onSelect = { date ->
@@ -625,8 +632,8 @@ fun TimetableScreen(
                         )
                     }
                     if (!wide) {
-                        val daySlots = remember(snapshot.slots, selectedDate, settings, today, snapshot.scheduleAdjust) {
-                            snapshot.slots.forDate(selectedDate, settings, today, snapshot.scheduleAdjust)
+                        val daySlots = remember(allSlots, selectedDate, settings, today, snapshot.scheduleAdjust) {
+                            allSlots.forDate(selectedDate, settings, today, snapshot.scheduleAdjust)
                         }
                         val dayWeek = teachingWeekOn(selectedDate, settings, today)
                         val inTerm = dayWeek in weekLo..weekHi
@@ -995,11 +1002,24 @@ private fun MonthPager(
 private fun todayColumnFill(): Color =
     MiuixTheme.colorScheme.primary.copy(alpha = if (LocalQingkeDark.current) 0.12f else 0.06f)
 
+private fun clockRangeContains(range: String, nowMinutes: Int): Boolean {
+    if (!range.contains("-")) return false
+    fun toMin(text: String): Int? {
+        val h = text.substringBefore(":").trim().toIntOrNull() ?: return null
+        val m = text.substringAfter(":", "").trim().toIntOrNull() ?: return null
+        return h * 60 + m
+    }
+    val start = toMin(range.substringBefore("-")) ?: return false
+    val end = toMin(range.substringAfter("-")) ?: return false
+    return nowMinutes in start until end
+}
+
 @Composable
 private fun ColumnScope.WeekGrid(
     slots: List<LessonSlot>,
     monday: LocalDate,
     today: LocalDate,
+    nowMinutes: Int,
     holidays: HolidayCalendar,
     aliases: Map<String, String>,
     blocks: List<PeriodBlock>,
@@ -1011,7 +1031,10 @@ private fun ColumnScope.WeekGrid(
     modifier: Modifier = Modifier,
     onOpen: (List<LessonSlot>) -> Unit,
 ) {
-    val shape = RoundedCornerShape(if (compact) CellRadiusCompact else CellRadius)
+    val baseRadius = settings.resolvedCourseCornerRadius()
+    val radiusDp = if (compact) (baseRadius - 2f).coerceAtLeast(4f).dp else baseRadius.dp
+    val shape: Shape = remember(radiusDp) { Radius.squircle(radiusDp) }
+    val isCurrentWeekGrid = today >= monday && today <= monday.plus(DatePeriod(days = 6))
     val offColor = Tone.success()
     val workColor = Tone.warning()
     val muted = Tone.muted()
@@ -1182,6 +1205,9 @@ private fun ColumnScope.WeekGrid(
                             verticalArrangement = Arrangement.spacedBy(cellGap),
                         ) {
                             blocks.forEach { block ->
+                                val clock = clockOf(block.label)
+                                val isActivePeriod = isCurrentWeekGrid && clockShown && clockRangeContains(clock, nowMinutes)
+                                val primary = MiuixTheme.colorScheme.primary
                                 Column(
                                     modifier = Modifier.fillMaxWidth().height(blockHeight),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1189,21 +1215,27 @@ private fun ColumnScope.WeekGrid(
                                 ) {
                                     Text(
                                         block.label,
+                                        modifier = if (isActivePeriod) {
+                                            Modifier
+                                                .clip(Radius.pill)
+                                                .background(primary.copy(alpha = 0.14f))
+                                                .padding(horizontal = if (compact) 2.dp else 4.dp, vertical = 1.dp)
+                                        } else Modifier,
                                         textAlign = TextAlign.Center,
                                         fontSize = headSize,
                                         lineHeight = headSize * 1.2f,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                                        fontWeight = if (isActivePeriod) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isActivePeriod) primary else MiuixTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                                         maxLines = 1,
+                                        softWrap = false,
                                     )
-                                    val clock = clockOf(block.label)
                                     if (clockShown && clock.contains("-")) {
                                         Text(
                                             clock.substringBefore("-"),
                                             textAlign = TextAlign.Center,
                                             fontSize = metaSize,
                                             lineHeight = metaSize * 1.2f,
-                                            color = muted,
+                                            color = if (isActivePeriod) primary.copy(alpha = 0.9f) else muted,
                                             maxLines = 1,
                                         )
                                         Text(
@@ -1211,7 +1243,7 @@ private fun ColumnScope.WeekGrid(
                                             textAlign = TextAlign.Center,
                                             fontSize = metaSize,
                                             lineHeight = metaSize * 1.2f,
-                                            color = muted.copy(alpha = 0.7f),
+                                            color = if (isActivePeriod) primary.copy(alpha = 0.72f) else muted.copy(alpha = 0.7f),
                                             maxLines = 1,
                                         )
                                     }
@@ -1256,7 +1288,7 @@ private fun ColumnScope.WeekGrid(
 @Composable
 private fun WeekCell(
     slots: List<LessonSlot>,
-    shape: RoundedCornerShape,
+    shape: Shape,
     aliases: Map<String, String>,
     roomAliases: Map<String, String>,
     settings: AppSettings,
@@ -1277,11 +1309,19 @@ private fun WeekCell(
     val nameSize = if (compact) GridType.nameCompact else GridType.name
     val metaSize = if (compact) GridType.metaCompact else GridType.meta
     // 按课去重再数：同一门课拆成多条不算「还有别的课」，和点开后的判定一致。
-    val more = slots.distinctBy { it.courseKey() }.size - 1
+    val totalDistinct = slots.distinctBy { it.courseKey() }.size
+    // 自定义固定底色时保持纯色（兼顾精确配色与渲染像素测试），自动调色板加轻微纵向层次。
+    val cellFillModifier = if (settings.courseTintHex.isBlank()) {
+        val bottomTint = lerp(tint, if (dark) Color.White else Color.Black, if (dark) 0.05f else 0.04f)
+            .copy(alpha = tint.alpha)
+        Modifier.background(Brush.verticalGradient(listOf(tint, bottomTint)))
+    } else {
+        Modifier.background(tint)
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(tint)
+            .then(cellFillModifier)
             .clickable { onOpen(slots) }
             .padding(horizontal = if (compact) 2.dp else 3.dp, vertical = if (compact) 2.dp else Space.xs),
     ) {
@@ -1316,10 +1356,10 @@ private fun WeekCell(
                 )
             }
         }
-        if (more > 0) {
-            // 同格还有别的课：右上角小角标，不挤占课名行。
+        if (totalDistinct > 1) {
+            // 同格还有别的课：右上角明确标出「N门」，比「+1」更直观。
             Text(
-                "+$more",
+                "${totalDistinct}门",
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .clip(Radius.pill)
@@ -1511,8 +1551,9 @@ private fun MonthCell(
                 maxLines = 1,
             )
         }
-        // 休/班/假/调标记和课程点各占固定一行，不管有没有都不让下面的内容上下错位。
-        Box(Modifier.height(GridType.meta.value.dp + 4.dp), contentAlignment = Alignment.Center) {
+        // 休/班/假/调标记和课程点各占固定一行；用 toDp() 随字体缩放换算，避免大字号下裁切。
+        val markRowHeight = with(LocalDensity.current) { GridType.meta.toDp() + 4.dp }
+        Box(Modifier.height(markRowHeight), contentAlignment = Alignment.Center) {
             if (inMonth && mark != null) {
                 Text(
                     mark.first,

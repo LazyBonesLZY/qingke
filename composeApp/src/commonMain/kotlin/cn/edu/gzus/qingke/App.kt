@@ -109,6 +109,7 @@ import cn.edu.gzus.qingke.ui.jwxt.JwxtScreen
 import cn.edu.gzus.qingke.ui.jwxt.LeaveScreen
 import cn.edu.gzus.qingke.ui.jwxt.UtilityScreen
 import cn.edu.gzus.qingke.ui.mine.CourseAliasesScreen
+import cn.edu.gzus.qingke.ui.mine.CustomCoursesScreen
 import cn.edu.gzus.qingke.ui.mine.LiveSettingsScreen
 import cn.edu.gzus.qingke.ui.mine.MineScreen
 import cn.edu.gzus.qingke.ui.mine.PeriodTimeScreen
@@ -405,7 +406,7 @@ fun App() {
             snapshot.settings.liveCountdownEnabled, snapshot.settings.liveChipMode,
             snapshot.settings.liveDuringClass, snapshot.settings.classQuietEnabled,
             snapshot.settings.classQuietMode, snapshot.settings.classQuietDnd,
-            snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.currentWeek,
+            snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.customSlots, snapshot.settings.currentWeek,
             snapshot.settings.termStart, snapshot.settings.periodTimeOverrides,
             snapshot.settings.schoolId, snapshot.settings.customJwxt,
             snapshot.settings.courseAliases, snapshot.settings.roomAliases,
@@ -1188,6 +1189,15 @@ fun App() {
                                     toast("已停止通知测试")
                                 },
                             )
+                            is Route.CustomCourses -> CustomCoursesScreen(
+                                snapshot = snapshot,
+                                contentPadding = padding,
+                                onUpdate = { transform ->
+                                    repo.updateSettings(transform)
+                                    repo.refreshLive()
+                                },
+                                onSaved = { message -> toast(message) },
+                            )
                         }
                     }
                     }
@@ -1219,6 +1229,7 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.ThemeSettings -> "主题设置"
     is Route.PeriodTime -> "节次时间"
     is Route.LiveSettings -> "提醒与流体云"
+    is Route.CustomCourses -> "自定义课程"
     is Route.Tab -> "青课"
 }
 

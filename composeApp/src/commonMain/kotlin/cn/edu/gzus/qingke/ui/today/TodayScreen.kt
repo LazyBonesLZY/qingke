@@ -75,12 +75,13 @@ fun TodayScreen(
     QingkeOnResume { nowMs = Clock.System.now().toEpochMilliseconds() }
     val now = remember(nowMs) { dateTimeAt(nowMs) }
     val week = resolvedCurrentWeek(snapshot.settings, now.date)
-    val weekCount = snapshot.settings.resolvedWeekCount(snapshot.slots)
+    val allSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
+    val weekCount = snapshot.settings.resolvedWeekCount(allSlots)
     val weekday = weekdayIndex(now.date)
     // 这几个只跟「哪一天/哪份数据」有关，跟秒无关，按天缓存，免得每秒重算。
     val school = remember(snapshot) { snapshot.resolved() }
-    val todaySlots = remember(snapshot, now.date) {
-        val day = snapshot.slots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust)
+    val todaySlots = remember(snapshot, allSlots, now.date) {
+        val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust)
         // 按真实开课时间排：「中午」这类没编号的块按节次号排会落到全天最后。
         if (school.hasPeriodClock) {
             day.sortedBy { clockToMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
@@ -94,7 +95,7 @@ fun TodayScreen(
     val hasClock = school.hasPeriodClock
     val next = if (hasClock) {
         nextLesson(
-            snapshot.slots, now.date, snapshot.settings, now.date, now.time,
+            allSlots, now.date, snapshot.settings, now.date, now.time,
             snapshot.scheduleAdjust, school.periodBlocks,
         )
     } else {
@@ -121,8 +122,8 @@ fun TodayScreen(
         else -> ((nowMs - startMillis).toFloat() / (endMillis - startMillis).toFloat()).coerceIn(0f, 1f)
     }
     val weekdayLabel = WeekdayFull.getOrElse(weekday - 1) { "" }.replace("星期", "周")
-    val courseCount = remember(snapshot.slots) { uniqueCourses(snapshot.slots).size }
-    val termWeeks = remember(snapshot.slots) { teachingWeeks(snapshot.slots) }
+    val courseCount = remember(allSlots) { uniqueCourses(allSlots).size }
+    val termWeeks = remember(allSlots) { teachingWeeks(allSlots) }
     val soonestExam = remember(snapshot.exams, now.date) { nextExam(snapshot.exams, now.date) }
     // 首页只露 5 场：没考的按日期在前，日期待定的随后，已考的最近的排前面放最后。
     // 以前纯按日期升序，学期末已考的会把真正要准备的挤出前 5 条。
@@ -269,9 +270,13 @@ fun TodayScreen(
                 customTintHex = snapshot.settings.courseTintHex,
                 rows = todaySlots.map { slot ->
                     val range = if (hasClock) school.clockRangeOf(slot.period) else ""
+                    val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)
                     val endMinutes = range.substringAfter("-", "").let(::clockToMinutes)
-                    val isHero = hero != null && slot.courseId == hero.courseId && slot.period == hero.period
+                    val slotKey = slot.courseId.ifBlank { slot.courseName }
+                    val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
+                    val isHero = hero != null && slotKey == heroKey && slot.period == hero.period
                     val room = snapshot.settings.roomAliases[slot.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: slot.room
+                    val band = lessonTimeBand(startMinutes, slot.period)
                     TimelineRow(
                         title = slot.courseName,
                         detail = listOf(
@@ -287,8 +292,9 @@ fun TodayScreen(
                             endMinutes != null && endMinutes <= nowMinutes -> LessonState.Past
                             else -> LessonState.Later
                         },
-                        accentKey = slot.courseId.ifBlank { slot.courseName },
-                        onClick = { nav.open(Route.Course(slot.courseId.ifBlank { slot.courseName })) },
+                        accentKey = slotKey,
+                        band = band,
+                        onClick = { nav.open(Route.Course(slotKey)) },
                     )
                 },
             )

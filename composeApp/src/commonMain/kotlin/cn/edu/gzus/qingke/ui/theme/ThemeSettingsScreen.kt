@@ -37,6 +37,13 @@ import cn.edu.gzus.qingke.data.AppSettings
 import cn.edu.gzus.qingke.data.BACKGROUND_CUSTOM
 import cn.edu.gzus.qingke.data.BACKGROUND_SYSTEM
 import cn.edu.gzus.qingke.data.BACKGROUND_WALLPAPER
+import cn.edu.gzus.qingke.data.THEME_DARK
+import cn.edu.gzus.qingke.data.THEME_LIGHT
+import cn.edu.gzus.qingke.data.THEME_SYSTEM
+import cn.edu.gzus.qingke.data.resolvedCourseCornerRadius
+import cn.edu.gzus.qingke.data.resolvedThemeMode
+import cn.edu.gzus.qingke.data.resolvedWallpaperBlur
+import cn.edu.gzus.qingke.data.resolvedWallpaperDim
 import cn.edu.gzus.qingke.ui.components.ConfirmDialog
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.Radius
@@ -49,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
@@ -66,10 +74,10 @@ fun ThemeSettingsScreen(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val wallpaperSupported = platform() != Platform.Desktop
+    val themeMode = settings.resolvedThemeMode()
 
     var showUiScaleDialog by remember { mutableStateOf(false) }
     var showTintDialog by remember { mutableStateOf(false) }
-    var showAlphaDialog by remember { mutableStateOf(false) }
     var showInkDialog by remember { mutableStateOf(false) }
     var confirmClearImage by remember { mutableStateOf(false) }
 
@@ -78,6 +86,41 @@ fun ThemeSettingsScreen(
         contentPadding = contentPadding,
     ) {
         item(key = "top-space") { Spacer(Modifier.height(Space.s)) }
+        item(key = "title-appearance") { SmallTitle(text = "外观与配色") }
+        item(key = "card-appearance") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Inset.page),
+            ) {
+                BackgroundModeOption(
+                    label = "跟随系统",
+                    summary = "随系统深浅色自动切换",
+                    selected = themeMode == THEME_SYSTEM,
+                    onClick = { onUpdate { it.copy(themeMode = THEME_SYSTEM) } },
+                )
+                BackgroundModeOption(
+                    label = "浅色模式",
+                    summary = "始终保持清爽浅色外观",
+                    selected = themeMode == THEME_LIGHT,
+                    onClick = { onUpdate { it.copy(themeMode = THEME_LIGHT) } },
+                )
+                BackgroundModeOption(
+                    label = "深色模式",
+                    summary = "始终保持柔和暗色外观",
+                    selected = themeMode == THEME_DARK,
+                    onClick = { onUpdate { it.copy(themeMode = THEME_DARK) } },
+                )
+                if (wallpaperSupported) {
+                    SwitchPreference(
+                        title = "莫奈动态取色",
+                        summary = if (settings.useMonet) "跟随系统壁纸主题色（Material You）" else "使用青课经典蓝配色",
+                        checked = settings.useMonet,
+                        onCheckedChange = { on -> onUpdate { it.copy(useMonet = on) } },
+                    )
+                }
+            }
+        }
         item(key = "title-bg") { SmallTitle(text = "背景") }
         item(key = "card-bg") {
             Card(
@@ -86,8 +129,8 @@ fun ThemeSettingsScreen(
                     .padding(horizontal = Inset.page),
             ) {
                 BackgroundModeOption(
-                    label = "跟随系统",
-                    summary = "应用默认背景色，自动适配深色模式",
+                    label = "纯色背景",
+                    summary = "应用默认背景色，简洁省电",
                     selected = settings.backgroundMode == BACKGROUND_SYSTEM,
                     onClick = { onUpdate { it.copy(backgroundMode = BACKGROUND_SYSTEM) } },
                 )
@@ -112,6 +155,26 @@ fun ThemeSettingsScreen(
                             onUpdate { it.copy(backgroundImageUri = uri, backgroundMode = BACKGROUND_CUSTOM) }
                         },
                         onClear = { confirmClearImage = true },
+                    )
+                }
+                if (settings.backgroundMode != BACKGROUND_SYSTEM) {
+                    val blur = settings.resolvedWallpaperBlur()
+                    val dim = settings.resolvedWallpaperDim()
+                    SliderPreference(
+                        value = blur,
+                        onValueChange = { v -> onUpdate { it.copy(wallpaperBlur = v.coerceIn(0f, 24f)) } },
+                        title = "背景模糊度",
+                        summary = "适当虚化壁纸可让课程文字更易读",
+                        valueText = if (blur < 0.5f) "无" else "${blur.toInt()} dp",
+                        valueRange = 0f..24f,
+                    )
+                    SliderPreference(
+                        value = dim,
+                        onValueChange = { v -> onUpdate { it.copy(wallpaperDim = v.coerceIn(0f, 0.6f)) } },
+                        title = "背景遮罩浓度",
+                        summary = "调节壁纸上层的柔光/压暗强度",
+                        valueText = "${(dim * 100).toInt()}%",
+                        valueRange = 0f..0.6f,
                     )
                 }
             }
@@ -174,12 +237,22 @@ fun ThemeSettingsScreen(
                     swatch = tintSwatch(settings.courseTintHex),
                     onClick = { showTintDialog = true },
                 )
-                SettingTriggerRow(
-                    label = "色块透明度",
-                    summary = "越低越透出背景",
-                    value = "${(settings.courseTintAlpha * 100).toInt()}%",
-                    swatch = null,
-                    onClick = { showAlphaDialog = true },
+                SliderPreference(
+                    value = settings.courseTintAlpha.coerceIn(0.2f, 1f),
+                    onValueChange = { v -> onUpdate { it.copy(courseTintAlpha = v.coerceIn(0.2f, 1f)) } },
+                    title = "色块不透明度",
+                    summary = "越低越透出壁纸背景",
+                    valueText = "${(settings.courseTintAlpha.coerceIn(0.2f, 1f) * 100).toInt()}%",
+                    valueRange = 0.2f..1f,
+                )
+                val corner = settings.resolvedCourseCornerRadius()
+                SliderPreference(
+                    value = corner,
+                    onValueChange = { v -> onUpdate { it.copy(courseCornerRadius = v.coerceIn(4f, 14f)) } },
+                    title = "色块平滑圆角",
+                    summary = "调整课表课程卡片的 G2 超椭圆圆角半径",
+                    valueText = "${corner.toInt()} dp",
+                    valueRange = 4f..14f,
                 )
                 SettingTriggerRow(
                     label = "文字颜色",
@@ -231,21 +304,6 @@ fun ThemeSettingsScreen(
                 onClick = {
                     onUpdate { it.copy(courseTintHex = choice.hex) }
                     showTintDialog = false
-                },
-            )
-        }
-    }
-
-    ChoiceDialog(show = showAlphaDialog, title = "色块透明度", onDismiss = { showAlphaDialog = false }) {
-        CourseAlphaChoices.forEach { choice ->
-            ChoiceOptionRow(
-                label = "${(choice.value * 100).toInt()}%",
-                summary = choice.summary,
-                swatch = null,
-                selected = kotlin.math.abs(settings.courseTintAlpha - choice.value) < 0.004f,
-                onClick = {
-                    onUpdate { it.copy(courseTintAlpha = choice.value) }
-                    showAlphaDialog = false
                 },
             )
         }
@@ -339,6 +397,7 @@ private fun CourseTintPreview(settings: AppSettings) {
     val fixed = parsePreviewHex(settings.courseTintHex)
     val autoTints = if (dark) PreviewTintsDark else PreviewTintsLight
     val alpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
+    val previewShape = remember(settings.courseCornerRadius) { Radius.squircle(settings.resolvedCourseCornerRadius().dp) }
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.m, bottom = Space.xs)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PreviewNames.forEachIndexed { index, name ->
@@ -354,7 +413,7 @@ private fun CourseTintPreview(settings: AppSettings) {
                     Modifier
                         .weight(1f)
                         .height(52.dp)
-                        .clip(Radius.small)
+                        .clip(previewShape)
                         .background(tint),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -537,17 +596,6 @@ private fun tintSwatch(hex: String): Color? = CourseTintChoices
     .firstOrNull { it.hex.isNotEmpty() && normalizeTintHex(it.hex) == normalizeTintHex(hex) }
     ?.swatch
     ?: parsePreviewHex(hex)
-
-private data class AlphaChoice(val value: Float, val summary: String)
-
-private val CourseAlphaChoices = listOf(
-    AlphaChoice(0.30f, "很透"),
-    AlphaChoice(0.40f, "偏透"),
-    AlphaChoice(0.55f, "适中"),
-    AlphaChoice(0.70f, "偏实"),
-    AlphaChoice(0.85f, "较实"),
-    AlphaChoice(1.00f, "完全不透明"),
-)
 
 private data class InkChoice(
     val mode: String,

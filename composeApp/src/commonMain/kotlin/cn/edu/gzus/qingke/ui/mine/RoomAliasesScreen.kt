@@ -45,7 +45,7 @@ fun RoomAliasesScreen(
     contentPadding: PaddingValues,
     onSaveAlias: (room: String, alias: String) -> Unit,
 ) {
-    val rooms = uniqueRooms(snapshot.slots)
+    val rooms = uniqueRooms(snapshot.allSlots())
     val aliases = snapshot.settings.roomAliases
     var editing by remember { mutableStateOf<String?>(null) }
     // 刚保存 / 恢复过的那一行，右侧给一个成功回执，不然编辑区一收起像什么都没发生。

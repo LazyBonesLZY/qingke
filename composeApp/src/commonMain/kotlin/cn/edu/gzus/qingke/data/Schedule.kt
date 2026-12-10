@@ -405,13 +405,14 @@ fun uniqueRooms(slots: List<LessonSlot>): List<String> =
     slots.map { it.room.trim() }.filter { it.isNotBlank() }.distinct().sorted()
 
 fun resolveCourseDetail(snapshot: AppSnapshot, courseId: String): CourseDetail? {
-    val fromSlots = snapshot.slots.toCourseDetail(courseId)
+    val merged = snapshot.allSlots()
+    val fromSlots = merged.toCourseDetail(courseId)
     if (fromSlots.slots.isNotEmpty()) return fromSlots
     val grade = snapshot.grades.firstOrNull { it.courseId == courseId }
         ?: snapshot.grades.firstOrNull { it.courseName.isNotBlank() && it.courseName == courseId }
         ?: return null
     if (grade.courseName.isNotBlank()) {
-        val byName = snapshot.slots.filter { it.courseName == grade.courseName }
+        val byName = merged.filter { it.courseName == grade.courseName }
         if (byName.isNotEmpty()) {
             return byName.toCourseDetail(grade.courseName)
                 .copy(courseId = grade.courseId.ifBlank { courseId })
@@ -856,8 +857,9 @@ fun examSortKey(time: String): Long {
 internal fun nextWidgetBoundaryMillis(snap: AppSnapshot, nowMs: Long): Long? {
     val today = dateTimeAt(nowMs).date
     val school = snap.resolved()
-    val next = if (school.hasPeriodClock && snap.slots.isNotEmpty()) {
-        val todaySlots = snap.slots.forDate(today, snap.settings, today, snap.scheduleAdjust)
+    val merged = snap.allSlots()
+    val next = if (school.hasPeriodClock && merged.isNotEmpty()) {
+        val todaySlots = merged.forDate(today, snap.settings, today, snap.scheduleAdjust)
         todaySlots
             .flatMap { slot ->
                 val range = school.clockRangeOf(slot.period)

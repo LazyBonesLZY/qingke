@@ -261,6 +261,23 @@ internal fun clockToMinutes(clock: String): Int? {
 /** 时间线左侧时间列宽：没作息的学校这里显示「11-12节」，48dp 会被截掉。 */
 private val TimeCol = 52.dp
 
+/** 按开始分钟或节次编号归类为「上午 / 下午 / 晚上」，供今日时间线轻分组使用。 */
+internal fun lessonTimeBand(startMinutes: Int?, period: String): String {
+    if (startMinutes != null) {
+        return when {
+            startMinutes < 12 * 60 + 30 -> "上午"
+            startMinutes < 18 * 60 + 30 -> "下午"
+            else -> "晚上"
+        }
+    }
+    val first = period.substringBefore("-").toIntOrNull() ?: return ""
+    return when {
+        first <= 4 -> "上午"
+        first <= 12 -> "下午"
+        else -> "晚上"
+    }
+}
+
 internal data class TimelineRow(
     val title: String,
     val detail: String,
@@ -268,17 +285,38 @@ internal data class TimelineRow(
     val endClock: String,
     val state: LessonState,
     val accentKey: String,
+    val band: String = "",
     val onClick: () -> Unit,
 )
 
-/** 今天的课：一张卡里按时间排成一列，左边起止时间，色条对应课表里的课程色。 */
+/** 今天的课：一张卡里按时间排成一列，跨多个时段时显示上午/下午/晚上轻分组标题。 */
 @Composable
 internal fun TodayTimeline(rows: List<TimelineRow>, customTintHex: String = "") {
     val dark = LocalQingkeDark.current
+    val showBands = rows.map { it.band }.filter { it.isNotBlank() }.distinct().size >= 2
     GroupCard {
+        var lastBand = ""
         rows.forEachIndexed { index, row ->
-            // 分隔线从课名那一列起：行内边距 + 时间列 + 色条两侧间距 + 色条。
-            if (index > 0) RowDivider(start = Inset.page + TimeCol + Space.m * 2 + AccentBar)
+            val bandChanged = showBands && row.band.isNotBlank() && row.band != lastBand
+            if (bandChanged) {
+                if (index > 0) HairlineDivider(modifier = Modifier.padding(horizontal = Inset.page))
+                Text(
+                    row.band,
+                    modifier = Modifier.padding(
+                        start = Inset.page,
+                        end = Inset.page,
+                        top = if (index == 0) Space.s else Space.m,
+                        bottom = Space.xs,
+                    ),
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = Tone.muted(),
+                )
+                lastBand = row.band
+            } else if (index > 0) {
+                // 分隔线从课名那一列起：行内边距 + 时间列 + 色条两侧间距 + 色条。
+                RowDivider(start = Inset.page + TimeCol + Space.m * 2 + AccentBar)
+            }
             TimelineItem(row, accent = lessonAccent(row.accentKey, dark, customTintHex))
         }
     }

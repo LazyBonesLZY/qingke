@@ -135,6 +135,9 @@ const val QUIET_MODE_SILENT = "silent"
 const val QUIET_MODE_VIBRATE = "vibrate"
 const val GZUS_LOGIN_JWXT = "jwxt"
 const val GZUS_LOGIN_CAS = "cas"
+const val THEME_SYSTEM = "system"
+const val THEME_LIGHT = "light"
+const val THEME_DARK = "dark"
 const val BACKGROUND_SYSTEM = "system"
 const val BACKGROUND_WALLPAPER = "wallpaper"
 const val BACKGROUND_CUSTOM = "custom"
@@ -171,13 +174,25 @@ data class AppSettings(
     /** 上课期间将媒体音量调至 0，下课后按课前音量恢复（不覆盖用户手动调节）。 */
     val classQuietMuteMedia: Boolean = false,
     val darkModeFollowSystem: Boolean = false,
+    /** 外观模式：system 跟随系统、light 浅色、dark 深色。 */
+    val themeMode: String = THEME_SYSTEM,
+    /** 是否启用系统莫奈动态取色（Android 12+ 生效）。 */
+    val useMonet: Boolean = false,
     val backgroundMode: String = BACKGROUND_SYSTEM,
     val backgroundImageUri: String = "",
+    /** 壁纸/自定义图片高斯模糊半径（dp，0~24）。 */
+    val wallpaperBlur: Float = 0f,
+    /** 壁纸/自定义图片遮罩浓度（0~0.6），越高文字越清晰。 */
+    val wallpaperDim: Float = 0.20f,
     val blurEnabled: Boolean = true,
     val floatingBottomBar: Boolean = true,
     val compactTimetable: Boolean = true,
     /** 周课表默认只显示周一到周五；用户可以随时展开周末，此选项会持久化。 */
     val showWeekend: Boolean = false,
+    /** 课程色块圆角半径（dp，4~14）。 */
+    val courseCornerRadius: Float = 8f,
+    /** 用户手动添加的自定义课程，独立于教务同步课表，不会在同步时被覆盖。 */
+    val customSlots: List<LessonSlot> = emptyList(),
     /** 首页轻提示：换教室、临近考试、课程较满时才出现；不产生通知和网络请求。 */
     val dailyCareEnabled: Boolean = true,
     /** 独立于 Live 课程通知，每晚北京时间 20:30 提醒明日课程。 */
@@ -310,6 +325,17 @@ fun AppSettings.resolvedLiveChipMode(): String = when (liveChipMode) {
 fun AppSettings.resolvedClassQuietMode(): String =
     if (classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT
 
+fun AppSettings.resolvedThemeMode(): String = when (themeMode) {
+    THEME_LIGHT, THEME_DARK -> themeMode
+    else -> THEME_SYSTEM
+}
+
+fun AppSettings.resolvedCourseCornerRadius(): Float = courseCornerRadius.coerceIn(4f, 14f)
+
+fun AppSettings.resolvedWallpaperBlur(): Float = wallpaperBlur.coerceIn(0f, 24f)
+
+fun AppSettings.resolvedWallpaperDim(): Float = wallpaperDim.coerceIn(0f, 0.6f)
+
 @Serializable
 data class ScheduleShift(
     val id: String,
@@ -384,7 +410,12 @@ data class AppSnapshot(
     val syncWarnings: List<String> = emptyList(),
     val seeded: Boolean = false,
 ) {
-    val hasTimetable: Boolean get() = slots.isNotEmpty() || practices.isNotEmpty()
+    /** 教务课表 + 手动添加的自定义课程合并视图；同步教务不会覆盖自定义课程。 */
+    fun allSlots(): List<LessonSlot> =
+        if (settings.customSlots.isEmpty()) slots else slots + settings.customSlots
+
+    val hasTimetable: Boolean
+        get() = slots.isNotEmpty() || settings.customSlots.isNotEmpty() || practices.isNotEmpty()
 }
 
 @Serializable

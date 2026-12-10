@@ -315,7 +315,7 @@ fun NoticesScreen(
             if (snapshot.session.loggedIn) {
                 EmptyState(
                     title = "暂时没有通知",
-                    detail = "下拉同步或稍后再来看看。",
+                    detail = "返回「服务」页下拉同步，或稍后再来看看。",
                 )
             } else {
                 EmptyState(

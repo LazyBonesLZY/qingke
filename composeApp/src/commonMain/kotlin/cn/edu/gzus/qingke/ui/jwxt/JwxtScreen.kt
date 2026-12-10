@@ -27,7 +27,6 @@ import cn.edu.gzus.qingke.nav.QingkeNavigator
 import cn.edu.gzus.qingke.nav.Route
 import cn.edu.gzus.qingke.nav.TabDest
 import cn.edu.gzus.qingke.ui.components.BadgeTone
-import cn.edu.gzus.qingke.ui.components.ConfirmDialog
 import cn.edu.gzus.qingke.ui.components.EmptyState
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.ListGroup
@@ -48,7 +47,7 @@ fun JwxtScreen(
     nav: QingkeNavigator,
     contentPadding: PaddingValues,
 ) {
-    val courses = uniqueCourses(snapshot.slots)
+    val courses = uniqueCourses(snapshot.allSlots())
     val school = snapshot.resolved()
     val jwxt = school.jwxtName
     Column(
@@ -161,7 +160,7 @@ fun JwxtScreen(
                         summary = listOf(course.teacher, course.assess).filter { it.isNotBlank() }.joinToString(" · "),
                         badge = course.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" }.orEmpty(),
                         tone = BadgeTone.Muted,
-                        onClick = { nav.open(Route.Course(course.courseId)) },
+                        onClick = { nav.open(Route.Course(course.courseId.ifBlank { course.courseName })) },
                     )
                 } + snapshot.practices.map { item ->
                     ListRow(
@@ -175,28 +174,6 @@ fun JwxtScreen(
         }
         Spacer(Modifier.height(Space.l))
     }
-}
-
-/**
- * 服务二级页共用的确认框：提交选课、提交请假这类发出去就收不回的操作，
- * 先让人看一眼要提交什么再点。文案放 [message]，多行用换行分开。
- * 样式统一走 [ConfirmDialog]，这里只保留旧名字给各二级页调用。
- */
-@Composable
-internal fun JwxtConfirmDialog(
-    title: String,
-    message: String,
-    confirmText: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ConfirmDialog(
-        title = title,
-        message = message,
-        confirmText = confirmText,
-        onConfirm = onConfirm,
-        onDismiss = onDismiss,
-    )
 }
 
 /**

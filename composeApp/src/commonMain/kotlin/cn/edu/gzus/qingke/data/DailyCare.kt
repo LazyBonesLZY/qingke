@@ -9,9 +9,10 @@ data class DailyCareHint(val title: String, val detail: String)
 /** Returns null when a timetable date cannot be established. */
 fun tomorrowCareHint(snapshot: AppSnapshot, today: LocalDate): DailyCareHint? {
     // 实践课缺少可推算到具体日期的信息，不能据此断言明天没课。
-    if (snapshot.slots.isEmpty() || !snapshot.settings.hasTermStart()) return null
+    val merged = snapshot.allSlots()
+    if (merged.isEmpty() || !snapshot.settings.hasTermStart()) return null
     val tomorrow = today.plus(DatePeriod(days = 1))
-    fun lessons(date: LocalDate) = snapshot.slots.forDate(date, snapshot.settings, today, snapshot.scheduleAdjust)
+    fun lessons(date: LocalDate) = merged.forDate(date, snapshot.settings, today, snapshot.scheduleAdjust)
     val next = lessons(tomorrow)
     if (next.isEmpty()) {
         if (snapshot.practices.any { it.activeIn(teachingWeekOn(tomorrow, snapshot.settings, today)) }) return null

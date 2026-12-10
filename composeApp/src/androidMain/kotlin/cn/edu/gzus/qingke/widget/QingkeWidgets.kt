@@ -248,7 +248,7 @@ object QingkeWidgets {
                 val first = LocalDate(today.year, today.monthNumber, 1)
                 val days = first.plus(DatePeriod(months = 1)).minus(DatePeriod(days = 1)).dayOfMonth
                 val busyDays = (0 until days).count { offset ->
-                    snap.slots.forDate(first.plus(DatePeriod(days = offset)), snap.settings, today, snap.scheduleAdjust).isNotEmpty()
+                    snap.allSlots().forDate(first.plus(DatePeriod(days = offset)), snap.settings, today, snap.scheduleAdjust).isNotEmpty()
                 }
                 if (busyDays > 0) "本月 $busyDays 天有课" else "本月没有课"
             }
@@ -356,7 +356,7 @@ object QingkeWidgets {
     ) {
         val school = snap.resolved()
         val hasClock = school.hasPeriodClock
-        val rawSlots = snap.slots.forDate(today, snap.settings, today, snap.scheduleAdjust)
+        val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust)
         val slots = if (hasClock) {
             rawSlots.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
         } else {
@@ -368,7 +368,7 @@ object QingkeWidgets {
         }
         val now = nowDateTime()
         val live = if (hasClock) {
-            nextLiveLesson(snap.slots, today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks)
+            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks)
         } else {
             null
         }
@@ -430,7 +430,7 @@ object QingkeWidgets {
         val now = nowDateTime()
         val school = snap.resolved()
         val hasClock = school.hasPeriodClock
-        val rawSlots = snap.slots.forDate(today, snap.settings, today, snap.scheduleAdjust)
+        val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust)
         val slots = if (hasClock) {
             rawSlots.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
         } else {
@@ -447,7 +447,7 @@ object QingkeWidgets {
             return
         }
         val live = if (hasClock) {
-            nextLiveLesson(snap.slots, today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks)
+            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks)
         } else {
             null
         }
@@ -633,7 +633,7 @@ object QingkeWidgets {
         val monday = mondayOfTeachingWeek(week.coerceAtLeast(1), snap.settings, today)
         val visibleDays = visibleTimetableDays(snap.settings.showWeekend)
         val byDay = visibleDays.map { day ->
-            snap.slots.forDate(
+            snap.allSlots().forDate(
                 monday.plus(DatePeriod(days = day - 1)),
                 snap.settings,
                 today,
@@ -778,7 +778,7 @@ object QingkeWidgets {
             )
             drawCentered(canvas, date.dayOfMonth.toString(), cx, y + rh * 0.36f, dayPaint)
             if (inMonth) {
-                val dots = snap.slots.forDate(date, snap.settings, today, snap.scheduleAdjust)
+                val dots = snap.allSlots().forDate(date, snap.settings, today, snap.scheduleAdjust)
                     .map { courseColor(it.courseId.ifBlank { it.courseName }, dark, snap.settings.courseTintHex) }
                     .distinct()
                     .take(3)

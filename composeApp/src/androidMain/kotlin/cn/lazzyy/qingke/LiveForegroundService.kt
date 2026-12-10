@@ -21,6 +21,7 @@ import cn.lazzyy.qingke.data.LIVE_STEP_MILLIS
 import cn.lazzyy.qingke.data.cancelAllLiveNotifications
 import cn.lazzyy.qingke.data.dateTimeAt
 import cn.lazzyy.qingke.data.endOppoFluidCloud
+import cn.lazzyy.qingke.data.ignoreRequestFailure
 import cn.lazzyy.qingke.data.livePostFailureWake
 import cn.lazzyy.qingke.data.liveRefreshDelayMillis
 import cn.lazzyy.qingke.data.liveTiming
@@ -182,7 +183,7 @@ class LiveForegroundService : Service() {
 
     private fun finishLive(startId: Int, failureWake: Long? = null) {
         val nowMs = System.currentTimeMillis()
-        runCatching { syncQuietFromStore(nowMs) }
+        ignoreRequestFailure { syncQuietFromStore(nowMs) }
         val params = runCatching { currentLiveParams(nowMs) }.getOrNull()
         val nextWake = if (failureWake != null) {
             failureWake
@@ -213,7 +214,7 @@ class LiveForegroundService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        runCatching { unregisterReceiver(screenOn) }
+        ignoreRequestFailure { unregisterReceiver(screenOn) }
         ++generation
         loopJob?.cancel()
         scope.cancel()

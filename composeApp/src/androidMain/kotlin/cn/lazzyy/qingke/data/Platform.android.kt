@@ -8,8 +8,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -183,7 +185,7 @@ internal actual fun saveReloginSecret(studentId: String, password: String) {
     val id = studentId.trim()
     if (id.isBlank() || password.isEmpty()) return
     val key = reloginKey() ?: return
-    runCatching {
+    ignoreRequestFailure {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
@@ -208,7 +210,7 @@ internal actual fun loadReloginSecret(): Pair<String, String>? {
 
 internal actual fun clearReloginSecret() {
     File(QingkeApp.app.filesDir, RELOGIN_FILE).delete()
-    runCatching {
+    ignoreRequestFailure {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (store.containsAlias(RELOGIN_ALIAS)) store.deleteEntry(RELOGIN_ALIAS)
     }
@@ -339,7 +341,7 @@ actual fun openKeepaliveSettings() {
             android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             android.net.Uri.parse("package:${ctx.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { ctx.startActivity(exact) }
+        ignoreRequestFailure { ctx.startActivity(exact) }
     }
 }
 
@@ -371,7 +373,7 @@ actual fun openLiveUpdateSettings() {
             putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { ctx.startActivity(fallback) }
+        ignoreRequestFailure { ctx.startActivity(fallback) }
     }
 }
 
@@ -403,6 +405,29 @@ actual fun liveUpdateStatus(leadMinutes: Int): String {
 actual fun refreshHomeWidgets() {
     if (!QingkeApp.ready()) return
     cn.lazzyy.qingke.widget.QingkeWidgets.refreshAll(QingkeApp.app)
+}
+
+actual fun canPinHomeWidgets(): Boolean {
+    if (!QingkeApp.ready()) return false
+    return runCatching {
+        AppWidgetManager.getInstance(QingkeApp.app).isRequestPinAppWidgetSupported
+    }.getOrDefault(false)
+}
+
+actual fun requestPinHomeWidget(kind: HomeWidgetKind): Boolean {
+    if (!QingkeApp.ready()) return false
+    val ctx = QingkeApp.app
+    val manager = AppWidgetManager.getInstance(ctx)
+    if (!manager.isRequestPinAppWidgetSupported) return false
+    val receiver = when (kind) {
+        HomeWidgetKind.Day -> cn.lazzyy.qingke.widget.DayWidgetReceiver::class.java
+        HomeWidgetKind.Week -> cn.lazzyy.qingke.widget.WeekWidgetReceiver::class.java
+        HomeWidgetKind.Square -> cn.lazzyy.qingke.widget.SquareWidgetReceiver::class.java
+        HomeWidgetKind.Month -> cn.lazzyy.qingke.widget.MonthWidgetReceiver::class.java
+    }
+    return runCatching {
+        manager.requestPinAppWidget(ComponentName(ctx, receiver), null, null)
+    }.getOrDefault(false)
 }
 
 /**

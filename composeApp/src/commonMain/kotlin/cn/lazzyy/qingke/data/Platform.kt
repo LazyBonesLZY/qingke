@@ -46,6 +46,19 @@ internal expect fun livePostFailureWake(title: String, startMillis: Long, endMil
 
 expect fun refreshHomeWidgets()
 
+enum class HomeWidgetKind(val title: String, val summary: String) {
+    Day("今日课程小组件", "展示当天课表、上课中与下一节提醒"),
+    Week("一周课表小组件", "桌面直观查看整周网格与节假日标记"),
+    Square("方形课程卡片", "小尺寸桌面卡片，一眼看当前或下一节课"),
+    Month("月历课表小组件", "整月日历与每日课程色点一览"),
+}
+
+/** 当前系统/桌面启动器是否支持应用内一键固定小组件（Android 8+ 支持）。 */
+expect fun canPinHomeWidgets(): Boolean
+
+/** 请求系统桌面固定指定类型小组件；返回是否成功发起请求。 */
+expect fun requestPinHomeWidget(kind: HomeWidgetKind): Boolean
+
 expect fun cancelLiveClass()
 
 /** 排下一次后台更新上课通知的时刻；null 就撤掉。 */

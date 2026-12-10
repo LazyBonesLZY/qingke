@@ -186,6 +186,12 @@ data class AppSettings(
     val wallpaperDim: Float = 0.20f,
     val blurEnabled: Boolean = true,
     val floatingBottomBar: Boolean = true,
+    /** 底栏/侧栏展示的标签顺序（存 TabDest.name）；空列表表示默认全部 5 项。 */
+    val visibleTabs: List<String> = emptyList(),
+    /** 启动时默认落地的标签页（TabDest.name）。 */
+    val defaultTab: String = "Today",
+    /** 底栏/侧栏是否显示图标下方的文字标签。 */
+    val bottomBarShowLabels: Boolean = true,
     val compactTimetable: Boolean = true,
     /** 周课表默认只显示周一到周五；用户可以随时展开周末，此选项会持久化。 */
     val showWeekend: Boolean = false,

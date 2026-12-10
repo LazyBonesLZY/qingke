@@ -350,7 +350,7 @@ private inline fun <T> withOppoProvider(
         Log.w(TAG, "IntelligentIntent provider call failed", error)
         null
     } finally {
-        runCatching { client.close() }
+        ignoreRequestFailure { client.close() }
     }
 }
 

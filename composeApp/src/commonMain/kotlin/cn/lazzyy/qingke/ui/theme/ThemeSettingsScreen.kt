@@ -2,6 +2,7 @@ package cn.lazzyy.qingke.ui.theme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,13 +38,21 @@ import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.BACKGROUND_SYSTEM
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
+import cn.lazzyy.qingke.data.HomeWidgetKind
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.THEME_SYSTEM
+import cn.lazzyy.qingke.data.canPinHomeWidgets
+import cn.lazzyy.qingke.data.requestPinHomeWidget
 import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.resolvedWallpaperBlur
 import cn.lazzyy.qingke.data.resolvedWallpaperDim
+import cn.lazzyy.qingke.nav.RequiredTabs
+import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.nav.resolvedDefaultTab
+import cn.lazzyy.qingke.nav.resolvedVisibleTabs
+import cn.lazzyy.qingke.nav.tabDestLabel
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Radius
@@ -72,13 +81,19 @@ fun ThemeSettingsScreen(
     settings: AppSettings,
     contentPadding: PaddingValues,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+    onMessage: (String) -> Unit = {},
 ) {
     val wallpaperSupported = platform() != Platform.Desktop
+    val pinWidgetSupported = remember { canPinHomeWidgets() }
     val themeMode = settings.resolvedThemeMode()
+    val visibleTabs = remember(settings.visibleTabs) { settings.resolvedVisibleTabs() }
+    val defaultTab = remember(settings.visibleTabs, settings.defaultTab) { settings.resolvedDefaultTab() }
 
     var showUiScaleDialog by remember { mutableStateOf(false) }
     var showTintDialog by remember { mutableStateOf(false) }
     var showInkDialog by remember { mutableStateOf(false) }
+    var showDefaultTabDialog by remember { mutableStateOf(false) }
+    var showCustomizeTabsDialog by remember { mutableStateOf(false) }
     var confirmClearImage by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -198,6 +213,23 @@ fun ThemeSettingsScreen(
                     checked = settings.floatingBottomBar,
                     onCheckedChange = { v -> onUpdate { it.copy(floatingBottomBar = v) } },
                 )
+                SwitchPreference(
+                    title = "显示底栏文字标签",
+                    summary = if (settings.bottomBarShowLabels) "图标下方同时显示文字名称" else "精简纯图标底栏，视觉更清爽",
+                    checked = settings.bottomBarShowLabels,
+                    onCheckedChange = { v -> onUpdate { it.copy(bottomBarShowLabels = v) } },
+                )
+                ArrowPreference(
+                    title = "底栏标签与顺序",
+                    summary = visibleTabs.joinToString(" · ") { tabDestLabel(it) },
+                    onClick = { showCustomizeTabsDialog = true },
+                )
+                ArrowPreference(
+                    title = "启动默认页面",
+                    summary = "打开应用时自动进入的标签页",
+                    endActions = { ValueText(tabDestLabel(defaultTab)) },
+                    onClick = { showDefaultTabDialog = true },
+                )
                 ArrowPreference(
                     title = "界面缩放",
                     summary = "全局字号与间距同步缩放",
@@ -275,6 +307,31 @@ fun ThemeSettingsScreen(
                 )
             }
         }
+        if (pinWidgetSupported) {
+            item(key = "title-widgets") { SmallTitle(text = "桌面小组件") }
+            item(key = "card-widgets") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Inset.page),
+                ) {
+                    HomeWidgetKind.entries.forEach { kind ->
+                        ArrowPreference(
+                            title = kind.title,
+                            summary = kind.summary,
+                            endActions = { ValueText("添加") },
+                            onClick = {
+                                val ok = requestPinHomeWidget(kind)
+                                onMessage(
+                                    if (ok) "已发起添加「${kind.title}」，请在桌面弹窗确认"
+                                    else "当前桌面暂不支持应用内快捷添加，请长按桌面空白处添加",
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
         item(key = "bottom-space") { Spacer(Modifier.height(Space.xl)) }
     }
 
@@ -335,6 +392,189 @@ fun ThemeSettingsScreen(
             )
         }
     }
+
+    ChoiceDialog(show = showDefaultTabDialog, title = "启动默认页面", onDismiss = { showDefaultTabDialog = false }) {
+        visibleTabs.forEach { tab ->
+            ChoiceOptionRow(
+                label = tabDestLabel(tab),
+                summary = if (tab == TabDest.Today) "推荐，快速查看今日课表与倒计时" else "启动时直接打开「${tabDestLabel(tab)}」",
+                swatch = null,
+                selected = tab == defaultTab,
+                onClick = {
+                    onUpdate { it.copy(defaultTab = tab.name) }
+                    showDefaultTabDialog = false
+                },
+            )
+        }
+    }
+
+    CustomizeTabsDialog(
+        show = showCustomizeTabsDialog,
+        visibleTabs = visibleTabs,
+        onDismiss = { showCustomizeTabsDialog = false },
+        onSave = { nextOrder ->
+            onUpdate { current ->
+                val nextDefault = if (current.defaultTab in nextOrder.map { it.name }) current.defaultTab else TabDest.Today.name
+                current.copy(
+                    visibleTabs = nextOrder.map { it.name },
+                    defaultTab = nextDefault,
+                )
+            }
+        },
+        onReset = {
+            onUpdate {
+                it.copy(
+                    visibleTabs = emptyList(),
+                    defaultTab = TabDest.Today.name,
+                    bottomBarShowLabels = true,
+                )
+            }
+            showCustomizeTabsDialog = false
+            onMessage("已恢复默认底栏配置")
+        },
+    )
+}
+
+@Composable
+private fun CustomizeTabsDialog(
+    show: Boolean,
+    visibleTabs: List<TabDest>,
+    onDismiss: () -> Unit,
+    onSave: (List<TabDest>) -> Unit,
+    onReset: () -> Unit,
+) {
+    WindowDialog(
+        show = show,
+        title = "自定义底栏标签",
+        onDismissRequest = onDismiss,
+    ) {
+        val hiddenTabs = TabDest.entries.filterNot { it in visibleTabs }
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "可隐藏不常用的标签或调整排列顺序；「首页」和「我的」固定保留。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = Tone.muted(),
+            )
+            Spacer(Modifier.height(Space.s))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                visibleTabs.forEachIndexed { index, tab ->
+                    val required = tab in RequiredTabs
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(Radius.small)
+                            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                            .padding(horizontal = Space.m, vertical = Space.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                tabDestLabel(tab),
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                if (required) "固定显示" else "已显示 · 第 ${index + 1} 位",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = Tone.muted(),
+                            )
+                        }
+                        if (index > 0) {
+                            DialogMiniAction("上移") {
+                                val next = visibleTabs.toMutableList()
+                                next[index] = next[index - 1].also { next[index - 1] = next[index] }
+                                onSave(next)
+                            }
+                        }
+                        if (index < visibleTabs.lastIndex) {
+                            DialogMiniAction("下移") {
+                                val next = visibleTabs.toMutableList()
+                                next[index] = next[index + 1].also { next[index + 1] = next[index] }
+                                onSave(next)
+                            }
+                        }
+                        if (!required) {
+                            DialogMiniAction("隐藏", danger = true) {
+                                onSave(visibleTabs.filterNot { it == tab })
+                            }
+                        }
+                    }
+                }
+                if (hiddenTabs.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text("已隐藏", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+                    hiddenTabs.forEach { tab ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(Radius.small)
+                                .background(Tone.muted().copy(alpha = 0.08f))
+                                .padding(horizontal = Space.m, vertical = Space.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                tabDestLabel(tab),
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.body2,
+                                color = Tone.muted(),
+                            )
+                            DialogMiniAction("显示") {
+                                val insertAt = (visibleTabs.size - 1).coerceAtLeast(1)
+                                val next = visibleTabs.toMutableList()
+                                next.add(insertAt, tab)
+                                onSave(next)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(Space.m))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                TextButton(
+                    text = "恢复默认",
+                    onClick = onReset,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogMiniAction(
+    label: String,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val color = if (danger) Tone.danger() else MiuixTheme.colorScheme.primary
+    Text(
+        label,
+        modifier = Modifier
+            .clip(Radius.small)
+            .background(color.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = Space.s, vertical = 4.dp),
+        style = MiuixTheme.textStyles.footnote1,
+        fontWeight = FontWeight.Medium,
+        color = color,
+        maxLines = 1,
+    )
 }
 
 /** 设置行右侧的当前值：次要色正文，和系统设置的写法一致。 */

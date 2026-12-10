@@ -35,6 +35,7 @@ import cn.lazzyy.qingke.data.PeriodBlock
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.forDate
+import cn.lazzyy.qingke.data.ignoreRequestFailure
 import cn.lazzyy.qingke.data.occupiesBlock
 import cn.lazzyy.qingke.data.lookup
 import cn.lazzyy.qingke.data.mondayOfTeachingWeek
@@ -42,6 +43,7 @@ import cn.lazzyy.qingke.data.nextLiveLesson
 import cn.lazzyy.qingke.data.nextWidgetBoundaryMillis
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.periodStartOf
+import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.resolvedCurrentWeek
 import cn.lazzyy.qingke.data.shortCourseName
 import cn.lazzyy.qingke.data.visibleTimetableDays
@@ -124,9 +126,9 @@ object QingkeWidgets {
      * 所以自己在当天实际有课的上下课点再叫醒一次；当天无课则排到明天 00:05。用非精确闹钟，不要额外权限。
      */
     fun scheduleNextTick(context: Context, snap: AppSnapshot = snapshot(context)) {
-        runCatching {
-            val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-            val at = nextWidgetBoundaryMillis(snap, System.currentTimeMillis()) ?: return
+        ignoreRequestFailure {
+            val alarms = context.getSystemService(AlarmManager::class.java) ?: return@ignoreRequestFailure
+            val at = nextWidgetBoundaryMillis(snap, System.currentTimeMillis()) ?: return@ignoreRequestFailure
             val intent = Intent(context, WidgetTickReceiver::class.java)
                 .setAction(ACTION_TICK)
             val pending = PendingIntent.getBroadcast(
@@ -467,11 +469,17 @@ object QingkeWidgets {
         // 有作息才判：算不出下一节且每节都有时间 = 今天全上完了；否则排在下一节前面的都算上完。
         val liveIndex = live?.let { l -> slots.indexOfFirst { sameLesson(l.slot, it) } } ?: -1
         val allDone = hasClock && live == null && slots.all { school.clockKnown(it.period) }
+        val dayCorner = dp(context, snap.settings.resolvedCourseCornerRadius().coerceIn(6f, 14f))
         shown.forEachIndexed { index, slot ->
             val done = allDone || (liveIndex > 0 && index < liveIndex)
             val row = RectF(box.left, box.top + index * rowH + gap, box.right, box.top + (index + 1) * rowH - gap)
             if (row.height() < 8f) return@forEachIndexed
-            val tint = courseColor(slot.courseId.ifBlank { slot.courseName }, dark, snap.settings.courseTintHex)
+            val tint = courseColor(
+                key = slot.courseId.ifBlank { slot.courseName },
+                dark = dark,
+                customHex = snap.settings.courseTintHex,
+                courseColors = snap.settings.courseColors,
+            )
             val nowClass = live?.inClass == true && sameLesson(live.slot, slot)
             val nextClass = live?.inClass == false && sameLesson(live.slot, slot)
             val card = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -481,14 +489,14 @@ object QingkeWidgets {
                     else -> fade(tint, if (dark) 0xAA else 0xCC)
                 }
             }
-            canvas.drawRoundRect(row, dp(context, 10f), dp(context, 10f), card)
+            canvas.drawRoundRect(row, dayCorner, dayCorner, card)
             if (nowClass || nextClass) {
                 val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = dp(context, 1.2f)
                     color = if (nowClass) accent(dark) else fade(accent(dark), 0x66)
                 }
-                canvas.drawRoundRect(row, dp(context, 10f), dp(context, 10f), ring)
+                canvas.drawRoundRect(row, dayCorner, dayCorner, ring)
             }
             val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = when {
@@ -499,8 +507,8 @@ object QingkeWidgets {
             }
             canvas.drawRoundRect(
                 RectF(row.left, row.top, row.left + dp(context, 4f), row.bottom),
-                dp(context, 10f),
-                dp(context, 10f),
+                dayCorner,
+                dayCorner,
                 bar,
             )
             val textLeft = row.left + dp(context, 12f)
@@ -688,6 +696,7 @@ object QingkeWidgets {
             )
         }
         val inset = dp(context, 1.5f)
+        val cellCorner = dp(context, (snap.settings.resolvedCourseCornerRadius() - 1f).coerceIn(4f, 12f))
         for (day in visibleDays) {
             val x0 = box.left + day * cw + inset
             for (run in widgetRunsForDay(byDay[day - 1], blocks)) {
@@ -696,9 +705,14 @@ object QingkeWidgets {
                 val y1 = box.top + (run.startRow + run.span + 1) * rh - inset
                 val cellRect = RectF(x0, y0, x0 + cw - inset * 2, y1)
                 val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = courseColor(cell.courseId.ifBlank { cell.courseName }, dark, snap.settings.courseTintHex)
+                    color = courseColor(
+                        key = cell.courseId.ifBlank { cell.courseName },
+                        dark = dark,
+                        customHex = snap.settings.courseTintHex,
+                        courseColors = snap.settings.courseColors,
+                    )
                 }
-                canvas.drawRoundRect(cellRect, dp(context, 7f), dp(context, 7f), fill)
+                canvas.drawRoundRect(cellRect, cellCorner, cellCorner, fill)
                 val lightInk = cellNeedsLightInk(fill.color, dark)
                 val fg = paint(context, if (lightInk) 0xFFF6F6F6.toInt() else 0xFF1A1A1A.toInt(), if (twoLine) 9f else 8f, true)
                 val alias = shortCourseName(cell.courseName, if (twoLine) 5 else 4, snap.settings.courseAliases, cell.courseId)
@@ -779,7 +793,14 @@ object QingkeWidgets {
             drawCentered(canvas, date.dayOfMonth.toString(), cx, y + rh * 0.36f, dayPaint)
             if (inMonth) {
                 val dots = snap.allSlots().forDate(date, snap.settings, today, snap.scheduleAdjust)
-                    .map { courseColor(it.courseId.ifBlank { it.courseName }, dark, snap.settings.courseTintHex) }
+                    .map {
+                        courseColor(
+                            key = it.courseId.ifBlank { it.courseName },
+                            dark = dark,
+                            customHex = snap.settings.courseTintHex,
+                            courseColors = snap.settings.courseColors,
+                        )
+                    }
                     .distinct()
                     .take(3)
                 // 半径按 dp 算：以前写的是像素，高分屏上几乎看不见；浅色粉彩再压暗一点才分得清。
@@ -807,10 +828,38 @@ object QingkeWidgets {
         return h * 60 + m
     }
 
-    /** 与应用内 TimetableScreen 保持一致的 10 色调色板，并支持自定义课程色块底色。 */
-    private fun courseColor(key: String, dark: Boolean, customHex: String = ""): Int {
+    private val lightHexToDarkInt = mapOf(
+        "DCE9FF" to 0xFF2B4570.toInt(),
+        "D8F3E4" to 0xFF2A5340.toInt(),
+        "FFE6CC" to 0xFF6A4A28.toInt(),
+        "EADBFF" to 0xFF4A3868.toInt(),
+        "FFD9D6" to 0xFF6A3836.toInt(),
+        "D4F1F6" to 0xFF2A5358.toInt(),
+        "DDE1FF" to 0xFF3A4070.toInt(),
+        "FFF1C7" to 0xFF6A5A28.toInt(),
+        "FFDCEA" to 0xFF6A3A50.toInt(),
+        "D8F0D4" to 0xFF3A5336.toInt(),
+    )
+
+    /** 与应用内 TimetableScreen 保持一致的 10 色调色板，并同步全局底色与单课自定义配色。 */
+    private fun courseColor(
+        key: String,
+        dark: Boolean,
+        customHex: String = "",
+        courseColors: Map<String, String> = emptyMap(),
+    ): Int {
         if (customHex.isNotBlank()) {
             parseHexColorInt(customHex)?.let { return it }
+        }
+        val perCourse = courseColors[key]?.trim().orEmpty()
+        if (perCourse.isNotBlank()) {
+            val norm = perCourse.removePrefix("#").uppercase()
+            if (dark) {
+                lightHexToDarkInt[norm]?.let { return it }
+                parseHexColorInt(perCourse)?.let { return darken(it) }
+            } else {
+                parseHexColorInt(perCourse)?.let { return it }
+            }
         }
         val light = intArrayOf(
             0xFFDCE9FF.toInt(), 0xFFD8F3E4.toInt(), 0xFFFFE6CC.toInt(), 0xFFEADBFF.toInt(), 0xFFFFD9D6.toInt(),
@@ -895,7 +944,7 @@ class WidgetTickReceiver : android.content.BroadcastReceiver() {
         val pending = goAsync()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
             try {
-                runCatching { QingkeWidgets.refreshAll(context.applicationContext) }
+                ignoreRequestFailure { QingkeWidgets.refreshAll(context.applicationContext) }
             } finally {
                 pending.finish()
             }
@@ -915,9 +964,9 @@ class WidgetClockReceiver : android.content.BroadcastReceiver() {
                 val pending = goAsync()
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
                     try {
-                        runCatching { QingkeWidgets.refreshAll(context.applicationContext) }
-                        runCatching { cn.lazzyy.qingke.runLiveTick() }
-                        runCatching { cn.lazzyy.qingke.restoreTomorrowReminder() }
+                        ignoreRequestFailure { QingkeWidgets.refreshAll(context.applicationContext) }
+                        ignoreRequestFailure { cn.lazzyy.qingke.runLiveTick() }
+                        ignoreRequestFailure { cn.lazzyy.qingke.restoreTomorrowReminder() }
                     } finally {
                         pending.finish()
                     }

@@ -89,6 +89,8 @@ import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.nav.Transition
+import cn.lazzyy.qingke.nav.resolvedDefaultTab
+import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
@@ -156,7 +158,11 @@ fun App() {
         backgroundImage = backgroundImage,
         backdrop = backdrop,
     ) {
-        val nav = remember { QingkeNavigator() }
+        val nav = remember { QingkeNavigator(start = snapshot.settings.resolvedDefaultTab()) }
+        val visibleTabs = remember(snapshot.settings.visibleTabs) { snapshot.settings.resolvedVisibleTabs() }
+        LaunchedEffect(visibleTabs, nav.tab) {
+            if (nav.tab !in visibleTabs) nav.goTab(TabDest.Today)
+        }
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val requests = remember(scope) { LatestRequests(scope) }
@@ -469,7 +475,12 @@ fun App() {
             ) {
             Row(Modifier.fillMaxSize()) {
             if (wide) {
-                QingkeSideRail(selected = nav.tab, onSelect = { nav.goTab(it) })
+                QingkeSideRail(
+                    selected = nav.tab,
+                    tabs = visibleTabs,
+                    showLabels = snapshot.settings.bottomBarShowLabels,
+                    onSelect = { nav.goTab(it) },
+                )
             }
             Box(
                 Modifier
@@ -495,6 +506,8 @@ fun App() {
                             backdrop = barBackdrop,
                             floating = snapshot.settings.floatingBottomBar,
                             blurEnabled = snapshot.settings.blurEnabled,
+                            tabs = visibleTabs,
+                            showLabels = snapshot.settings.bottomBarShowLabels,
                             onSelect = { nav.goTab(it) },
                         )
                     }
@@ -1168,6 +1181,7 @@ fun App() {
                                 settings = snapshot.settings,
                                 contentPadding = padding,
                                 onUpdate = { transform -> repo.updateSettings(transform) },
+                                onMessage = { message -> toast(message) },
                             )
                             is Route.PeriodTime -> PeriodTimeScreen(
                                 snapshot = snapshot,

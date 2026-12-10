@@ -89,7 +89,9 @@ class JwxtWebActivity : ComponentActivity() {
                                 // Keep JavaScript for official portals, but never expose local files.
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
+                                @Suppress("DEPRECATION")
                                 settings.allowFileAccessFromFileURLs = false
+                                @Suppress("DEPRECATION")
                                 settings.allowUniversalAccessFromFileURLs = false
                                 settings.domStorageEnabled = true
                                 settings.useWideViewPort = true

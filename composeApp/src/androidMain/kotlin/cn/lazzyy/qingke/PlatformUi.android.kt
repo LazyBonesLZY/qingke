@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
+import cn.lazzyy.qingke.data.ignoreRequestFailure
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.core.view.WindowCompat
@@ -66,7 +67,7 @@ actual fun QingkeBackgroundPickerButton(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
+            ignoreRequestFailure {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -263,11 +264,12 @@ actual fun rememberTextFileExporter(
             "$suggestedFileName.$extension"
         }
         pendingContent = content
-        runCatching { launcher.launch(cleanName) }.onFailure {
+        try {
+            launcher.launch(cleanName)
+        } catch (_: Throwable) {
             pendingContent = null
             callback(false, "无法打开系统文件选择器")
         }
-        Unit
     }
 }
 
@@ -308,10 +310,11 @@ actual fun rememberTextFileImporter(
         }
     }
     return {
-        runCatching { launcher.launch(mimeTypes) }.onFailure {
-            callback(Result.failure(IllegalStateException("无法打开系统文件选择器", it)))
+        try {
+            launcher.launch(mimeTypes)
+        } catch (error: Throwable) {
+            callback(Result.failure(IllegalStateException("无法打开系统文件选择器", error)))
         }
-        Unit
     }
 }
 

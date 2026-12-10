@@ -4,8 +4,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cn.lazzyy.qingke.data.AppSettings
 
 enum class TabDest { Today, Timetable, Grades, Jwxt, Mine }
+
+/** 不可隐藏的核心标签：确保用户始终能回到「首页」与「我的」设置页。 */
+val RequiredTabs: Set<TabDest> = setOf(TabDest.Today, TabDest.Mine)
+
+fun tabDestLabel(tab: TabDest): String = when (tab) {
+    TabDest.Today -> "首页"
+    TabDest.Timetable -> "课表"
+    TabDest.Grades -> "成绩"
+    TabDest.Jwxt -> "服务"
+    TabDest.Mine -> "我的"
+}
+
+/**
+ * 解析底栏/侧栏可见标签与顺序：
+ * - 空配置退回默认全部 5 个标签；
+ * - 过滤非法/重复名称；
+ * - 始终保证「首页」与「我的」可见，防止用户把自己锁在设置外。
+ */
+fun AppSettings.resolvedVisibleTabs(): List<TabDest> {
+    if (visibleTabs.isEmpty()) return TabDest.entries
+    val parsed = visibleTabs
+        .mapNotNull { name -> TabDest.entries.firstOrNull { it.name == name } }
+        .distinct()
+        .toMutableList()
+    if (TabDest.Today !in parsed) parsed.add(0, TabDest.Today)
+    if (TabDest.Mine !in parsed) parsed.add(TabDest.Mine)
+    return parsed
+}
+
+/** 启动默认页：必须在当前可见标签内，否则退回「首页」。 */
+fun AppSettings.resolvedDefaultTab(): TabDest {
+    val visible = resolvedVisibleTabs()
+    val picked = TabDest.entries.firstOrNull { it.name == defaultTab }
+    return if (picked != null && picked in visible) picked else TabDest.Today
+}
 
 enum class Transition { Fade, SlideIn, SlideOut }
 

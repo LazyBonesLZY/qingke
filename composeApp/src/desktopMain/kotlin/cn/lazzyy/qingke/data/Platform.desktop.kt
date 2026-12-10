@@ -193,6 +193,10 @@ actual fun notifyLiveClass(
 
 actual fun refreshHomeWidgets() = Unit
 
+actual fun canPinHomeWidgets(): Boolean = false
+
+actual fun requestPinHomeWidget(kind: HomeWidgetKind): Boolean = false
+
 actual fun cancelLiveClass() = Unit
 
 actual fun scheduleLiveWake(atMillis: Long?) = Unit

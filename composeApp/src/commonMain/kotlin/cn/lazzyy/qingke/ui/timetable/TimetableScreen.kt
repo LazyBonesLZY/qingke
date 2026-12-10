@@ -213,6 +213,7 @@ fun TimetableScreen(
     contentPadding: PaddingValues,
     onSync: () -> Unit = {},
     onShowWeekendChange: (Boolean) -> Unit = {},
+    onWeekendToggle: ((showWeekend: Boolean, smartWeekend: Boolean) -> Unit)? = null,
 ) {
     var resumeTick by remember { mutableIntStateOf(0) }
     QingkeOnResume { resumeTick++ }
@@ -332,7 +333,15 @@ fun TimetableScreen(
             onAddCourse = { nav.open(Route.CustomCourses()) },
             onToggleWeekend = {
                 conflict = null
-                onShowWeekendChange(!settings.showWeekend)
+                if (onWeekendToggle != null) {
+                    if (effectiveShowWeekend) {
+                        onWeekendToggle(false, false)
+                    } else {
+                        onWeekendToggle(true, settings.smartWeekend)
+                    }
+                } else {
+                    onShowWeekendChange(!settings.showWeekend)
+                }
             },
         )
 
@@ -647,6 +656,9 @@ private fun TimetableTopBar(
     val canReturn = currentWeek in weekLo..weekHi && !isCurrent
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
     val primary = MiuixTheme.colorScheme.primary
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
+    // Miuix GlassSegmentedTabRow 内置左右留白与标签间距约 78dp，必须按字体倍率预留充足宽度，避免任何机型出现「...」。
+    val segmentedWidth = (128f * fontScale).dp.coerceIn(128.dp, 160.dp)
 
     Column(
         modifier = Modifier
@@ -685,16 +697,41 @@ private fun TimetableTopBar(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (!wide) {
-                    GlassSegmentedTabRow(
-                        tabs = listOf("周", "月"),
-                        selectedIndex = mode,
-                        onSelect = onModeChange,
-                        backdrop = surfaceBackdrop,
-                        modifier = Modifier.width(104.dp),
-                        height = 32.dp,
+                if (wide || mode == 0) {
+                    val weekendLabel = when {
+                        smartWeekendActive && weekendSessions > 0 -> "智能7天"
+                        smartWeekendActive -> "智能5天"
+                        showWeekend -> "7天视图"
+                        weekendSessions > 0 -> "周末+$weekendSessions"
+                        else -> "5天视图"
+                    }
+                    TextButton(
+                        text = weekendLabel,
+                        onClick = onToggleWeekend,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (showWeekend) "隐藏周末" else "显示周末"
+                        },
+                        minWidth = 44.dp,
+                        minHeight = 28.dp,
+                        cornerRadius = 14.dp,
+                        colors = if (showWeekend || weekendSessions > 0) {
+                            ButtonDefaults.textButtonColors(
+                                color = primary.copy(alpha = 0.14f),
+                                textColor = primary,
+                            )
+                        } else {
+                            ButtonDefaults.textButtonColors(
+                                color = MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                textColor = Tone.muted(),
+                            )
+                        },
+                        insideMargin = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
+                        textStyle = MiuixTheme.textStyles.footnote1.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
                     )
                 }
                 GlassIconButton(
@@ -723,7 +760,7 @@ private fun TimetableTopBar(
                 }
             }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -742,39 +779,14 @@ private fun TimetableTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (wide || mode == 0) {
-                val weekendLabel = when {
-                    smartWeekendActive && weekendSessions > 0 -> "智能7天"
-                    smartWeekendActive -> "智能5天"
-                    showWeekend -> "7天视图"
-                    weekendSessions > 0 -> "周末+$weekendSessions"
-                    else -> "5天视图"
-                }
-                TextButton(
-                    text = weekendLabel,
-                    onClick = onToggleWeekend,
-                    modifier = Modifier.semantics {
-                        contentDescription = if (showWeekend) "隐藏周末" else "显示周末"
-                    },
-                    minWidth = 44.dp,
-                    minHeight = 24.dp,
-                    cornerRadius = 12.dp,
-                    colors = if (showWeekend || weekendSessions > 0) {
-                        ButtonDefaults.textButtonColors(
-                            color = primary.copy(alpha = 0.14f),
-                            textColor = primary,
-                        )
-                    } else {
-                        ButtonDefaults.textButtonColors(
-                            color = MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                            textColor = Tone.muted(),
-                        )
-                    },
-                    insideMargin = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
-                    textStyle = MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+            if (!wide) {
+                GlassSegmentedTabRow(
+                    tabs = listOf("周", "月"),
+                    selectedIndex = mode,
+                    onSelect = onModeChange,
+                    backdrop = surfaceBackdrop,
+                    modifier = Modifier.width(segmentedWidth),
+                    height = 34.dp,
                 )
             }
         }

@@ -9,9 +9,14 @@ import kotlinx.serialization.json.Json
 class WeekendVisibilityTest {
     @Test fun hiddenByDefaultIncludingLegacySettings() {
         assertFalse(AppSettings().showWeekend)
+        assertTrue(AppSettings().smartWeekend)
+        assertFalse(AppSettings().useCourseAbbreviations)
         assertEquals((1..5).toList(), visibleTimetableDays(AppSettings().showWeekend).toList())
-        // Old snapshots don't have showWeekend; deserializing must default to false.
-        assertFalse(Json.decodeFromString<AppSettings>("{}").showWeekend)
+        // Old snapshots don't have showWeekend; deserializing must keep safe defaults.
+        val legacy = Json.decodeFromString<AppSettings>("{}")
+        assertFalse(legacy.showWeekend)
+        assertTrue(legacy.smartWeekend)
+        assertFalse(legacy.useCourseAbbreviations)
     }
 
     @Test fun manuallyShowingWeekendsIsPersistent() {

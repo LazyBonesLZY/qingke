@@ -567,6 +567,9 @@ fun App() {
                 val onShowWeekendChange: (Boolean) -> Unit = remember(repo) {
                     { show -> repo.updateSettings { it.copy(showWeekend = show) } }
                 }
+                val onWeekendToggle: (Boolean, Boolean) -> Unit = remember(repo) {
+                    { show, smart -> repo.updateSettings { it.copy(showWeekend = show, smartWeekend = smart) } }
+                }
                 // 懒挂载保活切页：首次访问才挂载，切走后保留组合与滚动/分页状态，切回零冷构建卡顿。
                 KeepAliveTabHost(
                     activeTab = nav.tab,
@@ -588,6 +591,7 @@ fun App() {
                                     snapshot, nav, padding,
                                     onSync = syncNow,
                                     onShowWeekendChange = onShowWeekendChange,
+                                    onWeekendToggle = onWeekendToggle,
                                 )
                             }
                         }

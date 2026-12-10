@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.glass.glassShadow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.material.EdgeStrokes
@@ -74,6 +75,8 @@ import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
+import top.yukonga.miuix.kmp.material.GlassMaterials
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -173,10 +176,11 @@ object Radius {
 
 /**
  * 全应用统一的 Miuix 卡片容器：
- * - 纯色背景：直接使用原生 Miuix [Card]，干净利落、无多余装饰；
- * - 壁纸 / 自定义图片背景：自动跟随「材质风格」（轻透磨砂 / 柔光玻璃 / 经典纯色）——
- *   轻透磨砂用原生 Miuix [Modifier.textureBlur]，柔光玻璃用原生 Miuix [Modifier.glass]，
- *   即便壁纸模糊度为 0、遮罩浓度为 0%，也能保持真实磨砂/玻璃质感与清晰可读性。
+ * - [COURSE_STYLE_SOFT_GLASS]（柔光玻璃）：无论纯色背景还是壁纸背景，均直接运行 Miuix 原生
+ *   [Modifier.glassShadow] + [Modifier.glass]（使用原生光学 [GlassMaterials] + 3D 折射倒角与双光源高光边），
+ *   拒绝纯白平涂或 SrcOver 盖死折射；
+ * - [COURSE_STYLE_FROSTED]（轻透磨砂）：壁纸模式下使用原生 [Modifier.textureBlur] 细磨砂，纯色模式下配以轻柔边缘高光；
+ * - [COURSE_STYLE_SOLID]（经典纯色）：简洁干净的原生 Miuix [Card]。
  */
 @Composable
 fun QingkeCard(
@@ -193,58 +197,130 @@ fun QingkeCard(
     val blurEnabled = LocalQingkeBlurEnabled.current
     val cardStyle = LocalQingkeCardStyle.current
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
-    val useRealBackdrop = customBg &&
-        blurEnabled &&
-        surfaceBackdrop != null &&
-        cardStyle != COURSE_STYLE_SOLID &&
-        isRuntimeShaderSupported()
+    val canShader = blurEnabled && surfaceBackdrop != null && isRuntimeShaderSupported()
 
-    if (useRealBackdrop) {
+    val useRealSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
+    val useRealFrosted = cardStyle != COURSE_STYLE_SOLID && cardStyle != COURSE_STYLE_SOFT_GLASS && customBg && canShader
+
+    if (useRealSoftGlass || useRealFrosted) {
+        val backdrop = surfaceBackdrop
         val shape = remember(cornerRadius) { Radius.squircle(cornerRadius) }
         val tinted = color != null
-        val materialMod = if (cardStyle == COURSE_STYLE_SOFT_GLASS) {
-            val glassMaterial = remember(dark, color) {
+        val materialMod = if (useRealSoftGlass) {
+            val glassMaterial = remember(dark, customBg, color) {
                 if (color != null) {
+                    val baseHue = color.copy(alpha = 1f)
+                    if (dark) {
+                        GlassMaterial(
+                            blurRadius = if (customBg) 30.dp else 22.dp,
+                            first = GlassColorLayer(
+                                color = Color(0xFF000000).copy(alpha = if (customBg) 0.24f else 0f),
+                                mode = GlassColorBlendMode.PlusDarker,
+                            ),
+                            second = GlassColorLayer(
+                                color = baseHue.copy(alpha = (color.alpha * 0.58f).coerceIn(0.28f, 0.52f)),
+                                mode = GlassColorBlendMode.PlusLighter,
+                            ),
+                            third = GlassColorLayer(
+                                color = baseHue.copy(alpha = 0.28f),
+                                mode = GlassColorBlendMode.SoftLight,
+                            ),
+                        )
+                    } else {
+                        GlassMaterial(
+                            blurRadius = if (customBg) 30.dp else 22.dp,
+                            first = GlassColorLayer(
+                                color = baseHue.copy(alpha = (color.alpha * 0.88f).coerceIn(0.56f, 0.82f)),
+                                mode = GlassColorBlendMode.PlusDarker,
+                            ),
+                            second = GlassColorLayer(
+                                color = Color.White.copy(alpha = 0.22f),
+                                mode = GlassColorBlendMode.SoftLight,
+                            ),
+                            third = GlassColorLayer(
+                                color = baseHue.copy(alpha = 0.28f),
+                                mode = GlassColorBlendMode.Overlay,
+                            ),
+                        )
+                    }
+                } else if (dark && !customBg) {
+                    // 纯黑 OLED 背景上的深色柔光玻璃：用微弱清透冷曜石增亮与柔光层，避免 PuredThinGlassDark 灰雾发浑。
                     GlassMaterial(
-                        blurRadius = 26.dp,
+                        blurRadius = 22.dp,
                         first = GlassColorLayer(
-                            color = color,
-                            mode = GlassColorBlendMode.SrcOver,
-                        ),
-                    )
-                } else {
-                    GlassMaterial(
-                        blurRadius = 26.dp,
-                        first = GlassColorLayer(
-                            color = if (dark) Color(0xFF0E121B).copy(alpha = 0.44f)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.58f),
-                            mode = GlassColorBlendMode.SrcOver,
+                            color = Color(0xFF283246).copy(alpha = 0.26f),
+                            mode = GlassColorBlendMode.PlusLighter,
                         ),
                         second = GlassColorLayer(
-                            color = if (dark) Color.White.copy(alpha = 0.06f)
-                            else Color.White.copy(alpha = 0.14f),
+                            color = Color(0xFFFFFFFF).copy(alpha = 0.08f),
                             mode = GlassColorBlendMode.SoftLight,
                         ),
                     )
+                } else {
+                    val preset = if (customBg && dark) {
+                        GlassMaterials.popupViewGlass(isDark = true)
+                    } else {
+                        GlassMaterials.puredThinGlass(isDark = dark)
+                    }
+                    preset.copy(blurRadius = if (customBg) 32.dp else 22.dp)
                 }
             }
-            val glassStyle = GlassStyles.forTheme(
-                isDark = dark,
-                light = GlassStyles.CommonMediumRegularHighLight,
-                dark = GlassStyles.CommonMediumRegularDark,
-            )
+            val glassStyle = remember(dark, customBg, color) {
+                if (color != null) {
+                    val baseHue = color.copy(alpha = 1f)
+                    if (dark) {
+                        val base = GlassStyles.TintBlue
+                        base.copy(
+                            blend = base.blend.copy(saturation = 1.45f, brightness = 0.14f, darker = 0f),
+                            inner = base.inner.copy(
+                                bottom = 0.09f,
+                                tint = baseHue,
+                                tintStrength = 0.68f,
+                                colorWhite = 0.12f,
+                                colorMix = 0.45f,
+                            ),
+                        )
+                    } else {
+                        val base = GlassStyles.TintBlue
+                        base.copy(
+                            blend = base.blend.copy(saturation = 1.25f, brightness = 0.06f, darker = 0f),
+                            inner = base.inner.copy(
+                                bottom = 0.07f,
+                                tint = baseHue,
+                                tintStrength = 0.72f,
+                                colorWhite = 0.16f,
+                                colorMix = 0.42f,
+                            ),
+                        )
+                    }
+                } else if (dark) {
+                    val base = GlassStyles.CommonMediumRegularDark
+                    base.copy(
+                        inner = base.inner.copy(bottom = if (customBg) 0.055f else 0.075f),
+                    )
+                } else {
+                    val base = GlassStyles.CommonMediumRegularHighLight
+                    base.copy(
+                        inner = base.inner.copy(bottom = if (customBg) 0.045f else 0.055f),
+                    )
+                }
+            }
             val glassStroke = GlassEdgeStrokes.forTheme(
                 isDark = dark,
                 light = GlassEdgeStrokes.MiddleLight,
                 dark = GlassEdgeStrokes.MiddleDark,
             )
-            Modifier.glass(
-                backdrop = surfaceBackdrop,
-                shape = shape,
-                style = glassStyle,
-                material = glassMaterial,
-                stroke = glassStroke,
-            )
+            val glassShadow = if (tinted || customBg) GlassShadows.Regular else GlassShadows.Low
+            Modifier
+                .glassShadow(shape = shape, shadow = glassShadow)
+                .glass(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = glassStyle,
+                    tint = Color.Unspecified,
+                    material = glassMaterial,
+                    stroke = glassStroke,
+                )
         } else {
             val blurColors = remember(dark, color) {
                 BlurColors(
@@ -259,7 +335,7 @@ fun QingkeCard(
             }
             Modifier
                 .textureBlur(
-                    backdrop = surfaceBackdrop,
+                    backdrop = backdrop,
                     shape = shape,
                     blurRadius = 26f,
                     noiseCoefficient = BlurDefaults.NoiseCoefficient,
@@ -297,9 +373,19 @@ fun QingkeCard(
         color = resolvedColor,
         contentColor = MiuixTheme.colorScheme.onSurfaceContainer,
     )
+    val frostedFallbackEdge = if (cardStyle != COURSE_STYLE_SOLID && isRuntimeShaderSupported()) {
+        val shape = remember(cornerRadius) { Radius.squircle(cornerRadius) }
+        Modifier.edgeStroke(
+            shape = shape,
+            stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
+            alpha = if (dark) 0.36f else 0.30f,
+        )
+    } else {
+        Modifier
+    }
     if (onClick != null) {
         Card(
-            modifier = modifier,
+            modifier = modifier.then(frostedFallbackEdge),
             cornerRadius = cornerRadius,
             insideMargin = insideMargin,
             colors = cardColors,
@@ -309,7 +395,7 @@ fun QingkeCard(
         )
     } else {
         Card(
-            modifier = modifier,
+            modifier = modifier.then(frostedFallbackEdge),
             cornerRadius = cornerRadius,
             insideMargin = insideMargin,
             colors = cardColors,

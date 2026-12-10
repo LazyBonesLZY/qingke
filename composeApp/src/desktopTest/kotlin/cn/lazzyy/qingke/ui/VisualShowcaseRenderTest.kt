@@ -88,6 +88,31 @@ class VisualShowcaseRenderTest {
         renderPreview("showcase-timetable-softglass-light", softGlassLight) {
             TimetableScreen(softGlassLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
         }
+        renderPreview("showcase-today-softglass-light", softGlassLight) {
+            TodayScreen(softGlassLight, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
+        renderPreview("showcase-today-softglass-dark", softGlassDark) {
+            TodayScreen(softGlassDark, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
+        renderPreview("showcase-mine-softglass-light", softGlassLight) {
+            MineScreen(
+                snapshot = softGlassLight,
+                nav = QingkeNavigator(TabDest.Mine),
+                contentPadding = PaddingValues(),
+                busy = false,
+                error = null,
+                onLogin = { _, _, _ -> },
+                onSync = {},
+                onToggleRemind = {},
+                onPickRemindLead = {},
+                onPickTermStart = {},
+                onPickWeek = {},
+                onLogout = {},
+                liveTesting = false,
+                onLiveTest = {},
+                onStopLiveTest = {},
+            )
+        }
         val wallpaperDark = base.copy(
             settings = base.settings.copy(
                 backgroundMode = BACKGROUND_CUSTOM,
@@ -168,6 +193,9 @@ class VisualShowcaseRenderTest {
             ),
         )
         renderPreview("showcase-narrow-360-timetable", narrowConflict, width = 360, height = 780) {
+            TimetableScreen(narrowConflict, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("showcase-narrow-360-largefont-timetable", narrowConflict, width = 360, height = 780, fontScale = 1.25f) {
             TimetableScreen(narrowConflict, QingkeNavigator(TabDest.Timetable), PaddingValues())
         }
         renderPreview("showcase-narrow-360-mine", narrowConflict, width = 360, height = 780) {
@@ -398,9 +426,10 @@ class VisualShowcaseRenderTest {
         backgroundImage: ImageBitmap? = null,
         width: Int = 412,
         height: Int = 892,
+        fontScale: Float = 1f,
         content: @androidx.compose.runtime.Composable () -> Unit,
     ) {
-        val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
+        val scene = ImageComposeScene(width = width, height = height, density = Density(1f, fontScale)) {
             QingkeTheme(settings = snapshot.settings, backgroundImage = backgroundImage) {
                 CompositionLocalProvider(LocalQingkeWide provides false) {
                     content()

@@ -34,8 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ProgressTrack
@@ -88,24 +90,37 @@ internal fun countdownParts(minutes: Int): List<Pair<String, String>> = when {
 internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
     val onPrimary = MiuixTheme.colorScheme.onPrimary
+    val dark = LocalQingkeDark.current
     val customBg = LocalQingkeCustomBackground.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val translucentDarkHero = dark && (cardStyle == COURSE_STYLE_SOFT_GLASS || customBg)
+    // 深色玻璃/壁纸模式下主色卡会透出深蓝宝石玻璃底，若继续用深色 onPrimary（#001B44）会与深蓝底融为一体；
+    // 统一切换为高对比清亮白字，确保任何深浅主题与材质下均可一眼看清。
+    val heroInk = if (translucentDarkHero) Color(0xFFF6FAFF) else onPrimary
+    val heroTint = when {
+        cardStyle == COURSE_STYLE_SOFT_GLASS -> primary.copy(
+            alpha = if (dark) (if (customBg) 0.62f else 0.68f) else (if (customBg) 0.64f else 0.80f),
+        )
+        customBg -> primary.copy(alpha = 0.80f)
+        else -> primary
+    }
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
-        color = if (customBg) primary.copy(alpha = 0.80f) else primary,
+        color = heroTint,
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(text = model.status, live = model.inClass, color = onPrimary)
+                StatusPill(text = model.status, live = model.inClass, color = heroInk)
                 Spacer(Modifier.weight(1f))
                 if (model.periodLine.isNotBlank()) {
                     Text(
                         model.periodLine,
                         modifier = Modifier.padding(start = Space.s),
                         style = MiuixTheme.textStyles.footnote1,
-                        color = onPrimary.copy(alpha = 0.82f),
+                        color = heroInk.copy(alpha = 0.84f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -116,7 +131,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 model.title,
                 style = MiuixTheme.textStyles.title2,
                 fontWeight = FontWeight.SemiBold,
-                color = onPrimary,
+                color = heroInk,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -126,7 +141,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 Text(
                     facts.joinToString(" · ") { it.second },
                     style = MiuixTheme.textStyles.body2,
-                    color = onPrimary.copy(alpha = 0.85f),
+                    color = heroInk.copy(alpha = 0.86f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -143,7 +158,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                             fontSize = Type.display,
                             lineHeight = Type.displayLine,
                             fontWeight = FontWeight.SemiBold,
-                            color = onPrimary,
+                            color = heroInk,
                             maxLines = 1,
                         )
                         Spacer(Modifier.width(Space.xs))
@@ -151,7 +166,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                             unit,
                             modifier = Modifier.alignByBaseline(),
                             style = MiuixTheme.textStyles.body2,
-                            color = onPrimary,
+                            color = heroInk,
                             maxLines = 1,
                         )
                     }
@@ -160,7 +175,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                         model.countdownSuffix,
                         modifier = Modifier.alignByBaseline(),
                         style = MiuixTheme.textStyles.body2,
-                        color = onPrimary.copy(alpha = 0.82f),
+                        color = heroInk.copy(alpha = 0.84f),
                         maxLines = 1,
                     )
                 }
@@ -170,16 +185,16 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 ProgressTrack(
                     progress = model.progress,
                     modifier = Modifier.fillMaxWidth(),
-                    color = onPrimary,
-                    trackColor = onPrimary.copy(alpha = 0.24f),
+                    color = heroInk,
+                    trackColor = heroInk.copy(alpha = 0.24f),
                     height = ProgressBar,
                 )
                 if (model.startClock.isNotBlank() || model.endClock.isNotBlank()) {
                     Spacer(Modifier.height(Space.xs))
                     Row(Modifier.fillMaxWidth()) {
-                        Text(model.startClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = onPrimary.copy(alpha = 0.72f))
+                        Text(model.startClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = heroInk.copy(alpha = 0.76f))
                         Spacer(Modifier.weight(1f))
-                        Text(model.endClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = onPrimary.copy(alpha = 0.72f))
+                        Text(model.endClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = heroInk.copy(alpha = 0.76f))
                     }
                 }
             }

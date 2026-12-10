@@ -211,12 +211,12 @@ data class AppSettings(
     /** 底栏/侧栏是否显示图标下方的文字标签。 */
     val bottomBarShowLabels: Boolean = true,
     val compactTimetable: Boolean = true,
-    /** 课表网格是否显示课程缩写；关闭后直接显示完整课程名称。 */
-    val useCourseAbbreviations: Boolean = true,
+    /** 课表网格是否显示课程缩写；默认关闭，直接显示完整课程名称。 */
+    val useCourseAbbreviations: Boolean = false,
     /** 周课表默认只显示周一到周五；用户可以随时展开周末，此选项会持久化。 */
     val showWeekend: Boolean = false,
-    /** 智能显示周末：开启后仅在当前周有周末课时自动展开周六日，无课时保持清爽 5 列。 */
-    val smartWeekend: Boolean = false,
+    /** 智能显示周末：默认开启，当前周有周末课时自动展开周六日，无课时保持清爽 5 列。 */
+    val smartWeekend: Boolean = true,
     /** 课表网格里以淡色显示非本周课程，方便预览其他周次安排。 */
     val showNonCurrentWeekCourses: Boolean = false,
     /** 课表空节次显示淡色参考网格线。 */

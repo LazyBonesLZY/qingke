@@ -28,11 +28,14 @@ import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.glass.glassShadow
 import top.yukonga.miuix.kmp.material.EdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
+import top.yukonga.miuix.kmp.material.GlassRefract
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -506,65 +509,124 @@ internal fun Modifier.courseCardSurface(
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
     val customBg = LocalQingkeCustomBackground.current
     val blurEnabled = LocalQingkeBlurEnabled.current
-    val useRealBackdrop = customBg && blurEnabled && surfaceBackdrop != null && isRuntimeShaderSupported()
+    val canShader = blurEnabled && surfaceBackdrop != null && isRuntimeShaderSupported()
 
-    if (useRealBackdrop) {
+    // 柔光玻璃：无论纯色背景还是壁纸背景，均直接运行 Miuix 原生光学柔光玻璃
+    // （物理减色/增亮光学玻璃材质 + 宽曲率 3D 倒角折射 + 底部柔和内发光 + 双光源高光边 + 浮光影），
+    // 不再用不透明 SrcOver 盖死折射或使用灰雾 PuredThinGlassDark 把纯黑模式压浑。
+    if (visual.style == COURSE_STYLE_SOFT_GLASS && canShader) {
         val backdrop = surfaceBackdrop
-        if (visual.style == COURSE_STYLE_FROSTED) {
-            val blurColors = remember(visual.hue, visual.alpha, dark) {
-                BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(
-                            color = if (dark) Color(0xFF0E121B).copy(alpha = 0.42f * visual.alpha)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.56f * visual.alpha),
-                            mode = BlurBlendMode.SrcOver,
+        val glassMaterial = remember(visual.hue, visual.alpha, dark, customBg) {
+            if (dark) {
+                if (customBg) {
+                    GlassMaterial(
+                        blurRadius = 26.dp,
+                        first = GlassColorLayer(
+                            color = Color(0xFF000000).copy(alpha = 0.30f),
+                            mode = GlassColorBlendMode.PlusDarker,
                         ),
-                        BlendColorEntry(
-                            color = visual.hue.copy(alpha = (if (dark) 0.26f else 0.20f) * visual.alpha),
-                            mode = BlurBlendMode.SrcOver,
+                        second = GlassColorLayer(
+                            color = visual.hue.copy(alpha = (0.21f * visual.alpha).coerceIn(0.08f, 0.32f)),
+                            mode = GlassColorBlendMode.PlusLighter,
                         ),
+                        third = GlassColorLayer(
+                            color = visual.hue.copy(alpha = (0.18f * visual.alpha).coerceIn(0.06f, 0.28f)),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                    )
+                } else {
+                    GlassMaterial(
+                        blurRadius = 18.dp,
+                        first = GlassColorLayer(
+                            color = visual.hue.copy(alpha = (0.24f * visual.alpha).coerceIn(0.09f, 0.34f)),
+                            mode = GlassColorBlendMode.PlusLighter,
+                        ),
+                        second = GlassColorLayer(
+                            color = Color.White.copy(alpha = 0.07f * visual.alpha),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                    )
+                }
+            } else {
+                if (customBg) {
+                    GlassMaterial(
+                        blurRadius = 26.dp,
+                        first = GlassColorLayer(
+                            color = Color.White.copy(alpha = 0.48f * visual.alpha),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                        second = GlassColorLayer(
+                            color = Color.White.copy(alpha = 0.26f * visual.alpha),
+                            mode = GlassColorBlendMode.HardLight,
+                        ),
+                        third = GlassColorLayer(
+                            color = visual.hue.copy(alpha = (0.26f * visual.alpha).coerceIn(0.08f, 0.38f)),
+                            mode = GlassColorBlendMode.PlusDarker,
+                        ),
+                    )
+                } else {
+                    GlassMaterial(
+                        blurRadius = 18.dp,
+                        first = GlassColorLayer(
+                            color = visual.hue.copy(alpha = (0.22f * visual.alpha).coerceIn(0.07f, 0.34f)),
+                            mode = GlassColorBlendMode.PlusDarker,
+                        ),
+                        second = GlassColorLayer(
+                            color = Color.White.copy(alpha = 0.56f * visual.alpha),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                        third = GlassColorLayer(
+                            color = Color.White.copy(alpha = 0.24f * visual.alpha),
+                            mode = GlassColorBlendMode.HardLight,
+                        ),
+                    )
+                }
+            }
+        }
+        val glassStyle = remember(visual.hue, dark, customBg) {
+            if (dark) {
+                val base = GlassStyles.CommonMediumRegularDark
+                base.copy(
+                    blend = base.blend.copy(saturation = 1.28f, brightness = 0.09f, darker = 0f),
+                    inner = base.inner.copy(
+                        bottom = if (customBg) 0.065f else 0.08f,
+                        tint = visual.hue,
+                        tintStrength = 0.42f,
+                        colorWhite = 0.08f,
+                        colorMix = 0.42f,
+                        colorPow = 1.25f,
                     ),
+                    edge = base.edge.copy(width = 48f, pow = 3.2f, thickness = 74f),
+                    refract = GlassRefract(ior = if (customBg) 2.8f else 2.4f),
+                )
+            } else {
+                val base = GlassStyles.TintBlue
+                base.copy(
+                    blend = base.blend.copy(saturation = 1.15f, brightness = if (customBg) 0.06f else 0.10f, darker = 0f),
+                    inner = base.inner.copy(
+                        bottom = if (customBg) 0.07f else 0.085f,
+                        tint = visual.hue,
+                        tintStrength = if (customBg) 0.38f else 0.30f,
+                        colorWhite = 0.50f,
+                        colorMix = if (customBg) 0.38f else 0.32f,
+                    ),
+                    edge = base.edge.copy(width = 48f, pow = 3.2f, thickness = 72f),
+                    refract = GlassRefract(ior = if (customBg) 2.8f else 2.4f),
                 )
             }
-            return this
-                .textureBlur(
-                    backdrop = backdrop,
-                    shape = shape,
-                    blurRadius = 22f,
-                    noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                    colors = blurColors,
-                )
-                .edgeStroke(
-                    shape = shape,
-                    stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
-                    alpha = (if (dark) 0.55f else 0.45f) * visual.alpha,
-                )
-        } else {
-            val glassMaterial = remember(visual.hue, visual.alpha, dark) {
-                GlassMaterial(
-                    blurRadius = 24.dp,
-                    first = GlassColorLayer(
-                        color = if (dark) Color(0xFF0E121B).copy(alpha = 0.36f * visual.alpha)
-                        else Color(0xFFFFFFFF).copy(alpha = 0.48f * visual.alpha),
-                        mode = GlassColorBlendMode.SrcOver,
-                    ),
-                    second = GlassColorLayer(
-                        color = visual.hue.copy(alpha = (if (dark) 0.28f else 0.22f) * visual.alpha),
-                        mode = GlassColorBlendMode.SrcOver,
-                    ),
-                )
-            }
-            val glassStyle = GlassStyles.forTheme(
-                isDark = dark,
-                light = GlassStyles.CommonSmallThin,
-                dark = GlassStyles.CommonSmallNormal,
+        }
+        val glassStroke = GlassEdgeStrokes.forTheme(
+            isDark = dark,
+            light = GlassEdgeStrokes.MiddleLight,
+            dark = GlassEdgeStrokes.MiddleDark,
+        )
+        return this
+            .glassShadow(
+                shape = shape,
+                shadow = GlassShadows.Float,
+                alpha = visual.alpha,
             )
-            val glassStroke = GlassEdgeStrokes.forTheme(
-                isDark = dark,
-                light = GlassEdgeStrokes.SmallLight,
-                dark = GlassEdgeStrokes.SmallDark,
-            )
-            return this.glass(
+            .glass(
                 backdrop = backdrop,
                 shape = shape,
                 style = glassStyle,
@@ -573,7 +635,38 @@ internal fun Modifier.courseCardSurface(
                 material = glassMaterial,
                 stroke = glassStroke,
             )
+    }
+
+    if (visual.style == COURSE_STYLE_FROSTED && customBg && canShader) {
+        val backdrop = surfaceBackdrop
+        val blurColors = remember(visual.hue, visual.alpha, dark) {
+            BlurColors(
+                blendColors = listOf(
+                    BlendColorEntry(
+                        color = if (dark) Color(0xFF0E121B).copy(alpha = 0.42f * visual.alpha)
+                        else Color(0xFFFFFFFF).copy(alpha = 0.56f * visual.alpha),
+                        mode = BlurBlendMode.SrcOver,
+                    ),
+                    BlendColorEntry(
+                        color = visual.hue.copy(alpha = (if (dark) 0.26f else 0.20f) * visual.alpha),
+                        mode = BlurBlendMode.SrcOver,
+                    ),
+                ),
+            )
         }
+        return this
+            .textureBlur(
+                backdrop = backdrop,
+                shape = shape,
+                blurRadius = 22f,
+                noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                colors = blurColors,
+            )
+            .edgeStroke(
+                shape = shape,
+                stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
+                alpha = (if (dark) 0.55f else 0.45f) * visual.alpha,
+            )
     }
 
     // 纯色背景或关闭模糊：极简通透单层染色 + Miuix 原生细边光，去除伪高光与杂乱渐变。

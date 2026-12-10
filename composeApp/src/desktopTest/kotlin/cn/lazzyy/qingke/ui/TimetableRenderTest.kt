@@ -66,8 +66,8 @@ class TimetableRenderTest {
                 }
                 return runs
             }
-            withTimetable(wide = wide, showWeekend = true) { visible = columns(it) }
-            withTimetable(wide = wide, showWeekend = false) { hidden = columns(it) }
+            withTimetable(wide = wide, showWeekend = true, smartWeekend = false) { visible = columns(it) }
+            withTimetable(wide = wide, showWeekend = false, smartWeekend = false) { hidden = columns(it) }
             assertEquals(7, visible.size)
             assertEquals(5, hidden.size)
             assertTrue(hidden.first().count() > visible.first().count(),
@@ -76,6 +76,25 @@ class TimetableRenderTest {
                 abs(hidden.last().last - visible.last().last) <= 2,
                 "五列和七列应填满相同区域: seven=$visible, five=$hidden")
         }
+    }
+
+    @Test
+    fun smartWeekendAutoExpandsWhenWeekendHasClasses() = onUiThread {
+        var expanded = 0
+        withTimetable(wide = false, showWeekend = false, smartWeekend = true) { ui ->
+            val image = ui.snapshot()
+            val top = ui.coursePoint(image).y.toInt() - 6
+            val colored = (0 until ui.weekPaneWidth).map { x ->
+                (top until (top + 38).coerceAtMost(image.height)).count { y ->
+                    (image.getRGB(x, y) and 0xFFFFFF) == 0x78B56B
+                } >= 4
+            }
+            var inRun = false
+            for (flag in colored) {
+                if (flag && !inRun) { expanded++; inRun = true } else if (!flag) inRun = false
+            }
+        }
+        assertEquals(7, expanded, "智能显示周末开启且本周含周末课时应自动展开为 7 列")
     }
 
     @Test
@@ -547,12 +566,13 @@ class TimetableRenderTest {
         varyingPractices: Boolean = false,
         compositionReads: CourseCompositionReads? = null,
         showWeekend: Boolean = false,
+        smartWeekend: Boolean = false,
         pullRefresh: Boolean = false,
         onRefresh: () -> Unit = {},
         block: (TimetableScene) -> Unit,
     ) {
         val base = sample(initialWeek, dense, varyingPractices, compositionReads)
-        val snapshot = base.copy(settings = base.settings.copy(showWeekend = showWeekend))
+        val snapshot = base.copy(settings = base.settings.copy(showWeekend = showWeekend, smartWeekend = smartWeekend))
         val nav = QingkeNavigator(TabDest.Timetable)
         val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
             QingkeTheme(snapshot.settings) {

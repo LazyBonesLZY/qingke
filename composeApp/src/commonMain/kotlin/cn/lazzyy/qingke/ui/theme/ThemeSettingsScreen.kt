@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,10 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeBackgroundPickerButton
 import cn.lazzyy.qingke.data.AppSettings
@@ -63,6 +66,7 @@ import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
@@ -664,53 +668,87 @@ private fun CustomBackgroundActions(
 @Composable
 private fun CourseTintPreview(settings: AppSettings) {
     val dark = LocalQingkeDark.current
+    val customBg = LocalQingkeCustomBackground.current
     val backdrop = MiuixTheme.colorScheme.surfaceContainer
     val previewShape = remember(settings.courseCornerRadius) {
         Radius.squircle((settings.resolvedCourseCornerRadius() + 2f).coerceAtMost(14f).dp)
     }
-    Row(
+    val stageShape = remember { Radius.squircle(16.dp) }
+    val previewBackdrop = rememberQingkeBackdrop()
+    val stageBrush = remember(dark) {
+        if (dark) {
+            Brush.linearGradient(
+                listOf(Color(0xFF0E182B), Color(0xFF1F1634), Color(0xFF0E2531)),
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(Color(0xFFDCEBFF), Color(0xFFECE2FF), Color(0xFFFFE5EE)),
+            )
+        }
+    }
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Inset.page)
-            .padding(top = Space.m, bottom = Space.s),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
+            .padding(top = Space.m, bottom = Space.s)
+            .clip(stageShape),
     ) {
-        PreviewCourses.forEachIndexed { idx, sample ->
-            val visual = resolveCourseVisualTone(
-                settings = settings,
-                key = sample.key,
-                dark = dark,
-                backdrop = backdrop,
-                assignedSwatchIndex = idx,
-            )
+        if (!customBg) {
             Box(
                 Modifier
-                    .weight(1f)
-                    .height(56.dp)
-                    .courseCardSurface(visual = visual, shape = previewShape, dark = dark)
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .matchParentSize()
+                    .background(stageBrush)
+                    .qingkeLayer(previewBackdrop),
+            )
+        }
+        CompositionLocalProvider(
+            LocalQingkeSurfaceBackdrop provides if (customBg) LocalQingkeSurfaceBackdrop.current else previewBackdrop,
+            LocalQingkeCustomBackground provides true,
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (customBg) 0.dp else Space.s, vertical = if (customBg) 0.dp else Space.s),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                Column(
-                    Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        if (settings.useCourseAbbreviations) sample.name else sample.fullName,
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = visual.defaultInk,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
+                PreviewCourses.forEachIndexed { idx, sample ->
+                    val visual = resolveCourseVisualTone(
+                        settings = settings,
+                        key = sample.key,
+                        dark = dark,
+                        backdrop = backdrop,
+                        assignedSwatchIndex = idx,
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        sample.room,
-                        fontSize = Type.tiny,
-                        color = visual.metaInk,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(58.dp)
+                            .courseCardSurface(visual = visual, shape = previewShape, dark = dark)
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                    ) {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                if (settings.useCourseAbbreviations) sample.name else sample.fullName,
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.SemiBold,
+                                color = visual.defaultInk,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                sample.room,
+                                fontSize = Type.tiny,
+                                color = visual.metaInk,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -56,7 +56,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -150,7 +150,7 @@ fun CustomCoursesScreen(
     ) {
         Spacer(Modifier.height(Space.s))
         SmallTitle(text = if (editingId == null) "添加课程" else "编辑课程")
-        GlassCard(
+        QingkeCard(
             modifier = CustomGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
             insideMargin = Inset.card,
         ) {
@@ -280,7 +280,7 @@ fun CustomCoursesScreen(
 
         if (customSlots.isNotEmpty()) {
             SmallTitle(text = "已添加 · ${customSlots.size} 节")
-            GlassCard(
+            QingkeCard(
                 modifier = CustomGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
                 insideMargin = PaddingValues(vertical = Space.xs),
             ) {

@@ -57,13 +57,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cn.lazzyy.qingke.LocalQingkeBlurEnabled
-import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
-import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.CloudScheduleAdjust
 import cn.lazzyy.qingke.data.HolidayCalendar
 import cn.lazzyy.qingke.data.LessonSlot
@@ -73,6 +70,8 @@ import cn.lazzyy.qingke.data.activeIn
 import cn.lazzyy.qingke.data.adjustDayLabel
 import cn.lazzyy.qingke.data.chip
 import cn.lazzyy.qingke.data.clockRangeIn
+import cn.lazzyy.qingke.data.compactCourseLines
+import cn.lazzyy.qingke.data.compactCourseName
 import cn.lazzyy.qingke.data.compactRoomName
 import cn.lazzyy.qingke.data.forDate
 import cn.lazzyy.qingke.data.formatMonthDayRange
@@ -100,11 +99,11 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
-import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
@@ -114,7 +113,6 @@ import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.assignTimetableCourseSwatches
 import cn.lazzyy.qingke.ui.components.courseCardSurface
-import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
@@ -130,13 +128,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurBlendMode
-import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -145,7 +136,6 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
@@ -886,7 +876,7 @@ private fun HintCard(
     tone: Color,
     onClick: () -> Unit,
 ) {
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
@@ -926,7 +916,7 @@ private class LessonRowData(
 @Composable
 private fun LessonGroup(rows: List<LessonRowData>, header: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier) {
     if (rows.isEmpty()) return
-    GlassCard(
+    QingkeCard(
         modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
     ) {
@@ -1174,13 +1164,6 @@ private fun ColumnScope.WeekGrid(
         val useFit = fit && bySpace >= minReadable
         val primary = MiuixTheme.colorScheme.primary
         val onPrimary = MiuixTheme.colorScheme.onPrimary
-        val dark = LocalQingkeDark.current
-        val gridShape = remember { Radius.squircle(GlassCardDefaults.CornerRadius) }
-        val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
-        val useFrostedSheet = LocalQingkeCustomBackground.current &&
-            LocalQingkeBlurEnabled.current &&
-            surfaceBackdrop != null &&
-            isRuntimeShaderSupported()
 
         val gridBody: @Composable ColumnScope.() -> Unit = {
             Column(
@@ -1393,54 +1376,13 @@ private fun ColumnScope.WeekGrid(
                 }
             }
         }
-        if (useFrostedSheet) {
-            val sheetColors = remember(dark) {
-                BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(
-                            color = if (dark) Color(0xFF0E1118).copy(alpha = 0.22f)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.28f),
-                            mode = BlurBlendMode.SrcOver,
-                        ),
-                    ),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (fit) Modifier.fillMaxHeight() else Modifier)
-                    .textureBlur(
-                        backdrop = surfaceBackdrop,
-                        shape = gridShape,
-                        blurRadius = 12f,
-                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                        colors = sheetColors,
-                    )
-                    .qingkeGlassEdge(
-                        shape = gridShape,
-                        dark = dark,
-                        size = GlassEdgeSize.Big,
-                        frosted = true,
-                        alpha = if (dark) 0.55f else 0.42f,
-                    )
-                    .padding(inside),
-                content = gridBody,
-            )
-        } else {
-            GlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (fit) Modifier.fillMaxHeight() else Modifier)
-                    .qingkeGlassEdge(
-                        shape = gridShape,
-                        dark = dark,
-                        size = GlassEdgeSize.Big,
-                        alpha = if (dark) 0.45f else 0.25f,
-                    ),
-                insideMargin = PaddingValues(inside),
-                content = gridBody,
-            )
-        }
+        QingkeCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (fit) Modifier.fillMaxHeight() else Modifier),
+            insideMargin = PaddingValues(inside),
+            content = gridBody,
+        )
     }
 }
 
@@ -1467,9 +1409,7 @@ private fun WeekCell(
             val muted = Tone.muted()
             val nameSize = if (fiveDayMode) GridType.nameFiveCompact else GridType.nameSevenCompact
             val metaSize = if (fiveDayMode) GridType.metaFiveCompact else GridType.metaSevenCompact
-            val ghostTitle = aliases[ghost.courseId]?.trim()?.takeIf { it.isNotBlank() }
-                ?: aliases[ghost.courseName]?.trim()?.takeIf { it.isNotBlank() }
-                ?: ghost.courseName.trim()
+            val ghostTitle = compactCourseName(ghost.courseName, aliases, ghost.courseId)
             Box(
                 modifier = modifier
                     .clip(shape)
@@ -1480,7 +1420,7 @@ private fun WeekCell(
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = if (fiveDayMode) Alignment.Start else Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
@@ -1496,7 +1436,7 @@ private fun WeekCell(
                         fontWeight = FontWeight.Medium,
                         color = muted.copy(alpha = 0.78f),
                         lineHeight = nameSize * 1.15f,
-                        textAlign = if (fiveDayMode) TextAlign.Start else TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1537,14 +1477,24 @@ private fun WeekCell(
         !compact -> GridType.metaSeven
         else -> GridType.metaSevenCompact
     }
-    // 优先读取用户自定义课程缩写（同时也确保别名读取可被惰性组合单测追踪）。
-    val customAlias = aliases[first.courseId]?.trim()?.takeIf { it.isNotBlank() }
-        ?: aliases[first.courseName]?.trim()?.takeIf { it.isNotBlank() }
-    val displayTitle = customAlias ?: first.courseName.trim()
+    // 恢复课程自动缩写 + 用户自定义缩写（紧促模式或 7 列始终用简写；非紧凑五列宽卡仅在用户主动关闭单屏紧凑时展示完整名）
+    val useAbbreviation = compact || !fiveDayMode
+    val shortLines = if (useAbbreviation) {
+        compactCourseLines(first.courseName, aliases, first.courseId)
+    } else {
+        emptyList()
+    }
+    val fullTitle = if (!useAbbreviation) {
+        aliases[first.courseId]?.trim()?.takeIf { it.isNotBlank() }
+            ?: aliases[first.courseName]?.trim()?.takeIf { it.isNotBlank() }
+            ?: first.courseName.trim()
+    } else {
+        ""
+    }
     val room = compactRoomName(first.room, roomAliases)
     val totalDistinct = slots.distinctBy { it.courseKey() }.size
-    val showTeacher = fiveDayMode && cellHeight >= 80.dp && first.teacher.isNotBlank()
-    val hasFooter = room.isNotBlank() || showTeacher || (!fiveDayMode && totalDistinct > 1)
+    val showTeacher = !useAbbreviation && fiveDayMode && cellHeight >= 80.dp && first.teacher.isNotBlank()
+    val hasFooter = room.isNotBlank() || showTeacher || totalDistinct > 1
     val maxNameLines = when {
         cellHeight >= 112.dp -> 4
         cellHeight >= 82.dp -> if (showTeacher) 2 else 3
@@ -1552,9 +1502,8 @@ private fun WeekCell(
         hasFooter -> 1
         else -> 2
     }
-    val isFrosted = visual.style == COURSE_STYLE_FROSTED && !visual.exactSolid
-    val padH = if (fiveDayMode) 6.dp else if (compact) 2.5.dp else 3.5.dp
-    val padV = if (fiveDayMode) 5.dp else if (compact) 3.dp else 4.dp
+    val padH = if (fiveDayMode) 5.dp else if (compact) 2.5.dp else 3.5.dp
+    val padV = if (fiveDayMode) 4.dp else if (compact) 3.dp else 4.dp
 
     Box(
         modifier = modifier
@@ -1562,124 +1511,27 @@ private fun WeekCell(
             .clickable { onOpen(slots) }
             .padding(horizontal = padH, vertical = padV),
     ) {
-        if (fiveDayMode) {
-            // 五列宽卡：标题与「N门」同行并列永不重叠；底部锚定教室与教师。
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (isFrosted) {
-                    Box(
-                        modifier = Modifier
-                            .width(2.5.dp)
-                            .fillMaxHeight()
-                            .padding(vertical = 1.dp)
-                            .clip(Radius.pill)
-                            .background(visual.accent.copy(alpha = if (dark) 0.88f else 0.82f)),
-                    )
-                    Spacer(Modifier.width(4.5.dp))
-                }
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.Start,
-                ) {
+        if (useAbbreviation) {
+            // 紧凑缩写布局：课程简写居中清晰呈现（计导 / 高数 / 史纲 / 办公\n软件），底部紧跟教室与多门提示，不堆多余竖条。
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                shortLines.forEach { line ->
                     Text(
-                        displayTitle,
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                        line,
                         fontSize = nameSize,
                         lineHeight = nameSize * 1.18f,
                         fontWeight = FontWeight.SemiBold,
                         color = ink,
-                        textAlign = TextAlign.Start,
-                        maxLines = maxNameLines,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (room.isNotBlank() || showTeacher || totalDistinct > 1) {
-                        Spacer(Modifier.height(2.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            if (room.isNotBlank() || totalDistinct > 1) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    if (room.isNotBlank()) {
-                                        Text(
-                                            "@$room",
-                                            modifier = Modifier.weight(1f),
-                                            fontSize = metaSize,
-                                            lineHeight = metaSize * 1.15f,
-                                            fontWeight = FontWeight.Medium,
-                                            color = visual.metaInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    } else {
-                                        Spacer(Modifier.weight(1f))
-                                    }
-                                    if (totalDistinct > 1) {
-                                        Text(
-                                            "${totalDistinct}门",
-                                            modifier = Modifier
-                                                .clip(Radius.pill)
-                                                .background(ink.copy(alpha = 0.14f))
-                                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                                            fontSize = GridType.metaSevenCompact,
-                                            lineHeight = GridType.metaSevenCompact * 1.2f,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = ink,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-                            if (showTeacher) {
-                                Text(
-                                    first.teacher,
-                                    fontSize = (metaSize.value - 0.5f).sp,
-                                    lineHeight = metaSize * 1.1f,
-                                    color = ink.copy(alpha = 0.62f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // 七列全周卡：紧凑居中，多门标识排入底部或独立行，绝不叠盖课程标题。
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (isFrosted) {
-                        Box(
-                            modifier = Modifier
-                                .width(14.dp)
-                                .height(2.dp)
-                                .clip(Radius.pill)
-                                .background(visual.accent.copy(alpha = if (dark) 0.88f else 0.82f)),
-                        )
-                        Spacer(Modifier.height(2.dp))
-                    }
-                    Text(
-                        displayTitle,
-                        fontSize = nameSize,
-                        lineHeight = nameSize * 1.16f,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ink,
                         textAlign = TextAlign.Center,
-                        maxLines = maxNameLines,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (room.isNotBlank() || totalDistinct > 1) {
-                    Spacer(Modifier.height(1.dp))
+                    Spacer(Modifier.height(if (fiveDayMode) 3.dp else 1.5.dp))
                     val bottomText = when {
                         totalDistinct > 1 && room.isNotBlank() -> "$room·${totalDistinct}门"
                         totalDistinct > 1 -> "${totalDistinct}门"
@@ -1695,6 +1547,77 @@ private fun WeekCell(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        } else {
+            // 非紧凑五列宽卡：保留完整课程名、教室、教师与多门角标，不重叠。
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Text(
+                    fullTitle,
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    fontSize = nameSize,
+                    lineHeight = nameSize * 1.18f,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                    textAlign = TextAlign.Start,
+                    maxLines = maxNameLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (room.isNotBlank() || showTeacher || totalDistinct > 1) {
+                    Spacer(Modifier.height(2.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        if (room.isNotBlank() || totalDistinct > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (room.isNotBlank()) {
+                                    Text(
+                                        "@$room",
+                                        modifier = Modifier.weight(1f),
+                                        fontSize = metaSize,
+                                        lineHeight = metaSize * 1.15f,
+                                        fontWeight = FontWeight.Medium,
+                                        color = visual.metaInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                if (totalDistinct > 1) {
+                                    Text(
+                                        "${totalDistinct}门",
+                                        modifier = Modifier
+                                            .clip(Radius.pill)
+                                            .background(ink.copy(alpha = 0.14f))
+                                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                        fontSize = GridType.metaSevenCompact,
+                                        lineHeight = GridType.metaSevenCompact * 1.2f,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ink,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                        if (showTeacher) {
+                            Text(
+                                first.teacher,
+                                fontSize = (metaSize.value - 0.5f).sp,
+                                lineHeight = metaSize * 1.1f,
+                                color = ink.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1754,7 +1677,7 @@ private fun MonthGrid(
             }
         }
     }
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(Space.s),
     ) {

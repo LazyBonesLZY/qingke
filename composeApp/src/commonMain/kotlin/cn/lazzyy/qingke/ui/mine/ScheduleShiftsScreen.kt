@@ -62,7 +62,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -110,7 +110,7 @@ fun ScheduleShiftsScreen(
         Spacer(Modifier.height(Space.s))
         if (cloud.offs.isNotEmpty() || cloudShifts.isNotEmpty()) {
             SmallTitle(text = cloud.title.ifBlank { "云端调休" })
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -139,7 +139,7 @@ fun ScheduleShiftsScreen(
                 detail = "在下方选择原上课日与补课日期添加",
             )
         } else {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -176,7 +176,7 @@ fun ScheduleShiftsScreen(
             }
         }
         SmallTitle(text = "添加调课")
-        GlassCard(
+        QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
         ) {
@@ -287,7 +287,7 @@ private fun HolidayHintCard(
     days: List<HolidayDay>,
     onPick: (LocalDate) -> Unit,
 ) {
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(0.dp),
     ) {
@@ -412,7 +412,7 @@ private fun ShiftDayPicker(
             body()
         }
     } else {
-        GlassCard(
+        QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.m),
         ) {

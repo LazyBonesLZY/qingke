@@ -27,31 +27,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
-import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ProgressTrack
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
-import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
-import androidx.compose.ui.graphics.lerp
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -92,122 +87,98 @@ internal fun countdownParts(minutes: Int): List<Pair<String, String>> = when {
 internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
     val onPrimary = MiuixTheme.colorScheme.onPrimary
-    val deepAccent = lerp(primary, Color(0xFF14245E), 0.28f)
-    val heroShape = Radius.squircle(GlassCardDefaults.CornerRadius)
-    GlassCard(
+    val customBg = LocalQingkeCustomBackground.current
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        cornerRadius = GlassCardDefaults.CornerRadius,
-        insideMargin = PaddingValues(),
-        colors = CardDefaults.defaultColors(color = primary),
+        insideMargin = Inset.card,
+        color = if (customBg) primary.copy(alpha = 0.80f) else primary,
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .clip(heroShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            lerp(primary, Color.White, 0.14f),
-                            primary,
-                            deepAccent,
-                        ),
-                    ),
-                )
-                .qingkeGlassEdge(
-                    shape = heroShape,
-                    dark = true,
-                    size = GlassEdgeSize.Middle,
-                    alpha = 0.80f,
-                )
-                .padding(Inset.card),
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(text = model.status, live = model.inClass, color = onPrimary)
-                    Spacer(Modifier.weight(1f))
-                    if (model.periodLine.isNotBlank()) {
-                        Text(
-                            model.periodLine,
-                            modifier = Modifier.padding(start = Space.s),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = onPrimary.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(Space.m))
-                Text(
-                    model.title,
-                    style = MiuixTheme.textStyles.title2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val facts = model.facts.filter { it.second.isNotBlank() }
-                if (facts.isNotEmpty()) {
-                    Spacer(Modifier.height(Space.xs))
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(text = model.status, live = model.inClass, color = onPrimary)
+                Spacer(Modifier.weight(1f))
+                if (model.periodLine.isNotBlank()) {
                     Text(
-                        facts.joinToString(" · ") { it.second },
-                        style = MiuixTheme.textStyles.body2,
-                        color = onPrimary.copy(alpha = 0.85f),
+                        model.periodLine,
+                        modifier = Modifier.padding(start = Space.s),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = onPrimary.copy(alpha = 0.82f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (model.countdown.isNotEmpty()) {
-                    Spacer(Modifier.height(Space.m))
-                    // 大数字和单位按基线对齐，不再靠 padding(bottom) 硬凑。
-                    Row(Modifier.fillMaxWidth()) {
-                        model.countdown.forEachIndexed { index, (value, unit) ->
-                            if (index > 0) Spacer(Modifier.width(Space.s))
-                            Text(
-                                value,
-                                modifier = Modifier.alignByBaseline(),
-                                fontSize = Type.display,
-                                lineHeight = Type.displayLine,
-                                fontWeight = FontWeight.SemiBold,
-                                color = onPrimary,
-                                maxLines = 1,
-                            )
-                            Spacer(Modifier.width(Space.xs))
-                            Text(
-                                unit,
-                                modifier = Modifier.alignByBaseline(),
-                                style = MiuixTheme.textStyles.body2,
-                                color = onPrimary,
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(Modifier.width(Space.s))
+            }
+            Spacer(Modifier.height(Space.m))
+            Text(
+                model.title,
+                style = MiuixTheme.textStyles.title2,
+                fontWeight = FontWeight.SemiBold,
+                color = onPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val facts = model.facts.filter { it.second.isNotBlank() }
+            if (facts.isNotEmpty()) {
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    facts.joinToString(" · ") { it.second },
+                    style = MiuixTheme.textStyles.body2,
+                    color = onPrimary.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (model.countdown.isNotEmpty()) {
+                Spacer(Modifier.height(Space.m))
+                // 大数字和单位按基线对齐，不再靠 padding(bottom) 硬凑。
+                Row(Modifier.fillMaxWidth()) {
+                    model.countdown.forEachIndexed { index, (value, unit) ->
+                        if (index > 0) Spacer(Modifier.width(Space.s))
                         Text(
-                            model.countdownSuffix,
+                            value,
+                            modifier = Modifier.alignByBaseline(),
+                            fontSize = Type.display,
+                            lineHeight = Type.displayLine,
+                            fontWeight = FontWeight.SemiBold,
+                            color = onPrimary,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(Space.xs))
+                        Text(
+                            unit,
                             modifier = Modifier.alignByBaseline(),
                             style = MiuixTheme.textStyles.body2,
-                            color = onPrimary.copy(alpha = 0.8f),
+                            color = onPrimary,
                             maxLines = 1,
                         )
                     }
-                }
-                if (model.progress != null) {
-                    Spacer(Modifier.height(Space.m))
-                    ProgressTrack(
-                        progress = model.progress,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = onPrimary,
-                        trackColor = onPrimary.copy(alpha = 0.24f),
-                        height = ProgressBar,
+                    Spacer(Modifier.width(Space.s))
+                    Text(
+                        model.countdownSuffix,
+                        modifier = Modifier.alignByBaseline(),
+                        style = MiuixTheme.textStyles.body2,
+                        color = onPrimary.copy(alpha = 0.82f),
+                        maxLines = 1,
                     )
-                    if (model.startClock.isNotBlank() || model.endClock.isNotBlank()) {
-                        Spacer(Modifier.height(Space.xs))
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(model.startClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = onPrimary.copy(alpha = 0.72f))
-                            Spacer(Modifier.weight(1f))
-                            Text(model.endClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = onPrimary.copy(alpha = 0.72f))
-                        }
+                }
+            }
+            if (model.progress != null) {
+                Spacer(Modifier.height(Space.m))
+                ProgressTrack(
+                    progress = model.progress,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = onPrimary,
+                    trackColor = onPrimary.copy(alpha = 0.24f),
+                    height = ProgressBar,
+                )
+                if (model.startClock.isNotBlank() || model.endClock.isNotBlank()) {
+                    Spacer(Modifier.height(Space.xs))
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(model.startClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = onPrimary.copy(alpha = 0.72f))
+                        Spacer(Modifier.weight(1f))
+                        Text(model.endClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = onPrimary.copy(alpha = 0.72f))
                     }
                 }
             }
@@ -263,7 +234,7 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
 /** 空状态之外的提醒卡：左侧警示点 + 一句结论 + 一句怎么办，右侧是动作。整卡可点。 */
 @Composable
 internal fun NoticeCard(title: String, detail: String, actionText: String, onClick: () -> Unit) {
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
@@ -537,7 +508,7 @@ private val RowPadV = 10.dp
 /** 分组卡：上下留 [Space.xs]，左右不留，行自己带 [Inset.page]，点按反馈才能铺满整行。 */
 @Composable
 private fun GroupCard(content: @Composable () -> Unit) {
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
     ) {

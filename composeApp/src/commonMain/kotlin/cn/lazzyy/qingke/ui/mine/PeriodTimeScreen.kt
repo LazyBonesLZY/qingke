@@ -41,7 +41,7 @@ import cn.lazzyy.qingke.ui.components.Tone
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -123,7 +123,7 @@ fun PeriodTimeScreen(
             style = MiuixTheme.textStyles.footnote1,
         )
         SmallTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
-        GlassCard(
+        QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = Inset.card,
         ) {

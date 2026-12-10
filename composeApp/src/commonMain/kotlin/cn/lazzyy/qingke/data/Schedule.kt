@@ -804,6 +804,7 @@ fun List<LessonSlot>.forDate(
 
 private val CourseShortNames = listOf(
     "计算机与人工智能导论" to "计导",
+    "计算机科学导论" to "计导",
     "中国近现代史纲要" to "史纲",
     "习近平新时代中国特色社会主义思想概论" to "习概",
     "毛泽东思想和中国特色社会主义理论体系概论" to "毛概",

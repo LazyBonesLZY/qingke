@@ -2,12 +2,18 @@
 
 package cn.lazzyy.qingke.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
+import cn.lazzyy.qingke.LocalQingkeOpaqueSurface
+import cn.lazzyy.qingke.LocalQingkeWallpaperSpec
+import cn.lazzyy.qingke.QingkeBackgroundLayer
 import cn.lazzyy.qingke.QingkeTheme
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
@@ -27,10 +33,15 @@ import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
+import cn.lazzyy.qingke.ui.components.qingkeLayer
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
 import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
 import cn.lazzyy.qingke.ui.mine.MineScreen
+import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.TodayScreen
 import java.awt.Color as AwtColor
@@ -212,6 +223,92 @@ class VisualShowcaseRenderTest {
         renderPreview("showcase-services-dark", base) {
             JwxtScreen(base, QingkeNavigator(TabDest.Jwxt), PaddingValues())
         }
+        // 零模糊 + 零遮罩的高反差壁纸压力回归：校验首页/成绩/二级页在壁纸下全部呈现清晰磨砂/玻璃且二级页不透底。
+        val rawWallpaperFrosted = base.copy(
+            settings = base.settings.copy(
+                backgroundMode = BACKGROUND_CUSTOM,
+                wallpaperBlur = 0f,
+                wallpaperDim = 0f,
+                useMonet = true,
+                courseCardStyle = COURSE_STYLE_FROSTED,
+            ),
+        )
+        renderPreview(
+            name = "showcase-today-wallpaper-raw-dark",
+            snapshot = rawWallpaperFrosted,
+            backgroundImage = sampleHighContrastWallpaper(),
+        ) {
+            TodayScreen(rawWallpaperFrosted, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
+        val rawWallpaperGlass = rawWallpaperFrosted.copy(
+            settings = rawWallpaperFrosted.settings.copy(courseCardStyle = COURSE_STYLE_SOFT_GLASS),
+        )
+        renderPreview(
+            name = "showcase-grades-wallpaper-raw-dark",
+            snapshot = rawWallpaperGlass,
+            backgroundImage = sampleHighContrastWallpaper(),
+        ) {
+            GradesScreen(rawWallpaperGlass, QingkeNavigator(TabDest.Grades), PaddingValues())
+        }
+        renderPreview(
+            name = "showcase-overlay-wallpaper-dark",
+            snapshot = rawWallpaperFrosted,
+            backgroundImage = sampleHighContrastWallpaper(),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                MineScreen(
+                    snapshot = rawWallpaperFrosted,
+                    nav = QingkeNavigator(TabDest.Mine),
+                    contentPadding = PaddingValues(),
+                    busy = false,
+                    error = null,
+                    onLogin = { _, _, _ -> },
+                    onSync = {},
+                    onToggleRemind = {},
+                    onPickRemindLead = {},
+                    onPickTermStart = {},
+                    onPickWeek = {},
+                    onLogout = {},
+                    liveTesting = false,
+                    onLiveTest = {},
+                    onStopLiveTest = {},
+                )
+                val overlayBackdrop = rememberQingkeBackdrop()
+                QingkeBackgroundLayer(
+                    spec = LocalQingkeWallpaperSpec.current,
+                    fallbackSurface = LocalQingkeOpaqueSurface.current,
+                    modifier = Modifier.fillMaxSize().qingkeLayer(overlayBackdrop),
+                )
+                CompositionLocalProvider(LocalQingkeSurfaceBackdrop provides overlayBackdrop) {
+                    ThemeSettingsScreen(
+                        settings = rawWallpaperFrosted.settings,
+                        contentPadding = PaddingValues(),
+                        onUpdate = {},
+                    )
+                }
+            }
+        }
+    }
+
+    /** 模拟高反差蓝天白云+亮色人物的壁纸，检验零模糊/零遮罩下全应用卡片的磨砂与玻璃可读性。 */
+    private fun sampleHighContrastWallpaper(): ImageBitmap {
+        val img = BufferedImage(412, 892, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        try {
+            g.paint = GradientPaint(0f, 0f, AwtColor(0x0B, 0x3D, 0x91), 0f, 892f, AwtColor(0x63, 0xB3, 0xED))
+            g.fillRect(0, 0, 412, 892)
+            // 明亮云朵与暖色人物区域，形成强烈明暗对比
+            g.color = AwtColor(0xFF, 0xFF, 0xFF, 235)
+            g.fillOval(-30, 140, 260, 140)
+            g.fillOval(190, 220, 260, 160)
+            g.color = AwtColor(0xFF, 0xE4, 0xC4, 245)
+            g.fillOval(70, 360, 280, 320)
+            g.color = AwtColor(0xE1, 0x4D, 0x6A, 220)
+            g.fillOval(140, 560, 140, 160)
+        } finally {
+            g.dispose()
+        }
+        return img.toComposeImageBitmap()
     }
 
     private fun sampleWallpaper(dark: Boolean): ImageBitmap {

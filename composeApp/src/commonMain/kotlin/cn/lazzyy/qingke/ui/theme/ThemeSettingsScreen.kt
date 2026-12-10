@@ -63,6 +63,7 @@ import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
@@ -75,7 +76,6 @@ import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -126,7 +126,7 @@ fun ThemeSettingsScreen(
         item(key = "top-space") { Spacer(Modifier.height(Space.s)) }
         item(key = "title-appearance") { SmallTitle(text = "外观与配色") }
         item(key = "card-appearance") {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
@@ -161,7 +161,7 @@ fun ThemeSettingsScreen(
         }
         item(key = "title-bg") { SmallTitle(text = "背景") }
         item(key = "card-bg") {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
@@ -221,7 +221,7 @@ fun ThemeSettingsScreen(
         }
         item(key = "title-effect") { SmallTitle(text = "底栏与界面") }
         item(key = "card-effect") {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
@@ -274,7 +274,7 @@ fun ThemeSettingsScreen(
         }
         item(key = "title-timetable") { SmallTitle(text = "课表") }
         item(key = "card-timetable") {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
@@ -298,9 +298,9 @@ fun ThemeSettingsScreen(
                 )
             }
         }
-        item(key = "title-tint") { SmallTitle(text = "课程色块") }
+        item(key = "title-tint") { SmallTitle(text = "材质与课程色块") }
         item(key = "card-tint") {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
@@ -342,7 +342,7 @@ fun ThemeSettingsScreen(
         if (pinWidgetSupported) {
             item(key = "title-widgets") { SmallTitle(text = "桌面小组件") }
             item(key = "card-widgets") {
-                GlassCard(
+                QingkeCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = Inset.page),
@@ -665,45 +665,34 @@ private fun CourseTintPreview(settings: AppSettings) {
                 backdrop = backdrop,
                 assignedSwatchIndex = idx,
             )
-            val isFrosted = visual.style == COURSE_STYLE_FROSTED && !visual.exactSolid
             Box(
                 Modifier
                     .weight(1f)
-                    .height(58.dp)
+                    .height(56.dp)
                     .courseCardSurface(visual = visual, shape = previewShape, dark = dark)
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
             ) {
-                Row(Modifier.fillMaxSize()) {
-                    if (isFrosted) {
-                        Box(
-                            modifier = Modifier
-                                .width(2.5.dp)
-                                .fillMaxHeight()
-                                .padding(vertical = 1.dp)
-                                .clip(Radius.pill)
-                                .background(visual.accent.copy(alpha = if (dark) 0.88f else 0.82f)),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                    }
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            sample.name,
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = FontWeight.SemiBold,
-                            color = visual.defaultInk,
-                            textAlign = TextAlign.Start,
-                            maxLines = 1,
-                        )
-                        Text(
-                            sample.room,
-                            fontSize = Type.tiny,
-                            color = visual.metaInk,
-                            maxLines = 1,
-                        )
-                    }
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        sample.name,
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.SemiBold,
+                        color = visual.defaultInk,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        sample.room,
+                        fontSize = Type.tiny,
+                        color = visual.metaInk,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -724,7 +713,7 @@ private fun CourseCardStyleSelector(
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Text(
-            "色块材质",
+            "全局卡片与色块材质",
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onBackground,
@@ -747,17 +736,17 @@ private fun CourseCardStyleSelector(
 private data class PreviewCourseSample(val key: String, val name: String, val room: String)
 
 private val PreviewCourses = listOf(
-    PreviewCourseSample("cs101", "高数", "@H2-510"),
-    PreviewCourseSample("c101", "C语言", "@H3-104"),
-    PreviewCourseSample("math101", "英语", "@H3-407"),
+    PreviewCourseSample("cs101", "高数", "H2-510"),
+    PreviewCourseSample("c101", "C程", "H3-104"),
+    PreviewCourseSample("math101", "英语", "H3-407"),
 )
 
 private data class CourseStyleChoice(val id: String, val label: String, val summary: String)
 
 private val CourseStyleChoices = listOf(
-    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "默认推荐 · 极轻薄均匀雾面配柔和色条，深浅色皆清雅耐看"),
-    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "均匀通透染色玻璃配 Miuix 双光源边光，壁纸下自动实时折射模糊"),
-    CourseStyleChoice(COURSE_STYLE_SOLID, "经典纯色", "柔和无框哑光平涂，极简干净"),
+    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "默认推荐 · 全应用卡片与课表采用 Miuix 原生磨砂材质，壁纸下同样清晰通透"),
+    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "Miuix 原生玻璃折射与双光源边光，壁纸下自动呈现层次质感"),
+    CourseStyleChoice(COURSE_STYLE_SOLID, "经典纯色", "简洁哑光卡片与课表色块，极简耐看"),
 )
 
 /** 打开选择弹窗的设置行：左侧文字、右侧当前值与色块预览。 */

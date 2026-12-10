@@ -20,7 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -28,8 +30,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.LocalQingkeDark
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -78,12 +81,23 @@ fun ScreenHeader(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val muted = Tone.muted()
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val textShadow = if (customBg) {
+        Shadow(
+            color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.70f),
+            offset = Offset(0f, 1f),
+            blurRadius = 6f,
+        )
+    } else {
+        null
+    }
+    val muted = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.78f) else Tone.muted()
     Column(modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
         if (eyebrow.isNotBlank()) {
             Text(
                 eyebrow,
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote1.copy(shadow = textShadow),
                 color = muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -94,7 +108,7 @@ fun ScreenHeader(
             Text(
                 title,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.title2,
+                style = MiuixTheme.textStyles.title2.copy(shadow = textShadow),
                 fontSize = Type.largeTitle,
                 lineHeight = Type.largeTitleLine,
                 fontWeight = FontWeight.SemiBold,
@@ -111,7 +125,7 @@ fun ScreenHeader(
             Spacer(Modifier.height(Space.xs))
             Text(
                 subtitle,
-                style = MiuixTheme.textStyles.body2,
+                style = MiuixTheme.textStyles.body2.copy(shadow = textShadow),
                 color = muted,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -199,21 +213,13 @@ fun InfoCard(
             }
         }
     }
-    if (onClick != null) {
-        GlassCard(
-            modifier = cardMod,
-            insideMargin = Inset.card,
-            pressFeedbackType = PressFeedbackType.Sink,
-            onClick = onClick,
-            content = body,
-        )
-    } else {
-        GlassCard(
-            modifier = cardMod,
-            insideMargin = Inset.card,
-            content = body,
-        )
-    }
+    QingkeCard(
+        modifier = cardMod,
+        insideMargin = Inset.card,
+        pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
+        onClick = onClick,
+        content = body,
+    )
 }
 
 @Composable
@@ -267,21 +273,13 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
                     )
                 }
             }
-            if (click != null) {
-                GlassCard(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
-                    pressFeedbackType = PressFeedbackType.Sink,
-                    onClick = click,
-                    content = tileBody,
-                )
-            } else {
-                GlassCard(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
-                    content = tileBody,
-                )
-            }
+            QingkeCard(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
+                pressFeedbackType = if (click != null) PressFeedbackType.Sink else PressFeedbackType.None,
+                onClick = click,
+                content = tileBody,
+            )
         }
     }
 }
@@ -299,7 +297,7 @@ fun FactGrid(
                 horizontalArrangement = Arrangement.spacedBy(TileGap),
             ) {
                 row.forEach { (label, value) ->
-                    GlassCard(
+                    QingkeCard(
                         modifier = (if (row.size == 1) Modifier.fillMaxWidth() else Modifier.weight(1f))
                             .fillMaxHeight(),
                         insideMargin = PaddingValues(Space.m),
@@ -338,7 +336,7 @@ data class ListRow(
 @Composable
 fun ListGroup(rows: List<ListRow>, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
     if (rows.isEmpty()) return
-    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = Space.xs)) {
+    QingkeCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = Space.xs)) {
         rows.forEachIndexed { index, row ->
             if (index > 0) {
                 // 分割线从文字起点开始、通到卡片右缘，和系统设置列表一致。

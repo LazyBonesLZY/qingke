@@ -10,10 +10,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,12 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -40,31 +42,48 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeCardStyle
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.material.EdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.edgeStroke
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.glass
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassColorBlendMode
+import top.yukonga.miuix.kmp.material.GlassColorLayer
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterial
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.GlassStyles
+import top.yukonga.miuix.kmp.material.edgeStroke
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
  * 当前页面可供 OS4 玻璃弹层（GlassDialog / GlassBottomSheet / GlassDropdownPreference / GlassTopAppBar）
@@ -152,46 +171,150 @@ object Radius {
     fun squircle(radius: Dp): GlassShape = GlassShape(cornerRadius = radius)
 }
 
-enum class GlassEdgeSize { Small, Middle, Big }
-
 /**
- * 统一的 Miuix OS4 玻璃高光描边：
- * - 支持 RuntimeShader（Android 13+ / Desktop Skiko）时直接调用 Miuix 原生双光源 AGSL/SkSL [edgeStroke]；
- * - 低版本自动退回柔和中性细高光边，绝不使用刺眼的饱和彩色描边。
+ * 全应用统一的 Miuix 卡片容器：
+ * - 纯色背景：直接使用原生 Miuix [Card]，干净利落、无多余装饰；
+ * - 壁纸 / 自定义图片背景：自动跟随「材质风格」（轻透磨砂 / 柔光玻璃 / 经典纯色）——
+ *   轻透磨砂用原生 Miuix [Modifier.textureBlur]，柔光玻璃用原生 Miuix [Modifier.glass]，
+ *   即便壁纸模糊度为 0、遮罩浓度为 0%，也能保持真实磨砂/玻璃质感与清晰可读性。
  */
-fun Modifier.qingkeGlassEdge(
-    shape: GlassShape,
-    dark: Boolean,
-    size: GlassEdgeSize = GlassEdgeSize.Middle,
-    frosted: Boolean = false,
-    alpha: Float = 1f,
-    lightOutlineHint: Color? = null,
-): Modifier {
-    val clamped = alpha.coerceIn(0f, 1f)
-    if (clamped <= 0.005f) return this
-    val stroke = if (frosted) {
-        when (size) {
-            GlassEdgeSize.Small -> if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight
-            GlassEdgeSize.Middle -> if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight
-            GlassEdgeSize.Big -> if (dark) EdgeStrokes.BigDark else EdgeStrokes.BigLight
+@Composable
+fun QingkeCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = CardDefaults.CornerRadius,
+    insideMargin: PaddingValues = CardDefaults.InsideMargin,
+    color: Color? = null,
+    pressFeedbackType: PressFeedbackType = PressFeedbackType.None,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val blurEnabled = LocalQingkeBlurEnabled.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+    val useRealBackdrop = customBg &&
+        blurEnabled &&
+        surfaceBackdrop != null &&
+        cardStyle != COURSE_STYLE_SOLID &&
+        isRuntimeShaderSupported()
+
+    if (useRealBackdrop) {
+        val shape = remember(cornerRadius) { Radius.squircle(cornerRadius) }
+        val tinted = color != null
+        val materialMod = if (cardStyle == COURSE_STYLE_SOFT_GLASS) {
+            val glassMaterial = remember(dark, color) {
+                if (color != null) {
+                    GlassMaterial(
+                        blurRadius = 26.dp,
+                        first = GlassColorLayer(
+                            color = color,
+                            mode = GlassColorBlendMode.SrcOver,
+                        ),
+                    )
+                } else {
+                    GlassMaterial(
+                        blurRadius = 26.dp,
+                        first = GlassColorLayer(
+                            color = if (dark) Color(0xFF0E121B).copy(alpha = 0.44f)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.58f),
+                            mode = GlassColorBlendMode.SrcOver,
+                        ),
+                        second = GlassColorLayer(
+                            color = if (dark) Color.White.copy(alpha = 0.06f)
+                            else Color.White.copy(alpha = 0.14f),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                    )
+                }
+            }
+            val glassStyle = GlassStyles.forTheme(
+                isDark = dark,
+                light = GlassStyles.CommonMediumRegularHighLight,
+                dark = GlassStyles.CommonMediumRegularDark,
+            )
+            val glassStroke = GlassEdgeStrokes.forTheme(
+                isDark = dark,
+                light = GlassEdgeStrokes.MiddleLight,
+                dark = GlassEdgeStrokes.MiddleDark,
+            )
+            Modifier.glass(
+                backdrop = surfaceBackdrop,
+                shape = shape,
+                style = glassStyle,
+                material = glassMaterial,
+                stroke = glassStroke,
+            )
+        } else {
+            val blurColors = remember(dark, color) {
+                BlurColors(
+                    blendColors = listOf(
+                        BlendColorEntry(
+                            color = color ?: if (dark) Color(0xFF0E1118).copy(alpha = 0.50f)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.64f),
+                            mode = BlurBlendMode.SrcOver,
+                        ),
+                    ),
+                )
+            }
+            Modifier
+                .textureBlur(
+                    backdrop = surfaceBackdrop,
+                    shape = shape,
+                    blurRadius = 26f,
+                    noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                    colors = blurColors,
+                )
+                .edgeStroke(
+                    shape = shape,
+                    stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
+                    alpha = if (tinted) 0.50f else if (dark) 0.55f else 0.45f,
+                )
         }
-    } else {
-        when (size) {
-            GlassEdgeSize.Small -> GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark)
-            GlassEdgeSize.Middle -> GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.MiddleLight, GlassEdgeStrokes.MiddleDark)
-            GlassEdgeSize.Big -> GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.BigLight, GlassEdgeStrokes.BigDark)
+        CompositionLocalProvider(LocalContentColor provides MiuixTheme.colorScheme.onSurfaceContainer) {
+            Column(
+                modifier = modifier
+                    .then(materialMod)
+                    .clip(shape)
+                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                    .padding(insideMargin),
+                content = content,
+            )
         }
+        return
     }
-    val base = if (lightOutlineHint != null && !dark) {
-        this.border(0.5.dp, lightOutlineHint.copy(alpha = lightOutlineHint.alpha * clamped), shape)
-    } else {
-        this
+
+    val resolvedColor = color ?: when {
+        !customBg -> MiuixTheme.colorScheme.surfaceContainer
+        cardStyle == COURSE_STYLE_SOLID -> MiuixTheme.colorScheme.surfaceContainer.copy(
+            alpha = if (dark) 0.90f else 0.94f,
+        )
+        else -> MiuixTheme.colorScheme.surfaceContainer.copy(
+            alpha = if (dark) 0.78f else 0.84f,
+        )
     }
-    return if (isRuntimeShaderSupported()) {
-        base.edgeStroke(shape = shape, stroke = stroke, alpha = clamped)
+    val cardColors = CardDefaults.defaultColors(
+        color = resolvedColor,
+        contentColor = MiuixTheme.colorScheme.onSurfaceContainer,
+    )
+    if (onClick != null) {
+        Card(
+            modifier = modifier,
+            cornerRadius = cornerRadius,
+            insideMargin = insideMargin,
+            colors = cardColors,
+            pressFeedbackType = pressFeedbackType,
+            onClick = onClick,
+            content = content,
+        )
     } else {
-        val fallbackColor = if (dark) Color.White.copy(alpha = 0.14f * clamped) else Color.White.copy(alpha = 0.65f * clamped)
-        base.border(0.6.dp, fallbackColor, shape)
+        Card(
+            modifier = modifier,
+            cornerRadius = cornerRadius,
+            insideMargin = insideMargin,
+            colors = cardColors,
+            content = content,
+        )
     }
 }
 
@@ -238,37 +361,23 @@ object Tone {
 }
 
 /**
- * OS4 设置与服务行统一的彩色图标徽章：32dp 连续超椭圆底 + 轻微顶光描边 + 18dp Miuix Symbol。
+ * 设置与服务行统一的彩色图标底板（参考 NexioSchedule：干净柔和单色超椭圆底 + Miuix Symbol，不堆多余描边与渐变）。
  */
 @Composable
 fun SettingsIconBadge(
     symbol: VariableSymbol,
     tint: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 32.dp,
-    iconSize: Dp = 18.dp,
+    size: Dp = 30.dp,
+    iconSize: Dp = 17.dp,
 ) {
     val dark = LocalQingkeDark.current
-    val shape = Radius.squircle(9.dp)
+    val shape = remember { Radius.squircle(8.dp) }
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        tint.copy(alpha = if (dark) 0.22f else 0.14f),
-                        tint.copy(alpha = if (dark) 0.12f else 0.08f),
-                    ),
-                ),
-            )
-            .qingkeGlassEdge(
-                shape = shape,
-                dark = dark,
-                size = GlassEdgeSize.Small,
-                alpha = if (dark) 0.72f else 0.55f,
-                lightOutlineHint = tint.copy(alpha = 0.12f),
-            ),
+            .background(tint.copy(alpha = if (dark) 0.18f else 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -377,7 +486,7 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier.padding(horizontal = Inset.page),
 ) {
-    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = Inset.emptyState) {
+    QingkeCard(modifier = modifier.fillMaxWidth(), insideMargin = Inset.emptyState) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 title,

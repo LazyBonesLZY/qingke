@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -90,12 +89,12 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.ExpandPanel
-import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.InfoCard
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
@@ -104,7 +103,6 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
-import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.delay
@@ -119,8 +117,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -278,7 +274,7 @@ fun MineScreen(
             )
         }
         SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
-        GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "当前学校",
                 summary = school.label,
@@ -394,7 +390,7 @@ fun MineScreen(
         }
         // 顺序按使用频率：学期 → 课表 → 提醒与贴士 → 外观 → 更新 → 高级，退出登录单独放最底下。
         SmallTitle(text = "课表管理")
-        GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             val mergedSlots = snapshot.allSlots()
             val courses = uniqueCourses(mergedSlots)
             val rooms = uniqueRooms(mergedSlots)
@@ -473,7 +469,7 @@ fun MineScreen(
             onPickCareTone = onPickCareTone,
         )
         SmallTitle(text = "外观与个性")
-        GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "主题与底栏外观",
                 summary = "背景、底栏、界面缩放、课程配色",
@@ -497,7 +493,7 @@ fun MineScreen(
         )
         if (snapshot.session.loggedIn) {
             Spacer(Modifier.height(Space.xl))
-            GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+            QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -705,7 +701,7 @@ private fun LoggedOutMine(
     if (firstLogin) {
         // 首登认证：这次登录走不通，说明 + 去处放在登录按钮之前，先看到该做什么。
         Spacer(Modifier.height(Space.m))
-        GlassCard(modifier = GroupModifier, insideMargin = Inset.card) {
+        QingkeCard(modifier = GroupModifier, insideMargin = Inset.card) {
             Text(
                 "需要首登认证",
                 style = MiuixTheme.textStyles.main,
@@ -837,7 +833,7 @@ private fun SemesterBlock(
     val week = resolvedCurrentWeek(snapshot.settings, today)
     val maxWeek = maxOf(teachingWeeks(snapshot.allSlots()), snapshot.settings.weekCount, 16).coerceIn(1, 30)
     SmallTitle(text = "学期")
-    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
             title = "第1周周一",
             summary = start?.let { formatLongDate(it) } ?: "未设置",
@@ -996,7 +992,7 @@ private fun TermStartPicker(
             body()
         }
     } else {
-        GlassCard(modifier = GroupModifier, insideMargin = Inset.card) {
+        QingkeCard(modifier = GroupModifier, insideMargin = Inset.card) {
             body()
         }
     }
@@ -1025,7 +1021,7 @@ private fun RemindSummaryBlock(
         }.joinToString(" · ")
     }
     SmallTitle(text = "提醒与智能贴士")
-    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
             title = "实况通知与提醒",
             summary = summary,
@@ -1175,7 +1171,7 @@ private fun DeveloperBlock(
     val kindLabel = CustomKinds.firstOrNull { it.first == kind }?.second ?: "正方"
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
     SmallTitle(text = "高级")
-    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
             title = "自定义教务",
             summary = if (origin.isBlank()) "支持正方、强智、联奕" else "$kindLabel · $origin",
@@ -1275,7 +1271,7 @@ private fun DeveloperBlock(
         )
     }
     Spacer(Modifier.height(Space.m))
-    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         if (kind == "zhengfang") {
             SwitchPreference(
                 title = "空教室",
@@ -1385,7 +1381,7 @@ private fun UpdateBlock(
     onOpenDrive: () -> Unit,
 ) {
     SmallTitle(text = "应用与更新")
-    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         ArrowPreference(
             title = "检查更新",
             summary = when {
@@ -1431,7 +1427,7 @@ private fun UpdateBlock(
     val notes = update?.notes.orEmpty()
     if (notes.isNotBlank()) {
         Spacer(Modifier.height(Space.s))
-        GlassCard(modifier = GroupModifier, insideMargin = Inset.card) {
+        QingkeCard(modifier = GroupModifier, insideMargin = Inset.card) {
             Text(
                 if (update?.newer == true) "${update.versionName} 更新内容" else "更新内容",
                 style = MiuixTheme.textStyles.footnote1,
@@ -1467,7 +1463,6 @@ private fun AccountHeader(
 ) {
     val dark = LocalQingkeDark.current
     val primary = MiuixTheme.colorScheme.primary
-    val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
     val rows = listOf(
         "学号" to studentId.trim(),
         "教学班" to className.trim(),
@@ -1475,27 +1470,8 @@ private fun AccountHeader(
         "校区" to campus.trim(),
     ).filter { it.second.isNotBlank() }
 
-    GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            primary.copy(alpha = if (dark) 0.10f else 0.06f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .qingkeGlassEdge(
-                    shape = shape,
-                    dark = dark,
-                    size = GlassEdgeSize.Middle,
-                    alpha = if (dark) 0.58f else 0.42f,
-                    lightOutlineHint = primary.copy(alpha = 0.12f),
-                ),
-        ) {
+    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = Inset.page, end = Inset.page, top = Space.l, bottom = Space.m),
                 verticalAlignment = Alignment.CenterVertically,

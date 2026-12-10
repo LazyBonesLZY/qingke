@@ -5,8 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
@@ -30,12 +28,14 @@ import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.material.EdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.GlassStyles
+import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /**
@@ -397,15 +397,15 @@ private fun buildVisualToneForStyle(
 
     return when (style) {
         COURSE_STYLE_FROSTED -> {
-            // 轻透磨砂（默认）：极度干净克制的均匀雾面玻璃底 + 左侧/顶部柔和细色条，彻底告别生硬双色渐变。
+            // 轻透磨砂（默认）：干净克制的均匀雾面底，深浅色皆清雅耐看。
             val frostVeil = if (dark) {
                 Color.White.copy(alpha = 0.045f * alpha)
             } else {
                 Color.White.copy(alpha = 0.86f * alpha)
             }
-            val fillTop = hue.copy(alpha = (if (dark) 0.11f else 0.085f) * alpha)
-            val fillMid = hue.copy(alpha = (if (dark) 0.115f else 0.09f) * alpha)
-            val fillBottom = hue.copy(alpha = (if (dark) 0.125f else 0.105f) * alpha)
+            val fillTop = hue.copy(alpha = (if (dark) 0.145f else 0.115f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.145f else 0.12f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.145f else 0.12f) * alpha)
             val sampleColor = fillMid.compositeOver(frostVeil)
             val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
             CourseVisualTone(
@@ -487,10 +487,11 @@ private fun buildVisualToneForStyle(
 
 /**
  * 课程色块统一表面修饰符（课表网格与主题设置预览共用）：
- * - 壁纸/自定义图 + 开启实时模糊 + Android 13+/Skiko：调用 Miuix OS4 原生 [Modifier.glass]（柔光玻璃）或
- *   [Modifier.textureBlur]（轻透磨砂）实时折射采样背景壁纸，叠加轻盈底部柔光色纱；
- * - 纯色背景或关闭模糊：零离屏模糊开销的 60fps 晶透柔光渲染路径，底部柔光漫射 + 顶部通透镜面反光 + Miuix 原生双光源 [qingkeGlassEdge]；
- * - 全局自定义固定 hex 时走纯色精确还原。
+ * 直接基于 Miuix 原生组件，不叠加多余渐变与伪高光层：
+ * - 壁纸 + 实时模糊：轻透磨砂走原生 [Modifier.textureBlur]，柔光玻璃走原生 [Modifier.glass]，
+ *   内含适度深/浅垫底色与课程色层，即便背景模糊 0dp、遮罩 0% 也能清晰通透；
+ * - 纯色背景 / 关闭模糊：干净均匀单色表面 + Miuix 原生轻柔边光，保持 HorizontalPager 满帧顺滑；
+ * - 全局自定义固定 hex 时像素级精确还原。
  */
 @Composable
 internal fun Modifier.courseCardSurface(
@@ -514,12 +515,12 @@ internal fun Modifier.courseCardSurface(
                 BlurColors(
                     blendColors = listOf(
                         BlendColorEntry(
-                            color = if (dark) Color(0xFF141822).copy(alpha = 0.28f * visual.alpha)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.36f * visual.alpha),
+                            color = if (dark) Color(0xFF0E121B).copy(alpha = 0.42f * visual.alpha)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.56f * visual.alpha),
                             mode = BlurBlendMode.SrcOver,
                         ),
                         BlendColorEntry(
-                            color = visual.hue.copy(alpha = (if (dark) 0.14f else 0.12f) * visual.alpha),
+                            color = visual.hue.copy(alpha = (if (dark) 0.26f else 0.20f) * visual.alpha),
                             mode = BlurBlendMode.SrcOver,
                         ),
                     ),
@@ -529,33 +530,26 @@ internal fun Modifier.courseCardSurface(
                 .textureBlur(
                     backdrop = backdrop,
                     shape = shape,
-                    blurRadius = 16f,
+                    blurRadius = 22f,
                     noiseCoefficient = BlurDefaults.NoiseCoefficient,
                     colors = blurColors,
                 )
-                .qingkeGlassEdge(
+                .edgeStroke(
                     shape = shape,
-                    dark = dark,
-                    size = GlassEdgeSize.Small,
-                    frosted = true,
-                    alpha = (if (dark) 0.80f else 0.72f) * visual.alpha,
-                    lightOutlineHint = visual.lightHairline,
+                    stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
+                    alpha = (if (dark) 0.55f else 0.45f) * visual.alpha,
                 )
         } else {
             val glassMaterial = remember(visual.hue, visual.alpha, dark) {
                 GlassMaterial(
-                    blurRadius = 18.dp,
+                    blurRadius = 24.dp,
                     first = GlassColorLayer(
-                        color = if (dark) Color(0xFF101420).copy(alpha = 0.24f * visual.alpha)
-                        else Color(0xFFFFFFFF).copy(alpha = 0.26f * visual.alpha),
+                        color = if (dark) Color(0xFF0E121B).copy(alpha = 0.36f * visual.alpha)
+                        else Color(0xFFFFFFFF).copy(alpha = 0.48f * visual.alpha),
                         mode = GlassColorBlendMode.SrcOver,
                     ),
                     second = GlassColorLayer(
-                        color = visual.hue.copy(alpha = (if (dark) 0.16f else 0.13f) * visual.alpha),
-                        mode = GlassColorBlendMode.SoftLight,
-                    ),
-                    third = GlassColorLayer(
-                        color = visual.hue.copy(alpha = (if (dark) 0.16f else 0.14f) * visual.alpha),
+                        color = visual.hue.copy(alpha = (if (dark) 0.28f else 0.22f) * visual.alpha),
                         mode = GlassColorBlendMode.SrcOver,
                     ),
                 )
@@ -570,61 +564,44 @@ internal fun Modifier.courseCardSurface(
                 light = GlassEdgeStrokes.SmallLight,
                 dark = GlassEdgeStrokes.SmallDark,
             )
-            val bottomBloom = Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.55f to visual.hue.copy(alpha = (if (dark) 0.08f else 0.06f) * visual.alpha),
-                1f to visual.hue.copy(alpha = (if (dark) 0.20f else 0.16f) * visual.alpha),
+            return this.glass(
+                backdrop = backdrop,
+                shape = shape,
+                style = glassStyle,
+                alpha = visual.alpha,
+                tint = Color.Unspecified,
+                material = glassMaterial,
+                stroke = glassStroke,
             )
-            return this
-                .glass(
-                    backdrop = backdrop,
-                    shape = shape,
-                    style = glassStyle,
-                    alpha = visual.alpha,
-                    tint = Color.Unspecified,
-                    material = glassMaterial,
-                    stroke = glassStroke,
-                )
-                .clip(shape)
-                .background(bottomBloom)
         }
     }
 
-    // 纯色背景高性能轻透磨砂 / 柔光玻璃路径：零离屏模糊，保持 HorizontalPager 60fps 丝滑。
+    // 纯色背景或关闭模糊：极简通透单层染色 + Miuix 原生细边光，去除伪高光与杂乱渐变。
     val isFrosted = visual.style == COURSE_STYLE_FROSTED
-    val tintBrush = Brush.verticalGradient(
-        0f to visual.fillTop,
-        0.5f to visual.fillMid,
-        1f to visual.fillBottom,
-    )
+    val backing = when {
+        customBg && dark -> Color(0xFF10131C).copy(alpha = 0.68f * visual.alpha)
+        customBg -> Color(0xFFFFFFFF).copy(alpha = 0.78f * visual.alpha)
+        else -> visual.frostVeil
+    }
+    val edgeMod = if (isRuntimeShaderSupported()) {
+        val stroke = if (isFrosted) {
+            if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight
+        } else {
+            GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark)
+        }
+        Modifier.edgeStroke(
+            shape = shape,
+            stroke = stroke,
+            alpha = (if (isFrosted) 0.42f else 0.62f) * visual.alpha,
+        )
+    } else {
+        Modifier
+    }
     return this
         .clip(shape)
-        .background(visual.frostVeil)
-        .background(tintBrush)
-        .drawWithContent {
-            // 仅在柔光玻璃保留极克制的顶沿微反光，彻底去除发灰顶雾与底部霓虹聚光灯。
-            if (visual.topSheen.alpha > 0.005f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to visual.topSheen,
-                        0.32f to Color.Transparent,
-                    ),
-                )
-            }
-            drawContent()
-        }
-        .qingkeGlassEdge(
-            shape = shape,
-            dark = dark,
-            size = GlassEdgeSize.Small,
-            frosted = isFrosted,
-            alpha = (if (isFrosted) {
-                if (dark) 0.66f else 0.62f
-            } else {
-                if (dark) 0.78f else 0.72f
-            }) * visual.alpha,
-            lightOutlineHint = visual.lightHairline,
-        )
+        .background(backing)
+        .background(visual.fillMid)
+        .then(edgeMod)
 }
 
 private fun resolveCourseInk(

@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -43,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -99,6 +99,7 @@ import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.QingkePullRefresh
@@ -819,50 +820,72 @@ fun App() {
             }
         }
             overlay?.let { dest ->
+                val overlaySurfaceBackdrop = rememberQingkeBackdrop()
                 val overlayContentBackdrop = rememberQingkeBackdrop()
-                val overlayGlassBackdrop = rememberCombinedBackdrop(backdrop, overlayContentBackdrop)
+                val overlayGlassBackdrop = rememberCombinedBackdrop(overlaySurfaceBackdrop, overlayContentBackdrop)
                 val activeOverlayBackdrop = if (snapshot.settings.blurEnabled) overlayGlassBackdrop else null
-                Scaffold(
+                val wallpaperSpec = LocalQingkeWallpaperSpec.current
+                val opaqueSurface = LocalQingkeOpaqueSurface.current
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             translationX = (1f - stackProgress.value) * pageWidthPx
-                        },
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
-                    snackbarHost = { SnackbarHost(state = snackbar) },
-                    topBar = {
-                        GlassTopAppBar(
-                            title = routeTitle(dest),
-                            expandable = false,
-                            progressiveBlur = snapshot.settings.blurEnabled,
-                            backdrop = activeOverlayBackdrop,
-                            navigationIcon = {
-                                GlassIconButton(
-                                    onClick = { nav.pop() },
-                                    inheritTopBarMaterial = true,
-                                ) {
-                                    DirectionalSymbolIcon(
-                                        symbol = MiuixIcons.Symbol.Back,
-                                        contentDescription = "返回",
-                                        tint = MiuixTheme.colorScheme.onBackground,
-                                    )
-                                }
-                            },
-                        )
-                    },
-                ) { padding ->
-                    CompositionLocalProvider(LocalQingkeGlassBackdrop provides activeOverlayBackdrop) {
-                    Box(
-                        Modifier
+                        }
+                        // 拦截未命中的触摸事件，防止二级页空白区域误点穿到底层主页面与底栏。
+                        .pointerInput(Unit) {},
+                ) {
+                    // 不透明覆层底：纯色模式下用原始不透明表面色，壁纸模式下重绘同一壁纸+模糊+遮罩，
+                    // 彻底遮挡底层主页面与底栏，杜绝壁纸模式下二级页透底重影。
+                    QingkeBackgroundLayer(
+                        spec = wallpaperSpec,
+                        fallbackSurface = opaqueSurface,
+                        modifier = Modifier
                             .fillMaxSize()
-                            .background(MiuixTheme.colorScheme.surface)
                             .then(
-                                if (snapshot.settings.blurEnabled) Modifier.qingkeLayer(overlayContentBackdrop)
+                                if (snapshot.settings.blurEnabled) Modifier.qingkeLayer(overlaySurfaceBackdrop)
                                 else Modifier,
-                            )
-                            .imePadding(),
+                            ),
+                    )
+                    CompositionLocalProvider(
+                        LocalQingkeSurfaceBackdrop provides overlaySurfaceBackdrop,
+                        LocalQingkeGlassBackdrop provides activeOverlayBackdrop,
                     ) {
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
+                        snackbarHost = { SnackbarHost(state = snackbar) },
+                        topBar = {
+                            GlassTopAppBar(
+                                title = routeTitle(dest),
+                                expandable = false,
+                                progressiveBlur = snapshot.settings.blurEnabled,
+                                backdrop = activeOverlayBackdrop,
+                                navigationIcon = {
+                                    GlassIconButton(
+                                        onClick = { nav.pop() },
+                                        inheritTopBarMaterial = true,
+                                    ) {
+                                        DirectionalSymbolIcon(
+                                            symbol = MiuixIcons.Symbol.Back,
+                                            contentDescription = "返回",
+                                            tint = MiuixTheme.colorScheme.onBackground,
+                                        )
+                                    }
+                                },
+                            )
+                        },
+                    ) { padding ->
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (snapshot.settings.blurEnabled) Modifier.qingkeLayer(overlayContentBackdrop)
+                                    else Modifier,
+                                )
+                                .imePadding(),
+                        ) {
                     QingkeWideFrame {
                     AnimatedContent(
                         targetState = dest,
@@ -1306,6 +1329,7 @@ fun App() {
                                 contentPadding = padding,
                             )
                         }
+                    }
                     }
                     }
                     }

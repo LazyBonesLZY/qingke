@@ -57,7 +57,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
@@ -361,7 +361,7 @@ fun LeaveScreen(
 private fun LeaveCard(item: LeaveApplication, open: Boolean, onClick: () -> Unit) {
     val range = listOf(item.start, item.end).filter { it.isNotBlank() }.joinToString(" ~ ")
     val whenText = range.ifBlank { item.time }
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
@@ -477,7 +477,7 @@ private fun LeaveFieldBlock(
     val choice = field.options.isNotEmpty() || field.type.contains("choice", ignoreCase = true) ||
         field.type.contains("select", ignoreCase = true)
     if (choice && field.options.isNotEmpty()) {
-        GlassCard(
+        QingkeCard(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = PaddingValues(0.dp),
         ) {

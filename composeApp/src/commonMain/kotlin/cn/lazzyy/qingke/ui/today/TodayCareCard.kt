@@ -1,9 +1,6 @@
 package cn.lazzyy.qingke.ui.today
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,24 +9,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.CareMood
 import cn.lazzyy.qingke.data.DailyCareHint
-import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.Inset
-import cn.lazzyy.qingke.ui.components.Radius
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
-import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Location
@@ -40,7 +31,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Starred
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** OS4 智能情境贴士卡：按场景匹配 Miuix Symbol 图标与柔光微渐变，无弹窗压力。 */
+/** 智能情境贴士卡：复用统一的 Miuix 磨砂/玻璃卡片，保持界面简洁一致。 */
 @Composable
 internal fun TodayCareCard(hint: DailyCareHint) {
     val dark = LocalQingkeDark.current
@@ -53,56 +44,33 @@ internal fun TodayCareCard(hint: DailyCareHint) {
         CareMood.Busy -> MiuixIcons.Symbol.Timer to Tone.warning()
         CareMood.Info -> MiuixIcons.Symbol.Schedule to MiuixTheme.colorScheme.primary
     }
-    val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
-    GlassCard(
+    QingkeCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Inset.page),
-        insideMargin = PaddingValues(0.dp),
+        insideMargin = Inset.card,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            accent.copy(alpha = if (dark) 0.12f else 0.07f),
-                            Color.Transparent,
-                        ),
-                    ),
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SettingsIconBadge(
+                symbol = symbol,
+                tint = accent,
+                size = 34.dp,
+                iconSize = 19.dp,
+            )
+            Spacer(Modifier.width(Space.m))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    hint.title,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onBackground,
                 )
-                .qingkeGlassEdge(
-                    shape = shape,
-                    dark = dark,
-                    size = GlassEdgeSize.Middle,
-                    alpha = if (dark) 0.65f else 0.45f,
-                    lightOutlineHint = accent.copy(alpha = 0.12f),
+                Text(
+                    hint.detail,
+                    modifier = Modifier.padding(top = 3.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = Tone.muted(),
                 )
-                .padding(Inset.card),
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SettingsIconBadge(
-                    symbol = symbol,
-                    tint = accent,
-                    size = 36.dp,
-                    iconSize = 20.dp,
-                )
-                Spacer(Modifier.width(Space.m))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        hint.title,
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        hint.detail,
-                        modifier = Modifier.padding(top = 3.dp),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = Tone.muted(),
-                    )
-                }
             }
         }
     }

@@ -24,12 +24,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
@@ -66,20 +64,17 @@ import cn.lazzyy.qingke.data.resolvedLiveStyleMode
 import cn.lazzyy.qingke.data.resolvedRemindLead
 import cn.lazzyy.qingke.data.smartTomorrowReminderScheduleLabel
 import cn.lazzyy.qingke.ui.components.ExpandPanel
-import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
@@ -205,7 +200,7 @@ fun LiveSettingsScreen(
         )
 
         SmallTitle(text = "实况通知与上课提醒")
-        GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
             SwitchPreference(
                 title = "上课提醒",
                 summary = if (school.hasPeriodClock) "按课表与作息自动推送课前提醒" else "${school.jwxtName}未公布作息",
@@ -284,7 +279,7 @@ fun LiveSettingsScreen(
 
         if (!isDesktop && school.hasPeriodClock) {
             SmallTitle(text = "上课自动静音")
-            GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+            QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
                 SwitchPreference(
                     title = "上课自动静音",
                     summary = "开课静默、下课恢复，不覆写课中手动调整",
@@ -338,7 +333,7 @@ fun LiveSettingsScreen(
         }
 
         SmallTitle(text = "智能提醒与贴士")
-        GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
             if (!isDesktop) {
                 SwitchPreference(
                     title = "明日课程智能预告",
@@ -374,7 +369,7 @@ fun LiveSettingsScreen(
 
         if (!isDesktop) {
             SmallTitle(text = "后台保活与系统通道")
-            GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+            QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
                 val batteryTag = when {
                     diagnostics.backgroundRestricted -> "已受限" to Tone.danger()
                     diagnostics.oemBackgroundUnverifiable -> "需核对" to Tone.warning()
@@ -443,36 +438,14 @@ private fun LiveHeroStatusCard(
     tagText: String,
     tagColor: Color,
 ) {
-    val dark = LocalQingkeDark.current
     val primary = MiuixTheme.colorScheme.primary
-    val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
     val chipPreview = when (chipMode) {
         LIVE_CHIP_COURSE -> "高等数学"
         LIVE_CHIP_ROOM -> "H2-510"
         else -> "${leadMinutes}分钟"
     }
-    GlassCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            primary.copy(alpha = if (dark) 0.12f else 0.07f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .qingkeGlassEdge(
-                    shape = shape,
-                    dark = dark,
-                    size = GlassEdgeSize.Middle,
-                    alpha = if (dark) 0.65f else 0.45f,
-                    lightOutlineHint = primary.copy(alpha = 0.12f),
-                )
-                .padding(Inset.card),
-        ) {
+    QingkeCard(modifier = LiveGroupModifier, insideMargin = Inset.card) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

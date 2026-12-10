@@ -69,7 +69,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -277,7 +277,7 @@ private fun CourseColorPickerCard(
     val normalized = selectedHex.trim().removePrefix("#").uppercase()
     val primary = MiuixTheme.colorScheme.primary
     val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.45f)
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
@@ -369,7 +369,7 @@ private fun CourseNoteCard(
     val noteState = remember(courseKey, savedNote) { TextFieldState(savedNote) }
     val draft = noteState.text.toString().trim()
     val dirty = draft != savedNote.trim()
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {

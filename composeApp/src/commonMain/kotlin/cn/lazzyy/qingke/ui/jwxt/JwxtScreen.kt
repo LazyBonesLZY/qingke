@@ -40,7 +40,7 @@ import cn.lazzyy.qingke.ui.components.tabPagePadding
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
@@ -205,7 +205,7 @@ fun JwxtScreen(
  */
 @Composable
 internal fun JwxtLoadingCard(text: String, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
-    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = Inset.card) {
+    QingkeCard(modifier = modifier.fillMaxWidth(), insideMargin = Inset.card) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

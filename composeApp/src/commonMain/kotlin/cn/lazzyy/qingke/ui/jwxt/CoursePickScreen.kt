@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassTabRow
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -383,7 +383,7 @@ private fun ErrorLine(text: String, modifier: Modifier = Modifier) {
 /** 加载中占位：转圈 + 一句在做什么，和 EmptyState 同宽同边距。 */
 @Composable
 private fun LoadingCard(text: String) {
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
@@ -414,7 +414,7 @@ private fun OfferPanel(
 ) {
     val muted = Tone.muted()
     val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
     ) {
@@ -541,7 +541,7 @@ private fun QueueCard(
         "waiting", "running" -> MiuixTheme.colorScheme.primary
         else -> muted
     }
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
     ) {

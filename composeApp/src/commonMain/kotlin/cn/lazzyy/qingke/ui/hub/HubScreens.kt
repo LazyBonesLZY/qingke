@@ -64,7 +64,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -108,7 +108,7 @@ private fun PageLead(text: String) {
  */
 @Composable
 private fun LoadingState(text: String, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
-    GlassCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
+    QingkeCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 20.dp, vertical = 24.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -174,7 +174,7 @@ fun EmptyRoomScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         )
         SmallTitle(text = "大节")
-        GlassCard(
+        QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
         ) {
@@ -359,7 +359,7 @@ private fun NoticeCard(
     onRetry: () -> Unit,
 ) {
     val titleOnly = notice.id.startsWith("msg:")
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,

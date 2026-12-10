@@ -30,12 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.GradeItem
 import cn.lazzyy.qingke.data.ScoreDistribution
@@ -60,15 +58,14 @@ import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
-import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ProgressTrack
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
-import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatRow
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -77,8 +74,6 @@ import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -140,7 +135,7 @@ fun GradesScreen(
         // A failed fetch is different from a valid empty grade list. Never mislead students.
         val gradeWarning = snapshot.syncWarnings.firstOrNull { it.startsWith("成绩未更新") }
         if (gradeWarning != null) {
-            GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
+            QingkeCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
                 Column {
                     Text(gradeWarning, color = Tone.warning(), style = MiuixTheme.textStyles.body2)
                     Text("以下可能是上次保存的成绩，稍后可重试同步。", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
@@ -406,7 +401,7 @@ private fun GradeAnalyticsCard(
     val primary = MiuixTheme.colorScheme.primary
     val trendPoints = trend.filter { it.weightedGpa != null }
     val scaleMax = maxOf(4.0, trendPoints.maxOfOrNull { it.weightedGpa ?: 0.0 } ?: 4.0)
-    GlassCard(
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
@@ -516,32 +511,15 @@ private fun GpaHero(
     actionText: String,
     onClick: (() -> Unit)?,
 ) {
-    val dark = LocalQingkeDark.current
     val muted = Tone.muted()
     val primary = MiuixTheme.colorScheme.primary
-    val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
-    val heroBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            primary.copy(alpha = if (dark) 0.14f else 0.07f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .qingkeGlassEdge(
-                    shape = shape,
-                    dark = dark,
-                    size = GlassEdgeSize.Middle,
-                    alpha = if (dark) 0.65f else 0.45f,
-                    lightOutlineHint = primary.copy(alpha = 0.12f),
-                )
-                .padding(Inset.card),
-        ) {
+    QingkeCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+        insideMargin = Inset.card,
+        pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
+        onClick = onClick,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("学分绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
                 if (actionText.isNotBlank()) StatusTag(actionText)
@@ -578,20 +556,5 @@ private fun GpaHero(
                 }
             }
         }
-    }
-    if (onClick != null) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
-            pressFeedbackType = PressFeedbackType.Sink,
-            onClick = onClick,
-            content = heroBody,
-        )
-    } else {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
-            content = heroBody,
-        )
     }
 }

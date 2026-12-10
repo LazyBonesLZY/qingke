@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -19,8 +20,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.BACKGROUND_SYSTEM
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
+import cn.lazzyy.qingke.data.resolvedCourseCardStyle
 import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.resolvedWallpaperBlur
 import cn.lazzyy.qingke.data.resolvedWallpaperDim
@@ -44,17 +47,65 @@ val LocalQingkeUiScale = staticCompositionLocalOf { 1f }
 /** 当前主题是否处于深色模式，全应用统一从此读取，避免各处分散调用 isSystemInDarkTheme()。 */
 val LocalQingkeDark = staticCompositionLocalOf { false }
 
-/** 当前是否处于壁纸/自定义图片背景模式（决定玻璃材质是否实时采样模糊根壁纸图层）。 */
+/** 当前是否处于壁纸/自定义图片背景模式（决定玻璃/磨砂材质是否实时采样模糊根壁纸图层）。 */
 val LocalQingkeCustomBackground = staticCompositionLocalOf { false }
 
 /** 当前是否启用了实时液态玻璃模糊效果。 */
 val LocalQingkeBlurEnabled = staticCompositionLocalOf { true }
 
+/** 全应用卡片与课表色块统一的材质风格（轻透磨砂 / 柔光玻璃 / 经典纯色）。 */
+val LocalQingkeCardStyle = staticCompositionLocalOf { COURSE_STYLE_FROSTED }
+
+/** 未被壁纸透明化的原始不透明表面色，供二级页、弹窗等需要遮挡下层时兜底。 */
+val LocalQingkeOpaqueSurface = staticCompositionLocalOf { Color(0xFFF4F6FA) }
+
+/** 当前生效的壁纸渲染参数，供根背景与二级页覆层复用同一套壁纸/模糊/遮罩绘制，杜绝二级页透底重影。 */
+@Immutable
+data class QingkeWallpaperSpec(
+    val image: ImageBitmap? = null,
+    val blurDp: Float = 0f,
+    val dim: Float = 0f,
+    val dark: Boolean = false,
+    val enabled: Boolean = false,
+)
+
+val LocalQingkeWallpaperSpec = staticCompositionLocalOf { QingkeWallpaperSpec() }
+
+/** 统一绘制根背景或二级页背景：壁纸模式下画不透明壁纸 + 模糊 + 遮罩，纯色模式下画不透明表面色。 */
+@Composable
+fun QingkeBackgroundLayer(
+    spec: QingkeWallpaperSpec,
+    fallbackSurface: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.background(fallbackSurface)) {
+        if (spec.enabled && spec.image != null) {
+            Image(
+                bitmap = spec.image,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (spec.blurDp > 0.5f) Modifier.blur(spec.blurDp.dp) else Modifier),
+                contentScale = ContentScale.Crop,
+            )
+            if (spec.dim > 0.005f) {
+                val scrim = if (spec.dark) {
+                    Color(0xFF06080E).copy(alpha = spec.dim)
+                } else {
+                    Color.White.copy(alpha = (spec.dim * 0.72f).coerceAtMost(0.45f))
+                }
+                Box(Modifier.fillMaxSize().background(scrim))
+            }
+        }
+    }
+}
+
 /**
  * 主题入口。
- * - [settings.backgroundMode] != system 且有 [backgroundImage]：根处画壁纸 + scrim，
- *   把 surface/background/surfaceContainer 调成半透明，让壁纸透出来。
- * - 其余场景走纯色系，行为与原来一致。
+ * - [settings.backgroundMode] != system 且有 [backgroundImage]：无论是否开启莫奈动态取色，
+ *   均在保留主题主色与对比色的前提下把 surface/background 透明化以透出壁纸，
+ *   并向全应用广播 [LocalQingkeWallpaperSpec] 与 [LocalQingkeCardStyle]。
+ * - 其余场景走原生 Miuix 纯色 / 莫奈色系。
  * - [settings.uiScale] 在 0.7~1.4 之间整体缩放：density 与 fontScale 同步乘，
  *   所以 dp 尺寸和字号一起变，布局比例保持一致。
  */
@@ -79,45 +130,47 @@ fun QingkeTheme(
     }
     val customBg = settings.backgroundMode != BACKGROUND_SYSTEM && backgroundImage != null
     val uiScale = settings.uiScale.coerceIn(0.7f, 1.4f)
-    val lightColors = remember(customBg) {
-        // 壁纸模式下让 surface/background 透明，交由 wallpaperBlur 与 wallpaperDim 精准控光，
-        // 彻底避免在壁纸上再盖一层 70% 不透明灰白幕布导致壁纸发闷发灰；
-        // 卡片容器保持通透半透明，让玻璃与磨砂组件呈现真实层次。
-        val containerAlpha = if (customBg) 0.72f else 1f
+    val cardStyle = settings.resolvedCourseCardStyle()
+    val wallpaperSpec = remember(customBg, backgroundImage, settings.wallpaperBlur, settings.wallpaperDim, dark) {
+        QingkeWallpaperSpec(
+            image = backgroundImage,
+            blurDp = settings.resolvedWallpaperBlur(),
+            dim = settings.resolvedWallpaperDim(),
+            dark = dark,
+            enabled = customBg,
+        )
+    }
+    val lightColors = remember {
         lightColorScheme(
             primary = Color(0xFF3482FF),
             onPrimary = Color(0xFFFFFFFF),
-            // 保留浅色 RGB 以确保 Miuix Glass 组件按 surface.luminance() 正确判定为浅色玻璃，alpha=0 透出壁纸。
-            surface = if (customBg) Color(0xFFF4F6FA).copy(alpha = 0f) else Color(0xFFF4F6FA),
+            surface = Color(0xFFF4F6FA),
             onSurface = Color(0xFF0E131D),
-            surfaceContainer = Color(0xFFFFFFFF).copy(alpha = containerAlpha),
+            surfaceContainer = Color(0xFFFFFFFF),
             onBackground = Color(0xFF0E131D),
-            background = if (customBg) Color(0xFFF4F6FA).copy(alpha = 0f) else Color(0xFFF4F6FA),
-            secondaryVariant = Color(0xFFECEFF5).copy(alpha = containerAlpha),
+            background = Color(0xFFF4F6FA),
+            secondaryVariant = Color(0xFFECEFF5),
             onSecondaryVariant = Color(0xFF2B3140),
             onSurfaceContainerVariant = Color(0xFF6B7280),
             outline = Color(0xFFD6DBE4),
         )
     }
-    val darkColors = remember(customBg) {
-        // 深色采用纯粹冷调黑曜石基底（#000000 / #141519），彻底替代偏灰偏闷的 #121212/#1E1E1E，
-        // 令柔光玻璃与轻透磨砂色块澄澈通透、不发泥浊。
-        val containerAlpha = if (customBg) 0.56f else 1f
+    val darkColors = remember {
         darkColorScheme(
             primary = Color(0xFF5DA0FF),
             onPrimary = Color(0xFF001B44),
-            surface = if (customBg) Color.Transparent else Color(0xFF000000),
+            surface = Color(0xFF000000),
             onSurface = Color(0xFFF5F7FA),
-            surfaceContainer = Color(0xFF14161B).copy(alpha = containerAlpha),
+            surfaceContainer = Color(0xFF14161B),
             onBackground = Color(0xFFF5F7FA),
-            background = if (customBg) Color.Transparent else Color(0xFF000000),
-            secondaryVariant = Color(0xFF1F222A).copy(alpha = containerAlpha),
+            background = Color(0xFF000000),
+            secondaryVariant = Color(0xFF1F222A),
             onSecondaryVariant = Color(0xFFE3E7F0),
             onSurfaceContainerVariant = Color(0xFF8E95A4),
             outline = Color(0xFF2B2F3A),
         )
     }
-    val controller = remember(customBg, schemeMode) {
+    val controller = remember(schemeMode, lightColors, darkColors) {
         ThemeController(
             colorSchemeMode = schemeMode,
             lightColors = lightColors,
@@ -126,55 +179,57 @@ fun QingkeTheme(
         )
     }
     MiuixTheme(controller = controller) {
-        val base = LocalDensity.current
-        val surfaceBackdrop = backdrop ?: rememberQingkeBackdrop()
-        CompositionLocalProvider(
-            // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
-            // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
-            LocalDensity provides Density(base.density * uiScale, base.fontScale),
-            LocalQingkeUiScale provides uiScale,
-            LocalQingkeDark provides dark,
-            LocalQingkeCustomBackground provides customBg,
-            LocalQingkeBlurEnabled provides settings.blurEnabled,
-            LocalQingkeSurfaceBackdrop provides surfaceBackdrop,
-        ) {
-            ApplySystemBars()
-            Box(Modifier.fillMaxSize()) {
-                // 背景整屏画一次，并且作为模糊底栏的采样图层。
-                // 关键：壁纸、scrim、可读性底色都要在图层里——图层只有一块纯色的话，
-                // 模糊出来还是纯色（白/黑），透不出背景。
-                // 这个 Box 是 content() 的兄弟节点，底栏在 content() 里面，
-                // 所以底栏不会被记录进它自己采样的图层（否则 miuix 模糊会自反馈崩）。
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .qingkeLayer(surfaceBackdrop),
-                ) {
-                    if (customBg) {
-                        val blurDp = settings.resolvedWallpaperBlur()
-                        Image(
-                            bitmap = backgroundImage,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(if (blurDp > 0.5f) Modifier.blur(blurDp.dp) else Modifier),
-                            contentScale = ContentScale.Crop,
-                        )
-                        val dim = settings.resolvedWallpaperDim()
-                        val scrim = if (dark) {
-                            Color(0xFF06080E).copy(alpha = dim)
-                        } else {
-                            Color.White.copy(alpha = (dim * 0.72f).coerceAtMost(0.45f))
-                        }
-                        if (dim > 0.005f) {
-                            Box(Modifier.fillMaxSize().background(scrim))
-                        }
-                    } else {
-                        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface))
-                    }
+        // 关键：莫奈模式下 ThemeController 会忽略 lightColors/darkColors 并生成不透明动态色板；
+        // 因此在 MiuixTheme(controller) 内部读取最终色板，壁纸模式下再派生透明 surface/background
+        // 覆盖内层 MiuixTheme，既完整保留莫奈动态配色，又让自定义图片/手机壁纸始终生效。
+        val baseColors = MiuixTheme.colorScheme
+        val opaqueSurface = baseColors.surface.copy(alpha = 1f)
+        val themedBody: @Composable () -> Unit = {
+            val base = LocalDensity.current
+            val surfaceBackdrop = backdrop ?: rememberQingkeBackdrop()
+            CompositionLocalProvider(
+                // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
+                // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
+                LocalDensity provides Density(base.density * uiScale, base.fontScale),
+                LocalQingkeUiScale provides uiScale,
+                LocalQingkeDark provides dark,
+                LocalQingkeCustomBackground provides customBg,
+                LocalQingkeBlurEnabled provides settings.blurEnabled,
+                LocalQingkeCardStyle provides cardStyle,
+                LocalQingkeOpaqueSurface provides opaqueSurface,
+                LocalQingkeWallpaperSpec provides wallpaperSpec,
+                LocalQingkeSurfaceBackdrop provides surfaceBackdrop,
+            ) {
+                ApplySystemBars()
+                Box(Modifier.fillMaxSize()) {
+                    // 背景整屏画一次，并作为底栏与全应用磨砂/玻璃卡片的根采样图层。
+                    QingkeBackgroundLayer(
+                        spec = wallpaperSpec,
+                        fallbackSurface = opaqueSurface,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .qingkeLayer(surfaceBackdrop),
+                    )
+                    content()
                 }
-                content()
             }
+        }
+        if (customBg) {
+            val containerAlpha = if (dark) 0.76f else 0.82f
+            val wallpaperColors = remember(baseColors, dark) {
+                // 保留 RGB 亮度，确保 Miuix Glass 组件按 surface/background 亮度正确判定深浅色玻璃；
+                // 同时提亮 onBackgroundVariant，使壁纸上的分组小标题（SmallTitle）在零遮罩时依然清晰可读。
+                baseColors.copy(
+                    surface = baseColors.surface.copy(alpha = 0f),
+                    background = baseColors.background.copy(alpha = 0f),
+                    onBackgroundVariant = baseColors.onBackground.copy(alpha = 0.86f),
+                    surfaceContainer = baseColors.surfaceContainer.copy(alpha = containerAlpha),
+                    secondaryVariant = baseColors.secondaryVariant.copy(alpha = containerAlpha),
+                )
+            }
+            MiuixTheme(colors = wallpaperColors, content = themedBody)
+        } else {
+            themedBody()
         }
     }
 }

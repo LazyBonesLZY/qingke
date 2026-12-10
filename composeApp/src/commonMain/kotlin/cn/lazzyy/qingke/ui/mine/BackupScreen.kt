@@ -33,7 +33,7 @@ import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private val BackupGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
@@ -97,7 +97,7 @@ fun BackupScreen(
     ) {
         Spacer(Modifier.height(Space.s))
         SmallTitle(text = "本地备份")
-        GlassCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "导出课表与设置 (.json)",
                 summary = "$localSummary · 不含密码与 Cookie",
@@ -114,7 +114,7 @@ fun BackupScreen(
         }
 
         SmallTitle(text = "系统日历")
-        GlassCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
+        QingkeCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
             ArrowPreference(
                 title = "导出标准日历 (.ics)",
                 summary = when {

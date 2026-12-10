@@ -66,7 +66,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -185,7 +185,7 @@ fun UtilityScreen(
         }
         SmallTitle(text = "宿舍")
         if (bound && !searching) {
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -203,7 +203,7 @@ fun UtilityScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
             Spacer(Modifier.height(Space.s))
-            GlassCard(
+            QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(0.dp),
             ) {
@@ -281,7 +281,7 @@ fun UtilityScreen(
             }
         }
         SmallTitle(text = "单价")
-        GlassCard(
+        QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
         ) {
@@ -374,7 +374,7 @@ private fun BalanceCard(snapshot: AppSnapshot, fallbackBind: UtilityBind) {
         meter("冷水", utility.coldWater, "吨", waterPrice, UTILITY_LOW_WATER),
         meter("热水", utility.hotWater, "吨", waterPrice, null),
     )
-    GlassCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
+    QingkeCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 bind.label.ifBlank { "已绑定宿舍" },

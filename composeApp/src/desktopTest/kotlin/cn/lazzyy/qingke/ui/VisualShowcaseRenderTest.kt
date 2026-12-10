@@ -77,10 +77,24 @@ class VisualShowcaseRenderTest {
         ) {
             TimetableScreen(wallpaperDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
         }
+        val wallpaperLight = lightFive.copy(
+            settings = lightFive.settings.copy(
+                backgroundMode = BACKGROUND_CUSTOM,
+                wallpaperDim = 0.08f,
+                courseCardStyle = COURSE_STYLE_SOFT_GLASS,
+            ),
+        )
+        renderPreview(
+            name = "showcase-timetable-wallpaper-light",
+            snapshot = wallpaperLight,
+            backgroundImage = sampleWallpaper(dark = false),
+        ) {
+            TimetableScreen(wallpaperLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
         val wallpaperFrostedLight = lightFive.copy(
             settings = lightFive.settings.copy(
                 backgroundMode = BACKGROUND_CUSTOM,
-                wallpaperDim = 0.14f,
+                wallpaperDim = 0.08f,
                 courseCardStyle = COURSE_STYLE_FROSTED,
             ),
         )
@@ -94,6 +108,61 @@ class VisualShowcaseRenderTest {
         val darkSeven = base.copy(settings = base.settings.copy(showWeekend = true))
         renderPreview("showcase-timetable-7day-dark", darkSeven) {
             TimetableScreen(darkSeven, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        // 360dp 窄屏压力回归：双门冲突槽位 + 周末提示胶囊 + 超长专业班级滚动检验，杜绝字重叠与截断。
+        val narrowConflict = base.copy(
+            slots = base.slots + listOf(
+                LessonSlot(
+                    courseId = "clash1",
+                    courseName = "算法设计与分析实验",
+                    credit = "2",
+                    teacher = "刘老师",
+                    room = "H3-209",
+                    weekday = 1,
+                    weekdayName = "",
+                    period = "1-2",
+                    periodLabel = "1-2",
+                    weeks = "1-20",
+                ),
+                LessonSlot(
+                    courseId = "wknd1",
+                    courseName = "周末创新创业实践",
+                    credit = "2",
+                    teacher = "吴导师",
+                    room = "J101",
+                    weekday = 6,
+                    weekdayName = "",
+                    period = "3-4",
+                    periodLabel = "3-4",
+                    weeks = "1-20",
+                ),
+            ),
+            profile = base.profile.copy(
+                major = "软件工程（智能移动应用与嵌入式系统开发方向）",
+                className = "软件工程（智能移动应用）2401班",
+            ),
+        )
+        renderPreview("showcase-narrow-360-timetable", narrowConflict, width = 360, height = 780) {
+            TimetableScreen(narrowConflict, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("showcase-narrow-360-mine", narrowConflict, width = 360, height = 780) {
+            MineScreen(
+                snapshot = narrowConflict,
+                nav = QingkeNavigator(TabDest.Mine),
+                contentPadding = PaddingValues(),
+                busy = false,
+                error = null,
+                onLogin = { _, _, _ -> },
+                onSync = {},
+                onToggleRemind = {},
+                onPickRemindLead = {},
+                onPickTermStart = {},
+                onPickWeek = {},
+                onLogout = {},
+                liveTesting = false,
+                onLiveTest = {},
+                onStopLiveTest = {},
+            )
         }
         renderPreview("showcase-today-dark", base) {
             TodayScreen(base, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
@@ -159,9 +228,11 @@ class VisualShowcaseRenderTest {
         name: String,
         snapshot: AppSnapshot,
         backgroundImage: ImageBitmap? = null,
+        width: Int = 412,
+        height: Int = 892,
         content: @androidx.compose.runtime.Composable () -> Unit,
     ) {
-        val scene = ImageComposeScene(width = 412, height = 892, density = Density(1f)) {
+        val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
             QingkeTheme(settings = snapshot.settings, backgroundImage = backgroundImage) {
                 CompositionLocalProvider(LocalQingkeWide provides false) {
                     content()

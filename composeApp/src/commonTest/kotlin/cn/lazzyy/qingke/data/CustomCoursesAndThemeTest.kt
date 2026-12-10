@@ -1,6 +1,7 @@
 package cn.lazzyy.qingke.data
 
 import androidx.compose.ui.graphics.Color
+import cn.lazzyy.qingke.ui.components.assignTimetableCourseSwatches
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import cn.lazzyy.qingke.ui.mine.createCustomLessonSlot
 import kotlinx.datetime.LocalDate
@@ -100,11 +101,13 @@ class CustomCoursesAndThemeTest {
             settings = AppSettings(courseCardStyle = COURSE_STYLE_SOFT_GLASS),
             key = "cs101",
             dark = true,
-            backdrop = Color(0xFF1E1E1E),
+            backdrop = Color(0xFF14161B),
         )
         assertEquals(COURSE_STYLE_SOFT_GLASS, soft.style)
         assertFalse(soft.exactSolid)
-        assertTrue(soft.fillTop.alpha in 0.20f..0.40f)
+        // 柔光玻璃采用顶部通透、底部柔光渐盈的晶透层次
+        assertTrue(soft.fillTop.alpha in 0.10f..0.20f)
+        assertTrue(soft.fillBottom.alpha > soft.fillTop.alpha)
 
         val frosted = resolveCourseVisualTone(
             settings = AppSettings(courseCardStyle = COURSE_STYLE_FROSTED),
@@ -114,7 +117,7 @@ class CustomCoursesAndThemeTest {
         )
         assertEquals(COURSE_STYLE_FROSTED, frosted.style)
         assertFalse(frosted.exactSolid)
-        assertTrue(frosted.fillTop.alpha < soft.fillTop.alpha)
+        assertTrue(frosted.fillBottom.alpha < soft.fillBottom.alpha)
 
         val exact = resolveCourseVisualTone(
             settings = AppSettings(courseTintHex = "#78B56B", courseTintAlpha = 1f),
@@ -124,5 +127,39 @@ class CustomCoursesAndThemeTest {
         )
         assertTrue(exact.exactSolid)
         assertEquals(Color(0xFF78B56B), exact.fillTop)
+    }
+
+    @Test
+    fun adjacencyAwareSwatchAssignmentPreventsNeighborColorCollisions() {
+        val blocks = School.Gzus.periodBlocks
+        fun slot(id: String, name: String, day: Int, period: String) = LessonSlot(
+            courseId = id,
+            courseName = name,
+            credit = "2",
+            teacher = "",
+            room = "H3-104",
+            weekday = day,
+            weekdayName = "",
+            period = period,
+            periodLabel = period,
+            weeks = "1-16",
+        )
+        val slots = listOf(
+            slot("c1", "计导", 1, "1-2"),
+            slot("c2", "高数", 2, "1-2"),
+            slot("c3", "电基", 3, "1-2"),
+            slot("c4", "C程", 3, "3-4"),
+            slot("c5", "史纲", 4, "1-2"),
+            slot("c6", "体育", 4, "3-4"),
+        )
+        val assigned = assignTimetableCourseSwatches(slots, blocks)
+        assertEquals(6, assigned.size)
+        // 相邻节次与相邻星期的不同课程不得分配相同色板索引
+        assertTrue(assigned["c1"] != assigned["c2"])
+        assertTrue(assigned["c2"] != assigned["c3"])
+        assertTrue(assigned["c3"] != assigned["c4"])
+        assertTrue(assigned["c3"] != assigned["c5"])
+        assertTrue(assigned["c5"] != assigned["c6"])
+        assertTrue(assigned["c4"] != assigned["c6"])
     }
 }

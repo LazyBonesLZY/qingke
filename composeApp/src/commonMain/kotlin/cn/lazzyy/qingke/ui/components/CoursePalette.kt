@@ -19,16 +19,18 @@ import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
+import cn.lazzyy.qingke.data.LessonSlot
+import cn.lazzyy.qingke.data.PeriodBlock
+import cn.lazzyy.qingke.data.occupiesBlock
 import cn.lazzyy.qingke.data.resolvedCourseCardStyle
 import kotlin.math.abs
-import kotlin.math.max
+import kotlin.math.min
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.glass
-import top.yukonga.miuix.kmp.material.EdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
@@ -38,20 +40,24 @@ import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /**
- * 全应用统一的 Miuix OS4 课程材质视觉参数：
- * - 支持三种材质：[COURSE_STYLE_SOFT_GLASS]（柔光玻璃）、[COURSE_STYLE_FROSTED]（轻透磨砂）、[COURSE_STYLE_SOLID]（经典纯色）；
- * - 摒弃生硬的暗色不透明色块与荧光彩色描边，采用低饱和通透色纱 + Miuix 原生双光源玻璃边光（EdgeStroke / GlassMaterial / TextureBlur）；
- * - 当用户指定全局固定十六进制底色（[AppSettings.courseTintHex]）时，[exactSolid] 为 true，精确还原用户所选纯色。
+ * 全应用统一的 Miuix OS4 晶透课程材质视觉参数：
+ * - [COURSE_STYLE_SOFT_GLASS]（柔光玻璃，默认）：顶部极通透晶纱、底部自然漫出清亮粉彩光泽（参考 SleepDown 柔光玻璃观感），
+ *   配合 Miuix 原生双光源玻璃边光；壁纸模式下自动切换 Miuix 原生 [Modifier.glass] 实时折射模糊；
+ * - [COURSE_STYLE_FROSTED]（轻透磨砂）：极轻薄冰雾玻璃底 + 左侧/顶部柔和细色条，壁纸下使用 Miuix [Modifier.textureBlur]；
+ * - [COURSE_STYLE_SOLID]（经典纯色）：干净清亮的马卡龙哑光平涂；
+ * - 指定全局固定十六进制底色（[AppSettings.courseTintHex]）时 [exactSolid] 为 true，像素级精确还原。
  */
 internal data class CourseVisualTone(
     val style: String,
     val hue: Color,
     val fillTop: Color,
+    val fillMid: Color,
     val fillBottom: Color,
     val frostVeil: Color,
-    val glowColor: Color,
+    val topSheen: Color,
     val lightHairline: Color,
     val defaultInk: Color,
+    val metaInk: Color,
     val accent: Color,
     val alpha: Float,
     /** 全局自定义固定色时跳过玻璃叠加与边缘高光，保持像素级精确还原。 */
@@ -59,9 +65,9 @@ internal data class CourseVisualTone(
 )
 
 private data class CourseSwatch(
-    /** 浅色下的澄净柔色相（用于柔光透色与轻透磨砂）。 */
+    /** 浅色下的澄净清亮色相。 */
     val lightHue: Color,
-    /** 深色下的明润粉彩色相（半透明叠加在深色玻璃底上，彻底告别暗泥浊）。 */
+    /** 深色下的明润冰晶粉彩色相（彻底告别泥浊橄榄/猪肝褐）。 */
     val darkHue: Color,
     val lightInk: Color,
     val darkInk: Color,
@@ -71,110 +77,111 @@ private data class CourseSwatch(
 )
 
 private val CourseSwatches = listOf(
-    // 0: 晴空蓝
+    // 严格按感知色环顺时针均匀排布（0..9），确保相邻课程在色环距离最大化时真正拉开色相差异，绝不出现一片同类紫/棕。
+    // 0: 晴空冰蓝 Sky (~210°)
     CourseSwatch(
-        lightHue = Color(0xFF4B93FF),
-        darkHue = Color(0xFF68ADFF),
-        lightInk = Color(0xFF143C73),
-        darkInk = Color(0xFFEDF5FF),
-        lightAccent = Color(0xFF2E7CF6),
-        darkAccent = Color(0xFF6FB0FF),
+        lightHue = Color(0xFF42A5FF),
+        darkHue = Color(0xFF64BCFF),
+        lightInk = Color(0xFF0E3366),
+        darkInk = Color(0xFFF4F9FF),
+        lightAccent = Color(0xFF2884F5),
+        darkAccent = Color(0xFF82CAFF),
         legacyLightHex = "DCE9FF",
     ),
-    // 1: 翡翠薄荷
+    // 1: 冰川浅青 Glacier (~188°)
     CourseSwatch(
-        lightHue = Color(0xFF2BBF8A),
-        darkHue = Color(0xFF4CD6A2),
-        lightInk = Color(0xFF0E4F3A),
-        darkInk = Color(0xFFE8FFF6),
-        lightAccent = Color(0xFF1AA370),
-        darkAccent = Color(0xFF52DBA7),
-        legacyLightHex = "D8F3E4",
-    ),
-    // 2: 暖阳杏橙
-    CourseSwatch(
-        lightHue = Color(0xFFF29346),
-        darkHue = Color(0xFFFFA961),
-        lightInk = Color(0xFF6E380B),
-        darkInk = Color(0xFFFFF4EA),
-        lightAccent = Color(0xFFE5781A),
-        darkAccent = Color(0xFFFFAC66),
-        legacyLightHex = "FFE6CC",
-    ),
-    // 3: 鸢尾淡紫
-    CourseSwatch(
-        lightHue = Color(0xFF8B6CF2),
-        darkHue = Color(0xFFAA8EFF),
-        lightInk = Color(0xFF3F2378),
-        darkInk = Color(0xFFF3EEFF),
-        lightAccent = Color(0xFF7952EB),
-        darkAccent = Color(0xFFAE94FF),
-        legacyLightHex = "EADBFF",
-    ),
-    // 4: 蔷薇珊瑚
-    CourseSwatch(
-        lightHue = Color(0xFFED6D84),
-        darkHue = Color(0xFFFF859B),
-        lightInk = Color(0xFF751F34),
-        darkInk = Color(0xFFFFEFF2),
-        lightAccent = Color(0xFFE04C68),
-        darkAccent = Color(0xFFFF889E),
-        legacyLightHex = "FFD9D6",
-    ),
-    // 5: 冰川浅青
-    CourseSwatch(
-        lightHue = Color(0xFF2EB5CC),
-        darkHue = Color(0xFF54CFE6),
-        lightInk = Color(0xFF0D4B5C),
-        darkInk = Color(0xFFE9FBFF),
-        lightAccent = Color(0xFF189BB3),
-        darkAccent = Color(0xFF5AD4EB),
+        lightHue = Color(0xFF26C6DA),
+        darkHue = Color(0xFF56E0F2),
+        lightInk = Color(0xFF0A4B5A),
+        darkInk = Color(0xFFF0FDFF),
+        lightAccent = Color(0xFF14A8BE),
+        darkAccent = Color(0xFF7AEAF8),
         legacyLightHex = "D4F1F6",
     ),
-    // 6: 矢车菊靛
+    // 2: 翡翠薄荷 Mint (~158°)
     CourseSwatch(
-        lightHue = Color(0xFF6275EE),
-        darkHue = Color(0xFF8496FF),
-        lightInk = Color(0xFF23307A),
-        darkInk = Color(0xFFEEF1FF),
-        lightAccent = Color(0xFF4C60E6),
-        darkAccent = Color(0xFF8A9BFF),
-        legacyLightHex = "DDE1FF",
+        lightHue = Color(0xFF2ED19A),
+        darkHue = Color(0xFF52E5B4),
+        lightInk = Color(0xFF0C4D38),
+        darkInk = Color(0xFFF0FFF9),
+        lightAccent = Color(0xFF1CB380),
+        darkAccent = Color(0xFF74F0C6),
+        legacyLightHex = "D8F3E4",
     ),
-    // 7: 蜂蜜暖金
+    // 3: 青柠春绿 Spring (~125°)
     CourseSwatch(
-        lightHue = Color(0xFFDBA928),
-        darkHue = Color(0xFFF0C65B),
-        lightInk = Color(0xFF5E4104),
-        darkInk = Color(0xFFFFF9E6),
-        lightAccent = Color(0xFFC7910A),
-        darkAccent = Color(0xFFF4CA62),
+        lightHue = Color(0xFF66CC6E),
+        darkHue = Color(0xFF84E68C),
+        lightInk = Color(0xFF1A4F22),
+        darkInk = Color(0xFFF2FFF4),
+        lightAccent = Color(0xFF46B350),
+        darkAccent = Color(0xFF9DF0A3),
+        legacyLightHex = "D8F0D4",
+    ),
+    // 4: 柑橘暖阳 Apricot (~42°)
+    CourseSwatch(
+        lightHue = Color(0xFFFFBE3B),
+        darkHue = Color(0xFFFFD166),
+        lightInk = Color(0xFF613B05),
+        darkInk = Color(0xFFFFFBF0),
+        lightAccent = Color(0xFFE89E14),
+        darkAccent = Color(0xFFFFDC85),
         legacyLightHex = "FFF1C7",
     ),
-    // 8: 樱粉柔莓
+    // 5: 蜜桃珊瑚 Peach (~18°)
     CourseSwatch(
-        lightHue = Color(0xFFE66FA8),
-        darkHue = Color(0xFFF58AC2),
-        lightInk = Color(0xFF70204B),
-        darkInk = Color(0xFFFFEFF8),
-        lightAccent = Color(0xFFD94D92),
-        darkAccent = Color(0xFFF78EC5),
+        lightHue = Color(0xFFFF8656),
+        darkHue = Color(0xFFFFA580),
+        lightInk = Color(0xFF6B2A10),
+        darkInk = Color(0xFFFFF6F2),
+        lightAccent = Color(0xFFED6936),
+        darkAccent = Color(0xFFFFB899),
+        legacyLightHex = "FFE6CC",
+    ),
+    // 6: 蔷薇莓红 Rose (~346°)
+    CourseSwatch(
+        lightHue = Color(0xFFFF6B8E),
+        darkHue = Color(0xFFFF8DA8),
+        lightInk = Color(0xFF6E1832),
+        darkInk = Color(0xFFFFF2F6),
+        lightAccent = Color(0xFFEB4B72),
+        darkAccent = Color(0xFFFFA6BC),
+        legacyLightHex = "FFD9D6",
+    ),
+    // 7: 樱花粉雾 Sakura (~320°)
+    CourseSwatch(
+        lightHue = Color(0xFFF078C8),
+        darkHue = Color(0xFFFF9CE0),
+        lightInk = Color(0xFF63194E),
+        darkInk = Color(0xFFFFF3FB),
+        lightAccent = Color(0xFFDB56B0),
+        darkAccent = Color(0xFFFFB2E7),
         legacyLightHex = "FFDCEA",
     ),
-    // 9: 青提嫩绿
+    // 8: 薰衣晶紫 Lavender (~258°)
     CourseSwatch(
-        lightHue = Color(0xFF5BB85E),
-        darkHue = Color(0xFF7CD67E),
-        lightInk = Color(0xFF1E4F22),
-        darkInk = Color(0xFFECFFED),
-        lightAccent = Color(0xFF439E46),
-        darkAccent = Color(0xFF80DB82),
-        legacyLightHex = "D8F0D4",
+        lightHue = Color(0xFF9B7BFF),
+        darkHue = Color(0xFFB89EFF),
+        lightInk = Color(0xFF392078),
+        darkInk = Color(0xFFF6F2FF),
+        lightAccent = Color(0xFF815CF5),
+        darkAccent = Color(0xFFC8B2FF),
+        legacyLightHex = "EADBFF",
+    ),
+    // 9: 星河钴蓝 Cobalt (~228°)
+    CourseSwatch(
+        lightHue = Color(0xFF5E7FFF),
+        darkHue = Color(0xFF829DFF),
+        lightInk = Color(0xFF1D2E7A),
+        darkInk = Color(0xFFF2F5FF),
+        lightAccent = Color(0xFF4567F0),
+        darkAccent = Color(0xFF9BB2FF),
+        legacyLightHex = "DDE1FF",
     ),
 )
 
-private val CourseInkDarkFallback = Color(0xFFF4F6FA)
-private val CourseInkLightFallback = Color(0xFF1A1D24)
+private val CourseInkDarkFallback = Color(0xFFF5F8FF)
+private val CourseInkLightFallback = Color(0xFF161C29)
 
 internal fun parseCourseHexColor(hex: String): Color? {
     val raw = hex.trim().removePrefix("#").trim()
@@ -184,24 +191,129 @@ internal fun parseCourseHexColor(hex: String): Color? {
     return if (raw.length == 6) Color(0xFF000000L or value) else Color(value)
 }
 
-private fun swatchForKey(key: String): CourseSwatch {
+private fun naturalSwatchIndex(key: String): Int {
     val hash = key.hashCode().let { if (it == Int.MIN_VALUE) 0 else abs(it) }
-    return CourseSwatches[hash % CourseSwatches.size]
+    return hash % CourseSwatches.size
 }
 
-private fun swatchForLegacyHex(hex: String): CourseSwatch? {
+private fun swatchForKey(key: String): CourseSwatch = CourseSwatches[naturalSwatchIndex(key)]
+
+private fun swatchIndexForLegacyHex(hex: String): Int? {
     val norm = hex.trim().removePrefix("#").uppercase()
-    return CourseSwatches.firstOrNull { it.legacyLightHex == norm }
+    val idx = CourseSwatches.indexOfFirst { it.legacyLightHex == norm }
+    return idx.takeIf { it >= 0 }
 }
+
+private fun swatchForLegacyHex(hex: String): CourseSwatch? =
+    swatchIndexForLegacyHex(hex)?.let { CourseSwatches[it] }
 
 private fun autoContrastInk(tint: Color, backdrop: Color): Color =
-    if (tint.compositeOver(backdrop).luminance() > 0.56f) CourseInkLightFallback else CourseInkDarkFallback
+    if (tint.compositeOver(backdrop).luminance() > 0.54f) CourseInkLightFallback else CourseInkDarkFallback
+
+/**
+ * 邻接感知的确定性课程配色分配：
+ * 在整个课表网格上识别同一天相邻节次或同节次相邻星期的邻接课程，
+ * 优先保证相邻色块分散到对比鲜明的清亮色相，避免两门不同课程挨在一起撞色；
+ * 同时保持同一门课在整个学期内颜色恒定。
+ */
+internal fun assignTimetableCourseSwatches(
+    slots: List<LessonSlot>,
+    blocks: List<PeriodBlock>,
+    courseColors: Map<String, String> = emptyMap(),
+): Map<String, Int> {
+    if (slots.isEmpty()) return emptyMap()
+    val paletteSize = CourseSwatches.size
+    val cellKeys = HashMap<Pair<Int, Int>, MutableSet<String>>()
+    val allKeys = LinkedHashSet<String>()
+
+    slots.forEach { slot ->
+        val key = slot.courseId.ifBlank { slot.courseName }
+        if (key.isBlank()) return@forEach
+        allKeys += key
+        if (blocks.isEmpty()) {
+            cellKeys.getOrPut(slot.weekday to 0) { LinkedHashSet() } += key
+        } else {
+            blocks.forEachIndexed { idx, block ->
+                if (slot.occupiesBlock(block)) {
+                    cellKeys.getOrPut(slot.weekday to idx) { LinkedHashSet() } += key
+                }
+            }
+        }
+    }
+
+    val neighbors = HashMap<String, MutableSet<String>>()
+    fun connect(a: String, b: String) {
+        if (a == b) return
+        neighbors.getOrPut(a) { LinkedHashSet() } += b
+        neighbors.getOrPut(b) { LinkedHashSet() } += a
+    }
+
+    cellKeys.forEach { (coord, keysHere) ->
+        val (day, blockIdx) = coord
+        val list = keysHere.toList()
+        for (i in list.indices) {
+            for (j in i + 1 until list.size) connect(list[i], list[j])
+        }
+        val adjacentCoords = listOf(
+            day to (blockIdx - 1),
+            day to (blockIdx + 1),
+            (day - 1) to blockIdx,
+            (day + 1) to blockIdx,
+        )
+        adjacentCoords.forEach { nextCoord ->
+            cellKeys[nextCoord]?.forEach { other ->
+                keysHere.forEach { mine -> connect(mine, other) }
+            }
+        }
+    }
+
+    val assigned = HashMap<String, Int>(allKeys.size)
+    // 先锁定用户手工为单门课指定的色板索引
+    allKeys.forEach { key ->
+        val custom = courseColors[key]?.trim().orEmpty()
+        if (custom.isNotBlank()) {
+            swatchIndexForLegacyHex(custom)?.let { assigned[key] = it }
+        }
+    }
+
+    fun circularDistance(a: Int, b: Int): Int {
+        val diff = abs(a - b)
+        return min(diff, paletteSize - diff)
+    }
+
+    val ordered = allKeys
+        .filterNot { it in assigned }
+        .sortedWith(compareByDescending<String> { neighbors[it]?.size ?: 0 }.thenBy { it })
+
+    val usedCounts = IntArray(paletteSize)
+    assigned.values.forEach { usedCounts[it]++ }
+
+    ordered.forEach { key ->
+        val neighborIndices = neighbors[key].orEmpty().mapNotNull { assigned[it] }
+        val preferred = naturalSwatchIndex(key)
+        val best = (0 until paletteSize).maxBy { candidate ->
+            val minNeighborDist = if (neighborIndices.isEmpty()) {
+                paletteSize
+            } else {
+                neighborIndices.minOf { circularDistance(candidate, it) }
+            }
+            val exactCollisionPenalty = if (candidate in neighborIndices) -10_000 else 0
+            val preferredBonus = if (candidate == preferred) 3 else 0
+            exactCollisionPenalty + minNeighborDist * 100 - usedCounts[candidate] * 12 + preferredBonus
+        }
+        assigned[key] = best
+        usedCounts[best]++
+    }
+
+    return assigned
+}
 
 internal fun resolveCourseVisualTone(
     settings: AppSettings,
     key: String,
     dark: Boolean,
     backdrop: Color,
+    assignedSwatchIndex: Int? = null,
 ): CourseVisualTone {
     val alpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
     val style = settings.resolvedCourseCardStyle()
@@ -216,11 +328,13 @@ internal fun resolveCourseVisualTone(
                 style = COURSE_STYLE_SOLID,
                 hue = parsed,
                 fillTop = solid,
+                fillMid = solid,
                 fillBottom = solid,
                 frostVeil = Color.Transparent,
-                glowColor = Color.Transparent,
+                topSheen = Color.Transparent,
                 lightHairline = Color.Transparent,
                 defaultInk = ink,
+                metaInk = ink.copy(alpha = 0.78f),
                 accent = accent,
                 alpha = alpha,
                 exactSolid = true,
@@ -229,7 +343,11 @@ internal fun resolveCourseVisualTone(
     }
 
     val perCourse = settings.courseColors[key]?.trim().orEmpty()
-    val swatch = if (perCourse.isNotBlank()) swatchForLegacyHex(perCourse) else swatchForKey(key)
+    val swatch = when {
+        perCourse.isNotBlank() -> swatchForLegacyHex(perCourse)
+        assignedSwatchIndex != null -> CourseSwatches[assignedSwatchIndex.mod(CourseSwatches.size)]
+        else -> swatchForKey(key)
+    }
     val hue: Color
     val preferredInk: Color
     val accent: Color
@@ -243,10 +361,11 @@ internal fun resolveCourseVisualTone(
             key = key,
             dark = dark,
             backdrop = backdrop,
+            assignedSwatchIndex = assignedSwatchIndex,
         )
-        hue = if (dark) lerp(custom, Color.White, 0.16f) else custom
-        preferredInk = if (dark) lerp(custom, Color.White, 0.88f) else lerp(custom, Color.Black, 0.62f)
-        accent = if (dark) lerp(custom, Color.White, 0.20f) else lerp(custom, Color.Black, 0.14f)
+        hue = if (dark) lerp(custom, Color.White, 0.18f) else custom
+        preferredInk = if (dark) Color(0xFFF5F8FF) else lerp(custom, Color(0xFF141824), 0.74f)
+        accent = if (dark) lerp(custom, Color.White, 0.24f) else lerp(custom, Color.Black, 0.14f)
     }
 
     return buildVisualToneForStyle(
@@ -271,90 +390,97 @@ private fun buildVisualToneForStyle(
     settings: AppSettings,
     backdrop: Color,
 ): CourseVisualTone {
+    val refinedMetaInk = if (dark) {
+        lerp(hue, Color.White, 0.56f)
+    } else {
+        lerp(preferredInk, accent, 0.28f).copy(alpha = 0.86f)
+    }
+
     return when (style) {
         COURSE_STYLE_FROSTED -> {
-            // 轻透磨砂：极轻薄的通透雾感，浅色清雅如雾玻璃、深色如半透黑曜石磨砂。
+            // 轻透磨砂：极薄空气雾感，顶部清透微亮，底部轻染一抹冰晶柔色，配合细色条一眼辨识。
             val frostVeil = if (dark) {
-                Color(0xFFFFFFFF).copy(alpha = 0.025f * alpha)
+                Color(0xFFEEF5FF).copy(alpha = 0.055f * alpha)
             } else {
-                Color(0xFFFFFFFF).copy(alpha = 0.62f * alpha)
+                Color.White.copy(alpha = 0.74f * alpha)
             }
-            val fillTop = hue.copy(alpha = (if (dark) 0.17f else 0.11f) * alpha)
-            val fillBottom = hue.copy(alpha = (if (dark) 0.09f else 0.16f) * alpha)
-            val sampleColor = fillTop.compositeOver(frostVeil)
+            val fillTop = hue.copy(alpha = (if (dark) 0.08f else 0.05f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.13f else 0.08f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.22f else 0.14f) * alpha)
+            val sampleColor = fillMid.compositeOver(frostVeil)
             val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
             CourseVisualTone(
                 style = COURSE_STYLE_FROSTED,
                 hue = hue,
                 fillTop = fillTop,
+                fillMid = fillMid,
                 fillBottom = fillBottom,
                 frostVeil = frostVeil,
-                glowColor = if (dark) {
-                    lerp(hue, Color.White, 0.62f).copy(alpha = 0.07f * alpha)
+                topSheen = if (dark) {
+                    Color.White.copy(alpha = 0.09f * alpha)
                 } else {
-                    Color.White.copy(alpha = 0.36f * alpha)
+                    Color.White.copy(alpha = 0.55f * alpha)
                 },
-                lightHairline = hue.copy(alpha = 0.14f * alpha),
+                lightHairline = hue.copy(alpha = (if (dark) 0.18f else 0.18f) * alpha),
                 defaultInk = ink,
+                metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
                 accent = accent,
                 alpha = alpha,
                 exactSolid = false,
             )
         }
         COURSE_STYLE_SOLID -> {
-            // 经典纯色：干净无框的柔和平涂，无高光描边。
+            // 经典纯色：清亮柔和的马卡龙平涂，干净利落。
             val flat = if (dark) {
-                lerp(Color(0xFF1F222A), hue, 0.28f).copy(alpha = alpha)
+                lerp(Color(0xFF1A1E2A), hue, 0.32f).copy(alpha = alpha)
             } else {
-                lerp(Color(0xFFFFFFFF), hue, 0.20f).copy(alpha = alpha)
+                lerp(Color(0xFFFFFFFF), hue, 0.22f).copy(alpha = alpha)
             }
             val ink = resolveCourseInk(settings, flat, backdrop, preferredInk)
             CourseVisualTone(
                 style = COURSE_STYLE_SOLID,
                 hue = hue,
                 fillTop = flat,
+                fillMid = flat,
                 fillBottom = flat,
                 frostVeil = Color.Transparent,
-                glowColor = Color.Transparent,
+                topSheen = Color.Transparent,
                 lightHairline = Color.Transparent,
                 defaultInk = ink,
+                metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
                 accent = accent,
                 alpha = alpha,
                 exactSolid = false,
             )
         }
         else -> {
-            // 柔光玻璃（默认）：清透半透色纱 + 彩色柔光漫射（深色不发灰浊）+ Miuix 原生双光源白边高光。
+            // 柔光玻璃（默认）：对齐 SleepDown 晶透柔光美学——
+            // 顶部极度清透，往下自然渐盈出清亮粉彩光泽 + 顶沿细白玻璃反光 + Miuix 原生双光源高光边。
             val frostVeil = if (dark) {
-                Color(0xFFFFFFFF).copy(alpha = 0.015f * alpha)
+                Color(0xFFEEF5FF).copy(alpha = 0.07f * alpha)
             } else {
-                Color(0xFFFFFFFF).copy(alpha = 0.45f * alpha)
+                Color.White.copy(alpha = 0.72f * alpha)
             }
-            val fillTop = if (dark) {
-                hue.copy(alpha = 0.30f * alpha)
-            } else {
-                hue.copy(alpha = 0.16f * alpha)
-            }
-            val fillBottom = if (dark) {
-                hue.copy(alpha = 0.15f * alpha)
-            } else {
-                hue.copy(alpha = 0.25f * alpha)
-            }
-            val sampleColor = fillTop.compositeOver(frostVeil)
+            val fillTop = hue.copy(alpha = (if (dark) 0.14f else 0.09f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.24f else 0.16f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.38f else 0.27f) * alpha)
+            val sampleColor = fillMid.compositeOver(frostVeil)
             val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
             CourseVisualTone(
                 style = COURSE_STYLE_SOFT_GLASS,
                 hue = hue,
                 fillTop = fillTop,
+                fillMid = fillMid,
                 fillBottom = fillBottom,
                 frostVeil = frostVeil,
-                glowColor = if (dark) {
-                    lerp(hue, Color.White, 0.50f).copy(alpha = 0.18f * alpha)
+                topSheen = if (dark) {
+                    Color.White.copy(alpha = 0.13f * alpha)
                 } else {
-                    Color.White.copy(alpha = 0.55f * alpha)
+                    Color.White.copy(alpha = 0.68f * alpha)
                 },
-                lightHairline = hue.copy(alpha = 0.13f * alpha),
+                lightHairline = hue.copy(alpha = 0.20f * alpha),
                 defaultInk = ink,
+                metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
                 accent = accent,
                 alpha = alpha,
                 exactSolid = false,
@@ -365,8 +491,9 @@ private fun buildVisualToneForStyle(
 
 /**
  * 课程色块统一表面修饰符（课表网格与主题设置预览共用）：
- * - 壁纸/自定义图 + 开启实时模糊 + Android 13+/Skiko：直接调用 Miuix OS4 原生 [Modifier.glass]（柔光玻璃）或 [Modifier.textureBlur]（轻透磨砂）实时采样模糊背景；
- * - 纯色背景或关闭模糊：零离屏模糊开销的 60fps 轻渲染路径，叠加半透色纱 + 柔光漫射 + Miuix 原生双光源 [qingkeGlassEdge] 着色器；
+ * - 壁纸/自定义图 + 开启实时模糊 + Android 13+/Skiko：调用 Miuix OS4 原生 [Modifier.glass]（柔光玻璃）或
+ *   [Modifier.textureBlur]（轻透磨砂）实时折射采样背景壁纸，叠加轻盈底部柔光色纱；
+ * - 纯色背景或关闭模糊：零离屏模糊开销的 60fps 晶透柔光渲染路径，底部柔光漫射 + 顶部通透镜面反光 + Miuix 原生双光源 [qingkeGlassEdge]；
  * - 全局自定义固定 hex 时走纯色精确还原。
  */
 @Composable
@@ -387,16 +514,16 @@ internal fun Modifier.courseCardSurface(
     if (useRealBackdrop) {
         val backdrop = surfaceBackdrop
         if (visual.style == COURSE_STYLE_FROSTED) {
-            val blurColors = remember(visual.frostVeil, visual.fillTop, dark) {
+            val blurColors = remember(visual.hue, visual.alpha, dark) {
                 BlurColors(
                     blendColors = listOf(
                         BlendColorEntry(
-                            color = if (dark) Color(0xFF1B1E26).copy(alpha = 0.42f * visual.alpha)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.54f * visual.alpha),
+                            color = if (dark) Color(0xFF141822).copy(alpha = 0.28f * visual.alpha)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.36f * visual.alpha),
                             mode = BlurBlendMode.SrcOver,
                         ),
                         BlendColorEntry(
-                            color = visual.fillTop,
+                            color = visual.hue.copy(alpha = (if (dark) 0.14f else 0.12f) * visual.alpha),
                             mode = BlurBlendMode.SrcOver,
                         ),
                     ),
@@ -406,7 +533,7 @@ internal fun Modifier.courseCardSurface(
                 .textureBlur(
                     backdrop = backdrop,
                     shape = shape,
-                    blurRadius = 18f,
+                    blurRadius = 16f,
                     noiseCoefficient = BlurDefaults.NoiseCoefficient,
                     colors = blurColors,
                 )
@@ -415,7 +542,7 @@ internal fun Modifier.courseCardSurface(
                     dark = dark,
                     size = GlassEdgeSize.Small,
                     frosted = true,
-                    alpha = (if (dark) 0.78f else 0.68f) * visual.alpha,
+                    alpha = (if (dark) 0.80f else 0.72f) * visual.alpha,
                     lightOutlineHint = visual.lightHairline,
                 )
         } else {
@@ -423,16 +550,16 @@ internal fun Modifier.courseCardSurface(
                 GlassMaterial(
                     blurRadius = 18.dp,
                     first = GlassColorLayer(
-                        color = if (dark) Color(0xFF141822).copy(alpha = 0.44f * visual.alpha)
-                        else Color(0xFFFFFFFF).copy(alpha = 0.56f * visual.alpha),
+                        color = if (dark) Color(0xFF101420).copy(alpha = 0.24f * visual.alpha)
+                        else Color(0xFFFFFFFF).copy(alpha = 0.26f * visual.alpha),
                         mode = GlassColorBlendMode.SrcOver,
                     ),
                     second = GlassColorLayer(
-                        color = visual.hue.copy(alpha = (if (dark) 0.16f else 0.11f) * visual.alpha),
+                        color = visual.hue.copy(alpha = (if (dark) 0.16f else 0.13f) * visual.alpha),
                         mode = GlassColorBlendMode.SoftLight,
                     ),
                     third = GlassColorLayer(
-                        color = visual.hue.copy(alpha = (if (dark) 0.22f else 0.14f) * visual.alpha),
+                        color = visual.hue.copy(alpha = (if (dark) 0.16f else 0.14f) * visual.alpha),
                         mode = GlassColorBlendMode.SrcOver,
                     ),
                 )
@@ -447,36 +574,57 @@ internal fun Modifier.courseCardSurface(
                 light = GlassEdgeStrokes.SmallLight,
                 dark = GlassEdgeStrokes.SmallDark,
             )
-            return this.glass(
-                backdrop = backdrop,
-                shape = shape,
-                style = glassStyle,
-                alpha = visual.alpha,
-                tint = Color.Unspecified,
-                material = glassMaterial,
-                stroke = glassStroke,
+            val bottomBloom = Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.55f to visual.hue.copy(alpha = (if (dark) 0.08f else 0.06f) * visual.alpha),
+                1f to visual.hue.copy(alpha = (if (dark) 0.20f else 0.16f) * visual.alpha),
             )
+            return this
+                .glass(
+                    backdrop = backdrop,
+                    shape = shape,
+                    style = glassStyle,
+                    alpha = visual.alpha,
+                    tint = Color.Unspecified,
+                    material = glassMaterial,
+                    stroke = glassStroke,
+                )
+                .clip(shape)
+                .background(bottomBloom)
         }
     }
 
-    // 纯色背景高性能柔光 / 轻透磨砂路径：零离屏模糊，保持 HorizontalPager 60fps 丝滑。
+    // 纯色背景高性能晶透柔光 / 轻透磨砂路径：零离屏模糊，保持 HorizontalPager 60fps 丝滑。
     val isFrosted = visual.style == COURSE_STYLE_FROSTED
-    val gradient = Brush.linearGradient(
-        colors = listOf(visual.fillTop, visual.fillBottom),
+    val bottomLitGradient = Brush.verticalGradient(
+        0f to visual.fillTop,
+        0.52f to visual.fillMid,
+        1f to visual.fillBottom,
     )
     return this
         .clip(shape)
         .background(visual.frostVeil)
-        .background(gradient)
+        .background(bottomLitGradient)
         .drawWithContent {
-            // 柔光玻璃：左上角极柔和的自然漫射光晕；轻透磨砂：极微弱的顶面雾感提亮。
-            if (visual.glowColor.alpha > 0.005f) {
-                val radius = max(size.width, size.height) * if (isFrosted) 0.95f else 1.15f
+            // 顶部极轻盈的玻璃镜面掠光（营造通透空气感，绝不闷灰）
+            if (visual.topSheen.alpha > 0.005f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to visual.topSheen,
+                        0.42f to Color.Transparent,
+                    ),
+                )
+            }
+            // 柔光玻璃底部微弱自发光晕，让色块轻盈浮起
+            if (!isFrosted && visual.alpha > 0.25f) {
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(visual.glowColor, Color.Transparent),
-                        center = Offset(size.width * 0.18f, size.height * 0.06f),
-                        radius = radius.coerceAtLeast(1f),
+                        colors = listOf(
+                            visual.hue.copy(alpha = (if (dark) 0.16f else 0.10f) * visual.alpha),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 1.05f),
+                        radius = (size.width * 1.05f).coerceAtLeast(1f),
                     ),
                 )
             }
@@ -488,9 +636,9 @@ internal fun Modifier.courseCardSurface(
             size = GlassEdgeSize.Small,
             frosted = isFrosted,
             alpha = (if (isFrosted) {
-                if (dark) 0.72f else 0.65f
+                if (dark) 0.78f else 0.72f
             } else {
-                if (dark) 0.82f else 0.72f
+                if (dark) 0.90f else 0.82f
             }) * visual.alpha,
             lightOutlineHint = visual.lightHairline,
         )
@@ -513,6 +661,7 @@ internal fun resolveCourseAccent(
     dark: Boolean,
     customTintHex: String = "",
     courseColors: Map<String, String> = emptyMap(),
+    assignedSwatchIndex: Int? = null,
 ): Color {
     val effectiveHex = customTintHex.trim().ifBlank { courseColors[key]?.trim().orEmpty() }
     if (effectiveHex.isNotBlank()) {
@@ -521,6 +670,6 @@ internal fun resolveCourseAccent(
             return if (dark) lerp(base, Color.White, 0.24f) else lerp(base, Color.Black, 0.16f)
         }
     }
-    val swatch = swatchForKey(key)
+    val swatch = assignedSwatchIndex?.let { CourseSwatches[it.mod(CourseSwatches.size)] } ?: swatchForKey(key)
     return if (dark) swatch.darkAccent else swatch.lightAccent
 }

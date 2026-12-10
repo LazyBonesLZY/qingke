@@ -80,6 +80,11 @@ data class LiveDiagnostics(
     val promotedGranted: Boolean = false,
     val exactAlarmGranted: Boolean = true,
     val batteryWhitelisted: Boolean = true,
+    /** 系统明确限制了后台活动（ActivityManager.isBackgroundRestricted）。 */
+    val backgroundRestricted: Boolean = false,
+    /** ColorOS / HyperOS / MagicOS 私有「完全允许后台行为 / 自启动」无法由标准 Android API 读取，不能误报绿勾。 */
+    val oemBackgroundUnverifiable: Boolean = false,
+    val isColorOs: Boolean = false,
     val dndGranted: Boolean = false,
 )
 
@@ -92,6 +97,9 @@ expect fun openLiveUpdateSettings()
 expect fun openExactAlarmSettings()
 
 expect fun openBatteryWhitelistSettings()
+
+/** 跳转厂商自启动管理页（ColorOS / HyperOS / MagicOS），不支持时回退至应用详情页。 */
+expect fun openAutoStartSettings()
 
 expect fun openUrl(url: String)
 

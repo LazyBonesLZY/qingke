@@ -88,16 +88,18 @@ import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.InfoCard
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
-import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.ScreenHeader
+import cn.lazzyy.qingke.ui.components.ScrollText
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DatePeriod
@@ -113,6 +115,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AccountsSync
@@ -257,7 +260,7 @@ fun MineScreen(
         }
         SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
         GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-            ReadableArrowPreference(
+            ArrowPreference(
                 title = "当前学校",
                 summary = school.label,
                 startAction = { SettingsIconBadge(MiuixIcons.Symbol.EducationTraining, Color(0xFF3482FF)) },
@@ -1111,18 +1114,21 @@ private fun DeveloperBlock(
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
     SmallTitle(text = "高级")
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        ReadableArrowPreference(
+        ArrowPreference(
             title = "自定义教务",
             summary = if (origin.isBlank()) "支持正方、强智、联奕" else "$kindLabel · $origin",
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.AppSettings, Color(0xFF6E788C)) },
             onClick = { expanded = !expanded },
         )
         ExpandPanel(visible = expanded) {
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
             ChoiceChipPanel(title = "教务类型") {
-                ChoiceChipRow(
-                    items = CustomKinds.map { (id, label) -> label to (kind == id) },
-                    onPick = { index -> kind = CustomKinds[index].first },
-                    columns = CustomKinds.size,
+                GlassSegmentedTabRow(
+                    tabs = CustomKinds.map { it.second },
+                    selectedIndex = CustomKinds.indexOfFirst { it.first == kind }.coerceAtLeast(0),
+                    onSelect = { index -> CustomKinds.getOrNull(index)?.let { kind = it.first } },
+                    backdrop = surfaceBackdrop,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -1380,7 +1386,8 @@ private fun UpdateBlock(
 }
 
 /**
- * OS4 学生身份卡：彻底移除突兀的单字姓氏圆框，采用清爽的柔光卡片 + 学校徽章 + 一键同步胶囊 + 标签化信息栏。
+ * 简洁自然的学生身份卡：单卡承载姓名、学校标签、可横向平滑滚动的专业班级与学号校区，
+ * 以及原生 Miuix 同步按钮，避免生硬分块与长文本截断。
  */
 @Composable
 private fun AccountHeader(
@@ -1397,8 +1404,15 @@ private fun AccountHeader(
     val dark = LocalQingkeDark.current
     val primary = MiuixTheme.colorScheme.primary
     val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
-    val subLine = listOf(studentId, campus).filter { it.isNotBlank() }.joinToString(" · ")
-    val details = listOf("专业" to major, "班级" to className).filter { it.second.isNotBlank() }
+    val majorClassLine = listOf(major, className)
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" · ")
+    val idCampusLine = listOf(studentId, campus)
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
 
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         Column(
@@ -1434,11 +1448,13 @@ private fun AccountHeader(
                 Spacer(Modifier.width(Space.m))
                 Column(Modifier.weight(1f)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
                         Text(
                             name,
+                            modifier = Modifier.weight(1f, fill = false),
                             style = MiuixTheme.textStyles.title3,
                             fontWeight = FontWeight.SemiBold,
                             color = MiuixTheme.colorScheme.onBackground,
@@ -1449,50 +1465,29 @@ private fun AccountHeader(
                             StatusTag(schoolLabel)
                         }
                     }
-                    if (subLine.isNotBlank()) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            subLine,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = Tone.muted(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (majorClassLine.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        ScrollText(
+                            majorClassLine,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.84f),
                         )
                     }
-                }
-            }
-            if (details.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = Inset.page, end = Inset.page, bottom = Space.m),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    details.forEach { (label, value) ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(Radius.small)
-                                .background(MiuixTheme.colorScheme.onBackground.copy(alpha = if (dark) 0.06f else 0.04f))
-                                .padding(horizontal = Space.m, vertical = Space.s),
-                        ) {
-                            Text(label, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = Tone.muted())
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                value,
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    if (idCampusLine.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        ScrollText(
+                            idCampusLine,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = Tone.muted(),
+                        )
                     }
                 }
             }
             HairlineDivider(modifier = Modifier.padding(horizontal = Inset.page))
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.m),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.s + 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -1503,63 +1498,38 @@ private fun AccountHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(Radius.pill)
-                        .background(primary.copy(alpha = if (busy) 0.08f else 0.14f))
-                        .clickable(enabled = !busy, onClick = onSync)
-                        .padding(horizontal = Space.m, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                Button(
+                    onClick = onSync,
+                    enabled = !busy,
+                    minHeight = 32.dp,
+                    minWidth = 76.dp,
+                    cornerRadius = 16.dp,
+                    colors = ButtonDefaults.buttonColors(
+                        color = primary.copy(alpha = 0.14f),
+                        disabledColor = primary.copy(alpha = 0.08f),
+                    ),
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     if (busy) {
-                        InfiniteProgressIndicator(size = 14.dp, color = primary)
+                        InfiniteProgressIndicator(size = 13.dp, color = primary)
                     } else {
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                             tint = primary,
                         )
                     }
+                    Spacer(Modifier.width(Space.xs))
                     Text(
                         if (busy) "同步中" else "立即同步",
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.SemiBold,
                         color = if (busy) primary.copy(alpha = 0.7f) else primary,
+                        maxLines = 1,
                     )
                 }
             }
         }
-    }
-}
-
-/** ArrowPreference-like row with a multiline summary and optional leading icon badge. */
-@Composable
-private fun ReadableArrowPreference(
-    title: String,
-    summary: String,
-    startAction: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = Inset.rowMin)
-            .clickable(onClick = onClick)
-            .padding(horizontal = Inset.page, vertical = Space.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (startAction != null) {
-            startAction()
-            Spacer(Modifier.width(Space.m))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.main, color = MiuixTheme.colorScheme.onBackground)
-            if (summary.isNotBlank()) {
-                Spacer(Modifier.height(Space.xs))
-                Text(summary, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
-            }
-        }
-        Spacer(Modifier.width(Space.s))
-        RowChevron()
     }
 }

@@ -250,6 +250,22 @@ class LiveTimingTest {
         assertEquals(now + 3 * LIVE_STEP_MILLIS, liveKeepaliveWakeAt(now, now + 3 * LIVE_STEP_MILLIS))
     }
 
+    @Test
+    fun activeWakeSchedulesPerMinuteTickOnAggressiveOemsAndNineMinuteCheckpointOtherwise() {
+        val start = 1_000_000L
+        val end = start + 40 * LIVE_STEP_MILLIS
+        val now = start + 15_000L
+        val timing = liveTiming(now, start, end)!!
+        // ColorOS / HyperOS / MagicOS 在活动窗口内按下一分钟文案边界精确唤醒，防止后台冻结令流体云停更。
+        assertEquals(now + timing.refreshDelayMillis, liveActiveWakeAt(now, timing, aggressiveOem = true))
+        // 非激进机型沿用 9 分钟低频校时检查点，节省唤醒配额。
+        assertEquals(now + LIVE_KEEPALIVE_CHECKPOINT_MILLIS, liveActiveWakeAt(now, timing, aggressiveOem = false))
+        // 最后不足 1 分钟时不得越过下课边界。
+        val nearEnd = end - 20_000L
+        val finalTiming = liveTiming(nearEnd, start, end)!!
+        assertEquals(end, liveActiveWakeAt(nearEnd, finalTiming, aggressiveOem = true))
+    }
+
     private val day = LocalDate(2026, 10, 5)
 
     private fun snapshot(): AppSnapshot = AppSnapshot(

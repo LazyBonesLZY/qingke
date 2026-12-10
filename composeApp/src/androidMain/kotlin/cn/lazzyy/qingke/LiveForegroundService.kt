@@ -22,12 +22,13 @@ import cn.lazzyy.qingke.data.cancelAllLiveNotifications
 import cn.lazzyy.qingke.data.dateTimeAt
 import cn.lazzyy.qingke.data.endOppoFluidCloud
 import cn.lazzyy.qingke.data.ignoreRequestFailure
-import cn.lazzyy.qingke.data.liveKeepaliveWakeAt
+import cn.lazzyy.qingke.data.isAggressiveLiveOem
+import cn.lazzyy.qingke.data.liveActiveWakeAt
 import cn.lazzyy.qingke.data.livePostFailureWake
 import cn.lazzyy.qingke.data.liveRefreshDelayMillis
 import cn.lazzyy.qingke.data.liveTiming
 import cn.lazzyy.qingke.data.nextLiveWake
-import cn.lazzyy.qingke.data.notifyLiveClass
+import cn.lazzyy.qingke.data.postLiveClassNotification
 import cn.lazzyy.qingke.data.readSnapshotStore
 import cn.lazzyy.qingke.data.refreshHomeWidgets
 import cn.lazzyy.qingke.data.resetLiveSlotState
@@ -44,15 +45,15 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * 课程实时通知后台保活与零漂移刷新服务。
+ * 课程实时通知前台刷新与零漂移保活服务。
  *
- * 刷新可靠性设计：
- * 1. 前台服务单独挂低优先保活通知，真实课程实况通知带 `setTimeoutAfter` 独立投递，
- *    避免厂商冻结前台服务后遗留负数倒计时。
- * 2. 亮屏期间同时监听 `ACTION_TIME_TICK`、`ACTION_SCREEN_ON`、`ACTION_USER_PRESENT`，
- *    系统每分钟或亮屏解锁瞬间立刻校准通知文案与进度，杜绝息屏休眠导致的倒计时慢拍。
- * 3. 灭屏/Doze 下配合 `liveKeepaliveWakeAt`（每 9 分钟兜底校时 + 上下课精确边界闹钟）
- *    自动自愈，即便前台服务被厂商回收也能在关键节点重新拉起。
+ * ColorOS / 多厂商后台刷新可靠性设计（对齐 SleepDown 实测方案）：
+ * 1. 非小米超级岛通道直接把真实的流体云/实况通知本身绑定为前台服务通知（`startForeground(slotId, liveNotification)`），
+ *    避免挂隐藏 `IMPORTANCE_MIN` 占位通知被 ColorOS 墓碑机制立刻冻结，同时消除通知栏多余的第二条静默通知。
+ * 2. 返回 `START_STICKY`：若进程在课中被厂商内存回收，系统拉起后立刻读取本地课表快照恢复流体云或在下课后自动清理。
+ * 3. 亮屏期间监听 `ACTION_TIME_TICK`、`ACTION_SCREEN_ON`、`ACTION_USER_PRESENT` 即时校时；
+ *    在 ColorOS / HyperOS / MagicOS 等激进冻结机型上，活动提醒窗口内额外用 `liveActiveWakeAt` 挂下一分钟
+ *    精确边界闹钟，即使未手动开启「完全允许后台行为」，亮屏使用手机时流体云胶囊仍能每分钟准时跳动。
  */
 class LiveForegroundService : Service() {
     // Service callbacks and loop cleanup share Main: an old loop cannot remove a newer notification.
@@ -76,6 +77,9 @@ class LiveForegroundService : Service() {
         }
     }
 
+    private fun fgsType(): Int =
+        if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+
     override fun onCreate() {
         super.onCreate()
         isRunning = true
@@ -98,23 +102,61 @@ class LiveForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        val fgsType = if (Build.VERSION.SDK_INT >= 34) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        } else 0
-        if (runCatching {
-                ServiceCompat.startForeground(this, KEEPALIVE_ID, keepaliveNotification(), fgsType)
-            }.onFailure { Log.w(TAG, "Start foreground failed", it) }.isFailure
-        ) {
-            stopSelfResult(startId)
-            return START_NOT_STICKY
+        val nowMs = System.currentTimeMillis()
+        val params = currentLiveParams(nowMs)
+        var foregroundStarted = false
+
+        if (params != null) {
+            var attached = false
+            val posted = postCurrent(nowMs, params) { id, notification ->
+                if (runCatching {
+                        ServiceCompat.startForeground(this, id, notification, fgsType())
+                    }.onFailure { Log.w(TAG, "Attach live notification to foreground failed", it) }.isSuccess
+                ) {
+                    attached = true
+                    foregroundStarted = true
+                }
+            }
+            if (!posted) {
+                if (ensureTransientForeground()) {
+                    finishLive(startId, livePostFailureWake(params.title, params.startMillis, params.endMillis))
+                } else {
+                    stopSelfResult(startId)
+                }
+                return START_NOT_STICKY
+            }
+            if (!attached) {
+                // 小米超级岛 / 焦点通知不走 ongoing FGS，立即以短暂占位完成 FGS 契约并退出。
+                if (ensureTransientForeground()) {
+                    val timing = liveTiming(nowMs, params.startMillis, params.endMillis)
+                    if (timing != null) {
+                        scheduleLiveWake(liveActiveWakeAt(nowMs, timing, isAggressiveLiveOem()))
+                    }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                }
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+            val incomingPhase = intent?.getStringExtra(EXTRA_PHASE_KEY).orEmpty()
+            if (incomingPhase.isNotBlank()) activePhaseKey = incomingPhase
+            // 首帧已在 onStartCommand 中实时绑定到前台服务，循环从下一拍开始等待。
+            restartLoop(startId, skipFirstPost = true)
+            return START_STICKY
         }
-        val incomingPhase = intent?.getStringExtra(EXTRA_PHASE_KEY).orEmpty()
-        val alreadyPosted = intent?.getBooleanExtra(EXTRA_ALREADY_POSTED, false) == true &&
-            (incomingPhase.isBlank() || incomingPhase == activePhaseKey)
-        if (incomingPhase.isNotBlank()) activePhaseKey = incomingPhase
-        restartLoop(startId, skipFirstPost = alreadyPosted)
+
+        // 无活动课程（如 START_STICKY 进程重建时已下课）：先满足 FGS 契约再干净退出。
+        if (!foregroundStarted && ensureTransientForeground()) {
+            finishLive(startId)
+        } else {
+            stopSelfResult(startId)
+        }
         return START_NOT_STICKY
     }
+
+    private fun ensureTransientForeground(): Boolean =
+        runCatching {
+            ServiceCompat.startForeground(this, KEEPALIVE_ID, transientFallbackNotification(), fgsType())
+        }.onFailure { Log.w(TAG, "Start transient foreground failed", it) }.isSuccess
 
     private fun restartLoop(startId: Int, skipFirstPost: Boolean) {
         val runGeneration = ++generation
@@ -122,26 +164,30 @@ class LiveForegroundService : Service() {
         loopJob = scope.launch { refreshLoop(runGeneration, startId, skipFirstPost = skipFirstPost) }
     }
 
-    private fun postCurrent(nowMs: Long, params: LiveParams): Boolean =
-        notifyLiveClass(
-            title = params.title,
-            detail = params.detail,
-            progress = params.progress,
-            etaMinutes = params.etaMinutes,
-            startMillis = params.startMillis,
-            endMillis = params.endMillis,
-            countdownEnabled = params.countdownEnabled,
-            nowMillis = nowMs,
-            chipMode = params.chipMode,
-            compactCourse = params.compactCourse,
-            compactRoom = params.compactRoom,
-        )
+    private fun postCurrent(
+        nowMs: Long,
+        params: LiveParams,
+        attachForeground: ((Int, Notification) -> Unit)? = null,
+    ): Boolean = postLiveClassNotification(
+        title = params.title,
+        detail = params.detail,
+        progress = params.progress,
+        etaMinutes = params.etaMinutes,
+        startMillis = params.startMillis,
+        endMillis = params.endMillis,
+        countdownEnabled = params.countdownEnabled,
+        nowMillis = nowMs,
+        chipMode = params.chipMode,
+        compactCourse = params.compactCourse,
+        compactRoom = params.compactRoom,
+        attachForeground = attachForeground,
+    )
 
-    /** 最低重要性：不进状态栏、折叠在静默区，仅用于维持前台刷新生命周期。 */
-    private fun keepaliveNotification(): Notification {
+    /** 仅在无活动课程需立刻退出、或小米超级岛退出前满足 Android startForeground 5 秒契约的短暂占位。 */
+    private fun transientFallbackNotification(): Notification {
         getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(KEEPALIVE_CHANNEL, "上课提醒后台刷新", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "上课期间实时刷新倒计时与进度，关闭此渠道显示不影响课程通知"
+            NotificationChannel(KEEPALIVE_CHANNEL, "上课提醒状态同步", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "仅在状态切换瞬间用于同步课程提醒"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -149,7 +195,7 @@ class LiveForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, KEEPALIVE_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_live)
-            .setContentTitle("上课实况正在同步")
+            .setContentTitle("正在同步上课提醒")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -176,12 +222,22 @@ class LiveForegroundService : Service() {
 
                 if (skipPost) {
                     skipPost = false
-                } else if (!postCurrent(nowMs, params)) {
-                    failureWake = livePostFailureWake(params.title, params.startMillis, params.endMillis)
-                    return
+                } else {
+                    val posted = postCurrent(nowMs, params) { id, notification ->
+                        try {
+                            ServiceCompat.startForeground(this@LiveForegroundService, id, notification, fgsType())
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Refresh foreground live notification failed", error)
+                        }
+                    }
+                    if (!posted) {
+                        failureWake = livePostFailureWake(params.title, params.startMillis, params.endMillis)
+                        return
+                    }
                 }
-                // 安排精确边界 + 9 分钟保活校时闹钟，防止厂商冻结 FGS 导致长时间停滞。
-                scheduleLiveWake(liveKeepaliveWakeAt(nowMs, timing.deadlineMillis))
+                // 激进后台冻结机型（ColorOS/HyperOS/MagicOS）按下一分钟文案边界挂单次闹钟兜底，
+                // 即使未开启「完全允许后台行为」，亮屏使用期间流体云依然每分钟准时刷新。
+                scheduleLiveWake(liveActiveWakeAt(nowMs, timing, isAggressiveLiveOem()))
                 // 临近上下课边界 2 分钟内短暂持锁，保证阶段切换准时无负倒数。
                 if (timing.remainingMillis - timing.refreshDelayMillis < EDGE_HOLD_MILLIS) {
                     wakeLock?.acquire(timing.remainingMillis + 10_000L)
@@ -249,7 +305,7 @@ class LiveForegroundService : Service() {
     companion object {
         private const val TAG = "QingkeLive"
         private const val EDGE_HOLD_MILLIS = 2 * LIVE_STEP_MILLIS
-        private const val KEEPALIVE_ID = LIVE_ID + 1
+        private const val KEEPALIVE_ID = LIVE_ID + 2
         private const val KEEPALIVE_CHANNEL = "qingke_live_keepalive"
         private const val EXTRA_ALREADY_POSTED = "already_posted"
         private const val EXTRA_PHASE_KEY = "phase_key"

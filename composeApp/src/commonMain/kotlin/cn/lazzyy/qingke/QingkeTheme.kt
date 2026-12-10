@@ -80,46 +80,41 @@ fun QingkeTheme(
     val customBg = settings.backgroundMode != BACKGROUND_SYSTEM && backgroundImage != null
     val uiScale = settings.uiScale.coerceIn(0.7f, 1.4f)
     val lightColors = remember(customBg) {
-        // 把 surface/background 拉到 0.72/0.78，让壁纸/自定义图真正透出来；
-        // container 稍高一点（0.80），保证卡片/输入框仍可读。
-        val surfaceAlpha = if (customBg) 0.72f else 1f
-        val backgroundAlpha = if (customBg) 0.78f else 1f
-        val containerAlpha = if (customBg) 0.80f else 1f
+        // 壁纸模式下让 surface/background 透明，交由 wallpaperBlur 与 wallpaperDim 精准控光，
+        // 彻底避免在壁纸上再盖一层 70% 不透明灰白幕布导致壁纸发闷发灰；
+        // 卡片容器保持通透半透明，让玻璃与磨砂组件呈现真实层次。
+        val containerAlpha = if (customBg) 0.72f else 1f
         lightColorScheme(
             primary = Color(0xFF3482FF),
             onPrimary = Color(0xFFFFFFFF),
-            surface = Color(0xFFF7F7F7).copy(alpha = surfaceAlpha),
-            onSurface = Color(0xFF000000),
+            // 保留浅色 RGB 以确保 Miuix Glass 组件按 surface.luminance() 正确判定为浅色玻璃，alpha=0 透出壁纸。
+            surface = if (customBg) Color(0xFFF4F6FA).copy(alpha = 0f) else Color(0xFFF4F6FA),
+            onSurface = Color(0xFF0E131D),
             surfaceContainer = Color(0xFFFFFFFF).copy(alpha = containerAlpha),
-            onBackground = Color(0xFF000000),
-            background = Color(0xFFF7F7F7).copy(alpha = backgroundAlpha),
-            secondaryVariant = Color(0xFFF0F0F0).copy(alpha = containerAlpha),
-            onSecondaryVariant = Color(0xFF303030),
-            // 次要文字（Tone.muted）。miuix 默认 0xFF959595 在白卡上只有约 3:1，
-            // 13sp 的说明字读起来发虚；压到 0xFF737373，白底约 4.7:1、F7 底约 4.4:1。
-            onSurfaceContainerVariant = Color(0xFF737373),
-            outline = Color(0xFFD9D9D9),
+            onBackground = Color(0xFF0E131D),
+            background = if (customBg) Color(0xFFF4F6FA).copy(alpha = 0f) else Color(0xFFF4F6FA),
+            secondaryVariant = Color(0xFFECEFF5).copy(alpha = containerAlpha),
+            onSecondaryVariant = Color(0xFF2B3140),
+            onSurfaceContainerVariant = Color(0xFF6B7280),
+            outline = Color(0xFFD6DBE4),
         )
     }
     val darkColors = remember(customBg) {
-        // 深色下背景更暗，alpha 再压一点让壁纸仍有存在感。
-        val surfaceAlpha = if (customBg) 0.70f else 1f
-        val backgroundAlpha = if (customBg) 0.76f else 1f
-        val containerAlpha = if (customBg) 0.78f else 1f
+        // 深色采用纯粹冷调黑曜石基底（#000000 / #141519），彻底替代偏灰偏闷的 #121212/#1E1E1E，
+        // 令柔光玻璃与轻透磨砂色块澄澈通透、不发泥浊。
+        val containerAlpha = if (customBg) 0.56f else 1f
         darkColorScheme(
-            primary = Color(0xFF5B9DFF),
-            onPrimary = Color(0xFF001A40),
-            surface = Color(0xFF121212).copy(alpha = surfaceAlpha),
-            onSurface = Color(0xFFF2F2F2),
-            surfaceContainer = Color(0xFF1E1E1E).copy(alpha = containerAlpha),
-            onBackground = Color(0xFFF2F2F2),
-            background = Color(0xFF121212).copy(alpha = backgroundAlpha),
-            secondaryVariant = Color(0xFF2A2A2A).copy(alpha = containerAlpha),
-            onSecondaryVariant = Color(0xFFE0E0E0),
-            // miuix 默认 0xFF737373 在 0xFF1E1E1E 卡片上只有约 3.5:1，深色下次要文字几乎看不清；
-            // 提到 0xFF8C8C8C：卡片上约 5:1、背景上约 5.6:1，仍明显弱于正文 0xFFF2F2F2。
-            onSurfaceContainerVariant = Color(0xFF8C8C8C),
-            outline = Color(0xFF3A3A3A),
+            primary = Color(0xFF5DA0FF),
+            onPrimary = Color(0xFF001B44),
+            surface = if (customBg) Color.Transparent else Color(0xFF000000),
+            onSurface = Color(0xFFF5F7FA),
+            surfaceContainer = Color(0xFF14161B).copy(alpha = containerAlpha),
+            onBackground = Color(0xFFF5F7FA),
+            background = if (customBg) Color.Transparent else Color(0xFF000000),
+            secondaryVariant = Color(0xFF1F222A).copy(alpha = containerAlpha),
+            onSecondaryVariant = Color(0xFFE3E7F0),
+            onSurfaceContainerVariant = Color(0xFF8E95A4),
+            outline = Color(0xFF2B2F3A),
         )
     }
     val controller = remember(customBg, schemeMode) {
@@ -166,18 +161,17 @@ fun QingkeTheme(
                             contentScale = ContentScale.Crop,
                         )
                         val dim = settings.resolvedWallpaperDim()
-                        val scrim = if (dark) Color.Black.copy(alpha = dim) else Color.White.copy(alpha = (dim * 0.85f).coerceAtMost(0.55f))
+                        val scrim = if (dark) {
+                            Color(0xFF06080E).copy(alpha = dim)
+                        } else {
+                            Color.White.copy(alpha = (dim * 0.72f).coerceAtMost(0.45f))
+                        }
                         if (dim > 0.005f) {
                             Box(Modifier.fillMaxSize().background(scrim))
                         }
-                    }
-                    val surfaceColor = MiuixTheme.colorScheme.surface
-                    val overlaySurface = if (customBg) {
-                        surfaceColor.copy(alpha = if (dark) 0.70f else 0.72f)
                     } else {
-                        surfaceColor
+                        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface))
                     }
-                    Box(Modifier.fillMaxSize().background(overlaySurface))
                 }
                 content()
             }

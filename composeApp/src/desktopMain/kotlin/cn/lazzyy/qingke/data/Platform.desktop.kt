@@ -217,4 +217,6 @@ actual fun openExactAlarmSettings() = Unit
 
 actual fun openBatteryWhitelistSettings() = Unit
 
+actual fun openAutoStartSettings() = Unit
+
 internal actual fun livePostFailureWake(title: String, startMillis: Long, endMillis: Long): Long = endMillis

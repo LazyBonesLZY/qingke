@@ -112,8 +112,10 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.assignTimetableCourseSwatches
 import cn.lazzyy.qingke.ui.components.courseCardSurface
 import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
@@ -122,10 +124,12 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -133,6 +137,8 @@ import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -637,191 +643,141 @@ private fun TimetableTopBar(
 ) {
     val isCurrent = week == currentWeek
     val canReturn = currentWeek in weekLo..weekHi && !isCurrent
-    val dark = LocalQingkeDark.current
-    val surface = MiuixTheme.colorScheme.surfaceContainerHigh
-    val outline = MiuixTheme.colorScheme.outline.copy(alpha = if (dark) 0.28f else 0.18f)
+    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
+    val primary = MiuixTheme.colorScheme.primary
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Inset.page),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.xs + 2.dp),
             ) {
                 Text(
                     "第${week}周",
-                    fontSize = 23.sp,
-                    lineHeight = 27.sp,
+                    fontSize = 21.sp,
+                    lineHeight = 25.sp,
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onBackground,
                     maxLines = 1,
+                    softWrap = false,
                 )
                 if (isCurrent) {
                     StatusTag("本周")
                 } else if (canReturn) {
-                    PillAction("回到本周", onReturnCurrentWeek)
+                    PillAction(
+                        text = "回本周",
+                        onClick = onReturnCurrentWeek,
+                        modifier = Modifier.semantics { contentDescription = "回到本周" },
+                    )
                 }
             }
-            Spacer(Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (!wide) {
+                    GlassSegmentedTabRow(
+                        tabs = listOf("周", "月"),
+                        selectedIndex = mode,
+                        onSelect = onModeChange,
+                        backdrop = surfaceBackdrop,
+                        modifier = Modifier.width(104.dp),
+                        height = 32.dp,
+                    )
+                }
+                GlassIconButton(
+                    onClick = onSearch,
+                    backdrop = surfaceBackdrop,
+                    size = 32.dp,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
+                        contentDescription = "搜索",
+                        modifier = Modifier.size(16.dp),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+                GlassIconButton(
+                    onClick = onAddCourse,
+                    backdrop = surfaceBackdrop,
+                    size = 32.dp,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
+                        contentDescription = "加课",
+                        modifier = Modifier.size(16.dp),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 buildString {
                     append(range)
                     if (sessions > 0) append(" · ").append(sessions).append(" 节")
                 },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = Space.s),
                 style = MiuixTheme.textStyles.footnote1,
                 fontSize = 12.sp,
                 color = Tone.muted(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (!wide) {
-                CompactModePill(
-                    mode = mode,
-                    onSelect = onModeChange,
-                )
-            }
             if (wide || mode == 0) {
-                val weekendBg by animateColorAsState(
-                    targetValue = if (showWeekend) MiuixTheme.colorScheme.primary.copy(alpha = 0.16f) else surface,
-                    animationSpec = QingkeMotion.colorSpring(),
-                    label = "weekend-pill-bg",
-                )
-                val weekendInk by animateColorAsState(
-                    targetValue = if (showWeekend) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                    animationSpec = QingkeMotion.colorSpring(),
-                    label = "weekend-pill-ink",
-                )
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .clip(Radius.pill)
-                        .background(weekendBg)
-                        .border(0.6.dp, if (showWeekend) MiuixTheme.colorScheme.primary.copy(alpha = 0.35f) else outline, Radius.pill)
-                        .clickable(onClick = onToggleWeekend)
-                        .padding(horizontal = 10.dp)
-                        .semantics { contentDescription = if (showWeekend) "隐藏周末" else "显示周末" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when {
-                            showWeekend -> "7天"
-                            weekendSessions > 0 -> "周末+$weekendSessions"
-                            else -> "5天"
-                        },
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = weekendInk,
-                        maxLines = 1,
-                    )
+                val weekendLabel = when {
+                    showWeekend -> "7天视图"
+                    weekendSessions > 0 -> "周末+$weekendSessions"
+                    else -> "5天视图"
                 }
-            }
-            TopBarCircleAction(
-                symbol = MiuixIcons.Symbol.Search,
-                contentDescription = "搜索",
-                surface = surface,
-                outline = outline,
-                onClick = onSearch,
-            )
-            TopBarCircleAction(
-                symbol = MiuixIcons.Symbol.Add,
-                contentDescription = "加课",
-                surface = surface,
-                outline = outline,
-                onClick = onAddCourse,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactModePill(
-    mode: Int,
-    onSelect: (Int) -> Unit,
-) {
-    val dark = LocalQingkeDark.current
-    val surface = MiuixTheme.colorScheme.surfaceContainerHigh
-    val outline = MiuixTheme.colorScheme.outline.copy(alpha = if (dark) 0.28f else 0.18f)
-    val primary = MiuixTheme.colorScheme.primary
-    Row(
-        modifier = Modifier
-            .height(32.dp)
-            .clip(Radius.pill)
-            .background(surface)
-            .border(0.6.dp, outline, Radius.pill)
-            .padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        listOf("周", "月").forEachIndexed { idx, label ->
-            val selected = mode == idx
-            val bg by animateColorAsState(
-                targetValue = if (selected) primary else Color.Transparent,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "mode-pill-bg-$idx",
-            )
-            val ink by animateColorAsState(
-                targetValue = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "mode-pill-ink-$idx",
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clip(Radius.pill)
-                    .background(bg)
-                    .clickable { onSelect(idx) }
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = ink,
-                    maxLines = 1,
+                TextButton(
+                    text = weekendLabel,
+                    onClick = onToggleWeekend,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (showWeekend) "隐藏周末" else "显示周末"
+                    },
+                    minWidth = 44.dp,
+                    minHeight = 24.dp,
+                    cornerRadius = 12.dp,
+                    colors = if (showWeekend || weekendSessions > 0) {
+                        ButtonDefaults.textButtonColors(
+                            color = primary.copy(alpha = 0.14f),
+                            textColor = primary,
+                        )
+                    } else {
+                        ButtonDefaults.textButtonColors(
+                            color = MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                            textColor = Tone.muted(),
+                        )
+                    },
+                    insideMargin = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                    textStyle = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
                 )
             }
         }
     }
 }
 
-@Composable
-private fun TopBarCircleAction(
-    symbol: top.yukonga.miuix.kmp.symbol.VariableSymbol,
-    contentDescription: String,
-    surface: Color,
-    outline: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(surface)
-            .border(0.6.dp, outline, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = rememberSymbolPainter(symbol),
-            contentDescription = contentDescription,
-            modifier = Modifier.size(16.dp),
-            tint = MiuixTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-/** 紧凑单行周次快切条：左侧上一周、中间横滑周次胶囊、右侧下一周，整体仅占 34dp。 */
+/** 紧凑单行周次快切条：原生 Miuix IconButton 左右切换，中间横滑胶囊严格裁切防撞箭头。 */
 @Composable
 private fun CompactWeekStrip(
     week: Int,
@@ -839,16 +795,15 @@ private fun CompactWeekStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = Space.s, end = Space.s, top = Space.xs)
+            .padding(start = Space.xs, end = Space.xs, top = Space.xs)
             .height(34.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .clickable(enabled = week > weekLo, onClick = onPrev),
-            contentAlignment = Alignment.Center,
+        IconButton(
+            onClick = onPrev,
+            enabled = week > weekLo,
+            minWidth = 32.dp,
+            minHeight = 32.dp,
         ) {
             DirectionalSymbolIcon(
                 symbol = MiuixIcons.Symbol.ChevronBackward,
@@ -857,9 +812,11 @@ private fun CompactWeekStrip(
                 tint = if (week > weekLo) MiuixTheme.colorScheme.onBackground else Tone.muted().copy(alpha = 0.35f),
             )
         }
+        Spacer(Modifier.width(2.dp))
         Row(
             modifier = Modifier
                 .weight(1f)
+                .clipToBounds()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = Space.xs),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -901,12 +858,12 @@ private fun CompactWeekStrip(
                 )
             }
         }
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .clickable(enabled = week < weekHi, onClick = onNext),
-            contentAlignment = Alignment.Center,
+        Spacer(Modifier.width(2.dp))
+        IconButton(
+            onClick = onNext,
+            enabled = week < weekHi,
+            minWidth = 32.dp,
+            minHeight = 32.dp,
         ) {
             DirectionalSymbolIcon(
                 symbol = MiuixIcons.Symbol.ChevronForward,
@@ -1177,6 +1134,9 @@ private fun ColumnScope.WeekGrid(
     val dayColumns = remember(slots, monday, settings, today, adjust) {
         visibleDays.map { weekday -> slots.forDate(monday.plus(DatePeriod(days = weekday - 1)), settings, today, adjust) }
     }
+    val courseSwatchMap = remember(slots, blocks, settings.courseColors) {
+        assignTimetableCourseSwatches(slots, blocks, settings.courseColors)
+    }
     val dayMarks = remember(monday, holidays, settings, adjust, today) {
         visibleDays.map { weekday ->
             val date = monday.plus(DatePeriod(days = weekday - 1))
@@ -1404,6 +1364,7 @@ private fun ColumnScope.WeekGrid(
                                         emptyList()
                                     }
                                     val runHeight = blockHeight * run.span + cellGap * (run.span - 1)
+                                    val firstKey = run.slots.firstOrNull()?.courseKey()
                                     WeekCell(
                                         slots = run.slots,
                                         ghostSlots = ghosts,
@@ -1411,6 +1372,7 @@ private fun ColumnScope.WeekGrid(
                                         aliases = aliases,
                                         roomAliases = settings.roomAliases,
                                         settings = settings,
+                                        assignedSwatchIndex = firstKey?.let { courseSwatchMap[it] },
                                         compact = compact,
                                         fiveDayMode = fiveDayMode,
                                         cellHeight = runHeight,
@@ -1432,8 +1394,8 @@ private fun ColumnScope.WeekGrid(
                 BlurColors(
                     blendColors = listOf(
                         BlendColorEntry(
-                            color = if (dark) Color(0xFF181A20).copy(alpha = 0.52f)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.62f),
+                            color = if (dark) Color(0xFF0E1118).copy(alpha = 0.22f)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.28f),
                             mode = BlurBlendMode.SrcOver,
                         ),
                     ),
@@ -1446,7 +1408,7 @@ private fun ColumnScope.WeekGrid(
                     .textureBlur(
                         backdrop = surfaceBackdrop,
                         shape = gridShape,
-                        blurRadius = 24f,
+                        blurRadius = 12f,
                         noiseCoefficient = BlurDefaults.NoiseCoefficient,
                         colors = sheetColors,
                     )
@@ -1455,7 +1417,7 @@ private fun ColumnScope.WeekGrid(
                         dark = dark,
                         size = GlassEdgeSize.Big,
                         frosted = true,
-                        alpha = if (dark) 0.65f else 0.45f,
+                        alpha = if (dark) 0.55f else 0.42f,
                     )
                     .padding(inside),
                 content = gridBody,
@@ -1486,6 +1448,7 @@ private fun WeekCell(
     aliases: Map<String, String>,
     roomAliases: Map<String, String>,
     settings: AppSettings,
+    assignedSwatchIndex: Int? = null,
     compact: Boolean = false,
     fiveDayMode: Boolean = false,
     cellHeight: Dp = WeekCellHeightFiveDay,
@@ -1555,6 +1518,7 @@ private fun WeekCell(
         key = first.courseKey(),
         dark = dark,
         backdrop = MiuixTheme.colorScheme.surfaceContainer,
+        assignedSwatchIndex = assignedSwatchIndex,
     )
     val ink = visual.defaultInk
     val nameSize = when {
@@ -1574,14 +1538,16 @@ private fun WeekCell(
         ?: aliases[first.courseName]?.trim()?.takeIf { it.isNotBlank() }
     val displayTitle = customAlias ?: first.courseName.trim()
     val room = compactRoomName(first.room, roomAliases)
-    val showTeacher = fiveDayMode && cellHeight >= 76.dp && first.teacher.isNotBlank()
+    val totalDistinct = slots.distinctBy { it.courseKey() }.size
+    val showTeacher = fiveDayMode && cellHeight >= 80.dp && first.teacher.isNotBlank()
+    val hasFooter = room.isNotBlank() || showTeacher || (!fiveDayMode && totalDistinct > 1)
     val maxNameLines = when {
-        cellHeight >= 110.dp -> 4
-        cellHeight >= 76.dp -> if (showTeacher) 2 else 3
-        cellHeight >= 58.dp -> 2
+        cellHeight >= 112.dp -> 4
+        cellHeight >= 82.dp -> if (showTeacher) 2 else 3
+        cellHeight >= 46.dp -> 2
+        hasFooter -> 1
         else -> 2
     }
-    val totalDistinct = slots.distinctBy { it.courseKey() }.size
     val isFrosted = visual.style == COURSE_STYLE_FROSTED && !visual.exactSolid
     val padH = if (fiveDayMode) 6.dp else if (compact) 2.5.dp else 3.5.dp
     val padV = if (fiveDayMode) 5.dp else if (compact) 3.dp else 4.dp
@@ -1593,7 +1559,7 @@ private fun WeekCell(
             .padding(horizontal = padH, vertical = padV),
     ) {
         if (fiveDayMode) {
-            // 五列宽卡：顶对齐排布完整课程名，底部锚定教室与老师；轻透磨砂模式下附带细色条保持一眼辨识。
+            // 五列宽卡：标题与「N门」同行并列永不重叠；底部锚定教室与教师。
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isFrosted) {
                     Box(
@@ -1602,7 +1568,7 @@ private fun WeekCell(
                             .fillMaxHeight()
                             .padding(vertical = 1.dp)
                             .clip(Radius.pill)
-                            .background(visual.accent.copy(alpha = if (dark) 0.85f else 0.78f)),
+                            .background(visual.accent.copy(alpha = if (dark) 0.88f else 0.82f)),
                     )
                     Spacer(Modifier.width(4.5.dp))
                 }
@@ -1613,6 +1579,7 @@ private fun WeekCell(
                 ) {
                     Text(
                         displayTitle,
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                         fontSize = nameSize,
                         lineHeight = nameSize * 1.18f,
                         fontWeight = FontWeight.SemiBold,
@@ -1621,25 +1588,52 @@ private fun WeekCell(
                         maxLines = maxNameLines,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (room.isNotBlank() || showTeacher) {
+                    if (room.isNotBlank() || showTeacher || totalDistinct > 1) {
+                        Spacer(Modifier.height(2.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            if (room.isNotBlank()) {
-                                Text(
-                                    "@$room",
-                                    fontSize = metaSize,
-                                    lineHeight = metaSize * 1.15f,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isFrosted) visual.accent.copy(alpha = if (dark) 0.92f else 0.86f) else ink.copy(alpha = 0.80f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            if (room.isNotBlank() || totalDistinct > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    if (room.isNotBlank()) {
+                                        Text(
+                                            "@$room",
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = metaSize,
+                                            lineHeight = metaSize * 1.15f,
+                                            fontWeight = FontWeight.Medium,
+                                            color = visual.metaInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                    if (totalDistinct > 1) {
+                                        Text(
+                                            "${totalDistinct}门",
+                                            modifier = Modifier
+                                                .clip(Radius.pill)
+                                                .background(ink.copy(alpha = 0.14f))
+                                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                            fontSize = GridType.metaSevenCompact,
+                                            lineHeight = GridType.metaSevenCompact * 1.2f,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ink,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
                             }
                             if (showTeacher) {
                                 Text(
                                     first.teacher,
                                     fontSize = (metaSize.value - 0.5f).sp,
                                     lineHeight = metaSize * 1.1f,
-                                    color = ink.copy(alpha = 0.60f),
+                                    color = ink.copy(alpha = 0.62f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1649,20 +1643,23 @@ private fun WeekCell(
                 }
             }
         } else {
-            // 七列全周卡：紧凑居中/顶对齐兼顾多行课名与教室。
+            // 七列全周卡：紧凑居中，多门标识排入底部或独立行，绝不叠盖课程标题。
             Column(
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     if (isFrosted) {
                         Box(
                             modifier = Modifier
                                 .width(14.dp)
                                 .height(2.dp)
                                 .clip(Radius.pill)
-                                .background(visual.accent.copy(alpha = if (dark) 0.85f else 0.78f)),
+                                .background(visual.accent.copy(alpha = if (dark) 0.88f else 0.82f)),
                         )
                         Spacer(Modifier.height(2.dp))
                     }
@@ -1677,33 +1674,25 @@ private fun WeekCell(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (room.isNotBlank()) {
+                if (room.isNotBlank() || totalDistinct > 1) {
+                    Spacer(Modifier.height(1.dp))
+                    val bottomText = when {
+                        totalDistinct > 1 && room.isNotBlank() -> "$room·${totalDistinct}门"
+                        totalDistinct > 1 -> "${totalDistinct}门"
+                        else -> room
+                    }
                     Text(
-                        room,
+                        bottomText,
                         fontSize = metaSize,
                         lineHeight = metaSize * 1.15f,
-                        color = if (isFrosted) visual.accent.copy(alpha = if (dark) 0.92f else 0.86f) else ink.copy(alpha = 0.78f),
+                        fontWeight = if (totalDistinct > 1) FontWeight.SemiBold else FontWeight.Medium,
+                        color = visual.metaInk,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-        }
-        if (totalDistinct > 1) {
-            Text(
-                "${totalDistinct}门",
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .clip(Radius.pill)
-                    .background(ink.copy(alpha = 0.16f))
-                    .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                fontSize = GridType.metaSevenCompact,
-                lineHeight = GridType.metaSevenCompact * 1.2f,
-                fontWeight = FontWeight.SemiBold,
-                color = ink,
-                maxLines = 1,
-            )
         }
     }
 }

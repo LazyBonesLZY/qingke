@@ -56,6 +56,23 @@ internal fun liveKeepaliveWakeAt(nowMillis: Long, deadlineMillis: Long): Long {
     }
 }
 
+/**
+ * 活动实况窗口内的下一次闹钟唤醒时刻：
+ * - 在 ColorOS / HyperOS / MagicOS 等会冻结后台协程的机型上，若用户未开启「完全允许后台行为」，
+ *   前台服务内的 coroutine delay 会停摆；此时在有课倒计时/进度条显示期间按「下一分钟文案变化边界」
+ *   挂单次精确闹钟（亮屏状态下可每分钟准时唤醒刷新流体云，深息屏 Doze 下系统自动节流省电）。
+ * - 无活动实况通知时完全不安排此类唤醒。
+ */
+internal fun liveActiveWakeAt(
+    nowMillis: Long,
+    timing: LiveTiming,
+    aggressiveOem: Boolean,
+): Long {
+    if (!aggressiveOem) return liveKeepaliveWakeAt(nowMillis, timing.deadlineMillis)
+    val nextTick = nowMillis + timing.refreshDelayMillis.coerceAtLeast(1_000L)
+    return minOf(nextTick, timing.deadlineMillis)
+}
+
 internal fun liveTiming(nowMillis: Long, startMillis: Long, endMillis: Long): LiveTiming? {
     if (endMillis <= startMillis || nowMillis >= endMillis) return null
     val inClass = nowMillis >= startMillis

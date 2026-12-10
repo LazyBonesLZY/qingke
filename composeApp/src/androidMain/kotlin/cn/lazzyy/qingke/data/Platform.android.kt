@@ -317,32 +317,122 @@ internal fun canScheduleExact(ctx: android.content.Context): Boolean {
     return ctx.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
 }
 
+private fun isBackgroundRestricted(ctx: android.content.Context): Boolean =
+    if (Build.VERSION.SDK_INT >= 28) {
+        runCatching {
+            ctx.getSystemService(android.app.ActivityManager::class.java)?.isBackgroundRestricted == true
+        }.getOrDefault(false)
+    } else false
+
 private fun isBatteryWhitelisted(ctx: android.content.Context): Boolean =
-    ctx.getSystemService(android.os.PowerManager::class.java)
-        ?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+    !isBackgroundRestricted(ctx) &&
+        ctx.getSystemService(android.os.PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+
+internal fun isAggressiveLiveOem(): Boolean =
+    LiveAndroidBackend.rom() in setOf(LiveRom.COLOROS, LiveRom.HYPEROS, LiveRom.HONOR)
 
 actual fun liveKeepaliveStatus(): String {
     val ctx = QingkeApp.app
+    val rom = LiveAndroidBackend.rom()
+    val restricted = isBackgroundRestricted(ctx)
     val whitelisted = isBatteryWhitelisted(ctx)
     val exact = canScheduleExact(ctx)
+    if (rom == LiveRom.COLOROS) {
+        return when {
+            restricted || !whitelisted -> "后台受限：请进入耗电管理设为「完全允许后台行为」并开启自启动"
+            !exact -> "请授予精确闹钟权限，并在耗电管理确认「完全允许后台行为」"
+            else -> "ColorOS 无法自动检测「完全允许后台行为」，请点此核对耗电管理与自启动，否则后台流体云会停更"
+        }
+    }
+    if (rom == LiveRom.HYPEROS || rom == LiveRom.HONOR) {
+        return when {
+            restricted || !whitelisted -> "后台省电策略受限，请前往应用详情设为「无限制」并允许后台活动"
+            !exact -> "请授予精确闹钟权限，并确认系统已允许自启动与后台运行"
+            else -> "标准白名单与精确闹钟已就绪；若后台停更请核对厂商「无限制 / 允许后台活动」"
+        }
+    }
     return when {
         whitelisted && exact -> "电池白名单与精确闹钟均已就绪"
         !whitelisted && !exact -> "建议开启电池白名单与精确闹钟，避免后台倒计时停滞"
-        !whitelisted -> "精确闹钟已就绪；开启电池白名单可防止厂商冻结刷新"
+        !whitelisted -> "精确闹钟已就绪；开启电池白名单可防止系统冻结刷新"
         else -> "电池白名单已就绪；建议授予精确闹钟权限保证准点换课"
     }
 }
 
-actual fun openBatteryWhitelistSettings() {
-    val ctx = QingkeApp.app
-    val white = Intent(
-        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+private fun openAppDetailsSettings(ctx: android.content.Context) {
+    val details = Intent(
+        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         android.net.Uri.parse("package:${ctx.packageName}"),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (runCatching { ctx.startActivity(white) }.isSuccess) return
-    val fallback = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    ignoreRequestFailure { ctx.startActivity(fallback) }
+    ignoreRequestFailure { ctx.startActivity(details) }
+}
+
+actual fun openBatteryWhitelistSettings() {
+    val ctx = QingkeApp.app
+    // ColorOS 上 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 不会打开「完全允许后台行为」，
+    // 直接跳转应用详情页最稳妥（用户可直达「耗电管理 → 完全允许后台行为」与自启动）。
+    if (LiveAndroidBackend.rom() == LiveRom.COLOROS) {
+        openAppDetailsSettings(ctx)
+        return
+    }
+    if (!isBatteryWhitelisted(ctx)) {
+        val white = Intent(
+            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            android.net.Uri.parse("package:${ctx.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { ctx.startActivity(white) }.isSuccess) return
+    }
+    openAppDetailsSettings(ctx)
+}
+
+actual fun openAutoStartSettings() {
+    val ctx = QingkeApp.app
+    val candidates = when (LiveAndroidBackend.rom()) {
+        LiveRom.COLOROS -> listOf(
+            Intent("com.oplus.battery.permission.startup.StartupAppListActivity")
+                .setPackage("com.oplus.battery"),
+            Intent().setComponent(
+                ComponentName(
+                    "com.oplus.battery",
+                    "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity",
+                ),
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.coloros.safecenter",
+                    "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+                ),
+            ),
+        )
+        LiveRom.HYPEROS -> listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                ),
+            ),
+        )
+        LiveRom.HONOR -> listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.hihonor.systemmanager",
+                    "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+                ),
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.huawei.systemmanager",
+                    "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+                ),
+            ),
+        )
+        LiveRom.AOSP -> emptyList()
+    }
+    for (intent in candidates) {
+        if (runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
+    openAppDetailsSettings(ctx)
 }
 
 actual fun openExactAlarmSettings() {
@@ -354,15 +444,15 @@ actual fun openExactAlarmSettings() {
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { ctx.startActivity(exact) }.isSuccess) return
     }
-    val details = Intent(
-        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        android.net.Uri.parse("package:${ctx.packageName}"),
-    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    ignoreRequestFailure { ctx.startActivity(details) }
+    openAppDetailsSettings(ctx)
 }
 
 actual fun openKeepaliveSettings() {
     val ctx = QingkeApp.app
+    if (LiveAndroidBackend.rom() == LiveRom.COLOROS) {
+        openAppDetailsSettings(ctx)
+        return
+    }
     if (!isBatteryWhitelisted(ctx)) {
         openBatteryWhitelistSettings()
         return
@@ -371,11 +461,7 @@ actual fun openKeepaliveSettings() {
         openExactAlarmSettings()
         return
     }
-    val details = Intent(
-        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        android.net.Uri.parse("package:${ctx.packageName}"),
-    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    ignoreRequestFailure { ctx.startActivity(details) }
+    openAppDetailsSettings(ctx)
 }
 
 actual fun openLiveUpdateSettings() {
@@ -449,6 +535,9 @@ actual fun liveDiagnostics(): LiveDiagnostics {
         runCatching { nm?.canPostPromotedNotifications() == true }.getOrDefault(false)
     val rom = LiveAndroidBackend.rom()
     val mode = nm?.let { LiveAndroidBackend.detect(ctx, it).first } ?: LivePresentation.STANDARD
+    val restricted = isBackgroundRestricted(ctx)
+    val whitelisted = isBatteryWhitelisted(ctx)
+    val aggressiveOem = rom in setOf(LiveRom.COLOROS, LiveRom.HYPEROS, LiveRom.HONOR)
     return LiveDiagnostics(
         romLabel = LiveAndroidBackend.romDisplayName(rom),
         channelLabel = LiveAndroidBackend.channelLabel(mode),
@@ -456,7 +545,10 @@ actual fun liveDiagnostics(): LiveDiagnostics {
         promotedSupported = promotedSupported,
         promotedGranted = promotedGranted,
         exactAlarmGranted = canScheduleExact(ctx),
-        batteryWhitelisted = isBatteryWhitelisted(ctx),
+        batteryWhitelisted = whitelisted,
+        backgroundRestricted = restricted,
+        oemBackgroundUnverifiable = aggressiveOem && whitelisted,
+        isColorOs = rom == LiveRom.COLOROS,
         dndGranted = hasDndPolicyAccess(),
     )
 }
@@ -724,7 +816,7 @@ internal fun buildLiveNotification(
     return notification
 }
 
-/** 发一条 Live 通知（前台服务路径也走 buildLiveNotification）。 */
+/** 发一条 Live 通知（应用主循环与后台广播路径入口）。 */
 actual fun notifyLiveClass(
     title: String,
     detail: String,
@@ -737,6 +829,39 @@ actual fun notifyLiveClass(
     chipMode: String,
     compactCourse: String,
     compactRoom: String,
+): Boolean = postLiveClassNotification(
+    title = title,
+    detail = detail,
+    progress = progress,
+    etaMinutes = etaMinutes,
+    startMillis = startMillis,
+    endMillis = endMillis,
+    countdownEnabled = countdownEnabled,
+    nowMillis = nowMillis,
+    chipMode = chipMode,
+    compactCourse = compactCourse,
+    compactRoom = compactRoom,
+    attachForeground = null,
+)
+
+/**
+ * 内部实况投递核心：支持由 [LiveForegroundService] 传入 [attachForeground] 将真实流体云/实况通知
+ * 直接绑定为前台服务通知（与 SleepDown 一致：先发布并绑定新槽位，再取消旧槽位，避免 ColorOS 冻结
+ * 隐藏的 IMPORTANCE_MIN 占位服务导致流体云停止刷新；小米超级岛/焦点通知不绑定 FGS 以免破坏悬浮窗）。
+ */
+internal fun postLiveClassNotification(
+    title: String,
+    detail: String,
+    progress: Float,
+    etaMinutes: Int,
+    startMillis: Long,
+    endMillis: Long,
+    countdownEnabled: Boolean,
+    nowMillis: Long,
+    chipMode: String = LIVE_CHIP_COUNTDOWN,
+    compactCourse: String = "",
+    compactRoom: String = "",
+    attachForeground: ((Int, Notification) -> Unit)? = null,
 ): Boolean {
     if (!liveMasterEnabled()) {
         clearLivePostedFrameCache()
@@ -755,7 +880,8 @@ actual fun notifyLiveClass(
     } else ""
     val dismissKey = "$title:$startMillis"
     val prefs = ctx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
-    if (frameKey.isNotEmpty() &&
+    if (attachForeground == null &&
+        frameKey.isNotEmpty() &&
         frameKey == lastPostedFrameKey &&
         nowMillis >= lastPostedAtMillis &&
         nowMillis - lastPostedAtMillis < 1_500L &&
@@ -819,7 +945,9 @@ actual fun notifyLiveClass(
             runCatching {
                 postNotificationWhileEnabled(::liveMasterEnabled,
                     post = {
+                        val attachable = attempt != LiveDeliveryAttempt.HYPEROS_PRIVATE
                         manager.notify(targetId, candidate)
+                        if (attachable) attachForeground?.invoke(targetId, candidate)
                         if (slotDecision.rotated) manager.cancel(previousId)
                     },
                     cancel = { cancelAllLiveNotifications(manager) },

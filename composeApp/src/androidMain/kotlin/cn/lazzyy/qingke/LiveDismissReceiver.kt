@@ -11,8 +11,9 @@ import cn.lazzyy.qingke.data.cancelLiveClass
 import cn.lazzyy.qingke.data.clearLivePostedFrameCache
 import cn.lazzyy.qingke.data.dateTimeAt
 import cn.lazzyy.qingke.data.ignoreRequestFailure
+import cn.lazzyy.qingke.data.isAggressiveLiveOem
 import cn.lazzyy.qingke.data.isLiveStageTimeout
-import cn.lazzyy.qingke.data.liveKeepaliveWakeAt
+import cn.lazzyy.qingke.data.liveActiveWakeAt
 import cn.lazzyy.qingke.data.liveMasterEnabled
 import cn.lazzyy.qingke.data.liveNotice
 import cn.lazzyy.qingke.data.livePostFailureWake
@@ -233,7 +234,7 @@ internal fun runLiveTick() {
         if (posted) {
             val phaseKey = "${params.title}|${params.startMillis}|${timing?.inClass == true}"
             LiveForegroundService.sync(QingkeApp.app, active = true, alreadyPosted = true, phaseKey = phaseKey)
-            scheduleLiveWake(timing?.deadlineMillis?.let { liveKeepaliveWakeAt(nowMs, it) })
+            scheduleLiveWake(timing?.let { liveActiveWakeAt(nowMs, it, isAggressiveLiveOem()) })
         } else {
             setLiveForeground(false)
             scheduleLiveWake(livePostFailureWake(params.title, params.startMillis, params.endMillis))

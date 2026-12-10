@@ -256,16 +256,16 @@ private data class CourseSwatch(val hex: String, val label: String, val color: C
 
 private val CourseColorSwatches = listOf(
     CourseSwatch("", "自动", null),
-    CourseSwatch("#DCE9FF", "天蓝", Color(0xFFDCE9FF)),
-    CourseSwatch("#D8F3E4", "薄荷", Color(0xFFD8F3E4)),
-    CourseSwatch("#FFE6CC", "暖橙", Color(0xFFFFE6CC)),
-    CourseSwatch("#EADBFF", "浅紫", Color(0xFFEADBFF)),
-    CourseSwatch("#FFD9D6", "浅红", Color(0xFFFFD9D6)),
-    CourseSwatch("#D4F1F6", "青蓝", Color(0xFFD4F1F6)),
-    CourseSwatch("#DDE1FF", "靛蓝", Color(0xFFDDE1FF)),
-    CourseSwatch("#FFF1C7", "淡黄", Color(0xFFFFF1C7)),
-    CourseSwatch("#FFDCEA", "粉桃", Color(0xFFFFDCEA)),
-    CourseSwatch("#D8F0D4", "浅绿", Color(0xFFD8F0D4)),
+    CourseSwatch("#DCE9FF", "晴空", Color(0xFF4DA6FF)),
+    CourseSwatch("#FFD9D6", "樱粉", Color(0xFFF678A8)),
+    CourseSwatch("#D8F3E4", "薄荷", Color(0xFF34C796)),
+    CourseSwatch("#EADBFF", "薰衣", Color(0xFF9678FF)),
+    CourseSwatch("#FFE6CC", "蜜桃", Color(0xFFFF8E63)),
+    CourseSwatch("#D4F1F6", "冰青", Color(0xFF32C5DC)),
+    CourseSwatch("#FFF1C7", "暖阳", Color(0xFFFFB447)),
+    CourseSwatch("#DDE1FF", "星河", Color(0xFF6B84FF)),
+    CourseSwatch("#FFDCEA", "丁香", Color(0xFFDC78E8)),
+    CourseSwatch("#D8F0D4", "春绿", Color(0xFF5EC978)),
 )
 
 @Composable

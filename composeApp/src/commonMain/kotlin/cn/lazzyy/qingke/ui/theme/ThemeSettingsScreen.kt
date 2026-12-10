@@ -657,12 +657,13 @@ private fun CourseTintPreview(settings: AppSettings) {
             .padding(top = Space.m, bottom = Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        PreviewCourses.forEach { sample ->
+        PreviewCourses.forEachIndexed { idx, sample ->
             val visual = resolveCourseVisualTone(
                 settings = settings,
                 key = sample.key,
                 dark = dark,
                 backdrop = backdrop,
+                assignedSwatchIndex = idx,
             )
             val isFrosted = visual.style == COURSE_STYLE_FROSTED && !visual.exactSolid
             Box(
@@ -680,7 +681,7 @@ private fun CourseTintPreview(settings: AppSettings) {
                                 .fillMaxHeight()
                                 .padding(vertical = 1.dp)
                                 .clip(Radius.pill)
-                                .background(visual.accent.copy(alpha = if (dark) 0.85f else 0.78f)),
+                                .background(visual.accent.copy(alpha = if (dark) 0.88f else 0.82f)),
                         )
                         Spacer(Modifier.width(5.dp))
                     }
@@ -699,8 +700,7 @@ private fun CourseTintPreview(settings: AppSettings) {
                         Text(
                             sample.room,
                             fontSize = Type.tiny,
-                            color = if (isFrosted) visual.accent.copy(alpha = if (dark) 0.92f else 0.86f)
-                            else visual.defaultInk.copy(alpha = 0.78f),
+                            color = visual.metaInk,
                             maxLines = 1,
                         )
                     }

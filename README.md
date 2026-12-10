@@ -1,41 +1,54 @@
-# 青课
+# 青课（Qingke）
 
-广州软件学院课表，也适用于仲恺、理工、生态、中山学院，以及自己填正方 / 强智 / 联奕地址。
+一款面向高校学生的跨平台课表与校园助手（Android & Desktop），基于 **Kotlin Multiplatform + Compose Multiplatform + Miuix OS4（`miuix-glass`）** 构建，包名 `cn.lazzyy.qingke`。
 
-默认学校是广软。学号密码只在「我的」里登录，不会写进仓库。
+## 核心特性
 
-## 学校
+- **多校与自定义教务**：内置广州软件学院（统一身份认证 + 正方教务）、仲恺农业工程学院、广州理工学院、广东生态工程职业学院、电子科技大学中山学院，并支持自定义接入常见正方 / 强智 / 联奕教务系统。
+- **Miuix OS4 柔光课表**：
+  - 极简顶栏 + 单行周次快切条，支持跟手弹簧滑动换周、周/月双视图切换、5 天（隐藏周末）与 7 天自适应比例与内容密度。
+  - 柔光渐变课程卡片 + 顶部高光描边 + 超椭圆圆角，支持单课自定义配色、个人备注、课程/教室缩写、自定义加课、非本周虚影预览与调休补课。
+- **今日首页与智能情境贴士**：
+  - 实时高亮当前/下节课程进度与倒计时，按上午/下午/晚上自动分组展示。
+  - 内置智能情境贴士（支持「趣味整活」与「简洁正经」双语气切换）：自动识别深夜看课表、周五放学/周末无课、早课冲锋、满课强度、连堂换教室、临近考试倒计时；严格避开正在进行的晚课，绝不在上课时弹出明日剧透。
+- **四平台实况通知与高可靠保活**：
+  - 支持 **ColorOS 流体云**、**荣耀 MagicOS YOYO / 灵动胶囊**、**小米澎湃 OS 超级岛 / 焦点通知** 与 **Android 16 原生 Live Updates**，并可在设置页自由切换通道风格与课前胶囊文案，不可用时自动优雅回退标准通知。
+  - 结合 `ACTION_TIME_TICK` / 亮屏解锁即时校准、9 分钟低频 Doze 校时检查点、精确上下课边界闹钟、短时唤醒锁以及开机/跨天/改时区自愈，彻底解决后台倒计时漂移与停滞。
+  - **智能晚间明日预告**：默认 20:30 推送，若当天有晚课则自动顺延至最晚一节下课后 10 分钟，不打扰晚课。
+  - **上课自动静音 / 勿扰**：开课自动静音或切至优先勿扰，下课自动恢复课前系统状态，不覆写课中手动调整。
+- **成绩、考试、空教室与校园服务**：
+  - 成绩加权 GPA 计算、分数段分布、多学期趋势图、关键词与学期筛选。
+  - 考试倒计时、教务通知正文、空教室查询、广软宿舍水电与办事大厅/请假集成。
+- **桌面小组件与数据互通**：
+  - 提供今日课程、一周课表、方形卡片、月历课表 4 种桌面小组件，支持固态/模糊/玻璃样式及应用内一键固定。
+  - 支持 JSON 全量备份与恢复，以及标准 `.ics` 日历导出。
 
-- 广州软件学院：默认统一身份认证（cas.gzus.edu.cn），可进正方、办事大厅、请假、宿舍水电和选课；也可改回正方直接登录。宿舍水电走一卡通的公开接口，不登录也能查
-- 仲恺农业工程学院：强智
-- 广州理工学院：联奕门户
-- 广东生态工程职业学院：综合系统（AIC）出票，教务是强智，密码在综合系统那侧用 RSA 加密
-- 电子科技大学中山学院：强智（jwgln.zsc.edu.cn），账号密码各做一次 Base64，登录页无验证码；作息按校方公布的时间表
-- 自定义教务：开发者选项里选类型、填 origin，正方可覆盖路径
+## 项目结构
 
-学校没公布的作息、空教室、验证码规则，青课不会编。自定义「有节次时间」打开后按正方常见 16 节提醒，不是官方表。
+```text
+├── androidApp/     # Android 应用壳、清单、签名与构建配置
+├── composeApp/     # Kotlin Multiplatform 共享代码（commonMain / androidMain / desktopMain / 测试）
+├── docs/           # 实况通知与 OEM 通道说明文档
+└── gradle/         # 版本目录（libs.versions.toml）与 Gradle Wrapper
+```
 
-## 更新
+## 构建与测试
 
-当前开发版本 **1.8.5**（versionCode 91）。Android 8.0（API 26）及以上。广软调休默认从 qingke.lazzyy.cn 自动拉取；打开应用会检查更新，有新版本会提示。
-
-- GitHub Release：应用里检查 `LazyBonesLZY/qingke` 最新版，再跳到 Release / APK
-- 网盘：浏览器打开 [https://storage.lazzyy.cn/@s/KB](https://storage.lazzyy.cn/@s/KB)
-
-1.8.1 整合课表翻页与提醒边界修复、默认折叠周末、选课账号隔离与分页、同步失败提示、长字段排版和可关闭的今日贴士；移除小爱导入。Live 通知按系统能力逐级回退到普通通知，HyperOS 私有岛仍需正式业务和签名审批。集成与验证记录见 [docs/integration-20261116.md](docs/integration-20261116.md)。
-
-1.8.2 接入可配置的小米焦点通知/超级岛与 ColorOS 本地流体云协议，增加异步取消和过期保护。未配置或未获授权时保留系统上课通知。配置及验证边界见 [docs/LIVE_OEM_PRIVATE_ADAPTERS.md](docs/LIVE_OEM_PRIVATE_ADAPTERS.md)。
-
-1.8.3 统一按北京时间计算课表、提醒及定时选课；恢复 Live 胶囊分钟文字，把「上课胶囊与通知」改为总开关，关闭后停止课程通知与后台唤醒。隐藏周末时保持原来七列布局的单日宽度并居中。记录见 [docs/live-beijing-integration-20261116.md](docs/live-beijing-integration-20261116.md)。
-
-1.8.4 五日课表改为铺满可用宽度；晚上显示明日课程贴士，并增加默认关闭、独立于 Live 的明日课程通知，按北京时间 20:30 提醒。记录见 [docs/partial-integration-20261117.md](docs/partial-integration-20261117.md)。
-
-1.8.5 修复课程名兜底关联绩点、部分作息实况筛选、自定义教务复用连接池、通知重复触发与跨天明日提醒、定时选课异常恢复及请假空追踪展开等问题；优化今日页、月历调休标记、全部桌面小组件排版（五日/周末自适应、溢出灰显、自定义色块对比度与精准上下课闹钟）及配置页交互。
-
-## 构建
-
-JDK 17。签名用本地 `keystore.properties` 和 `*.jks`，这两项已忽略。
+项目采用 Kotlin `2.3.x` + Compose Multiplatform `1.11.0-alpha04` + Miuix `0.9.5-rc06`（含 `miuix-glass` / `miuix-blur` / `miuix-squircle`）。
 
 ```bash
-./gradlew :androidApp:assembleRelease
+# 运行全部共享单元测试与 Skiko 离屏渲染回归测试（推荐 JDK 21）
+./gradlew :composeApp:desktopTest
+
+# 编译 Android Debug 测试包（JDK 17+）
+./gradlew :androidApp:assembleDebug
+
+# 运行桌面端预览
+./gradlew :composeApp:run
 ```
+
+> 签名配置（`keystore.properties`、`*.jks`）与本地路径（`local.properties`）已加入 `.gitignore`，切勿提交至版本库。
+
+## 厂商实况通知说明
+
+关于 ColorOS 流体云、荣耀 MagicOS YOYO / 灵动胶囊、小米超级岛 / 焦点通知及 Android 16 原生实况通知的协议、权限校验与配置方式，请参阅 [docs/LIVE_OEM_PRIVATE_ADAPTERS.md](docs/LIVE_OEM_PRIVATE_ADAPTERS.md)。

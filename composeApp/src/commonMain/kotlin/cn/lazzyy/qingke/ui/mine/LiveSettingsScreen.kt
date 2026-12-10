@@ -121,6 +121,13 @@ private val ChipModes = listOf(
     Triple(LIVE_CHIP_ROOM, "上课教室", "课前显示教室缩写，开课后切回倒计时"),
 )
 
+private val DuringLeadModes = listOf(
+    Triple(0, "全程显示", "开课后持续显示本节进度条直至下课"),
+    Triple(10, "距下课 10 分钟", "下课前 10 分钟浮现，课中保持状态栏清爽"),
+    Triple(15, "距下课 15 分钟", "下课前 15 分钟浮现进度与倒计时"),
+    Triple(20, "距下课 20 分钟", "下课前 20 分钟浮现提醒"),
+)
+
 private val QuietModes = listOf(
     Triple(QUIET_MODE_SILENT, "静音模式", "无勿扰权限时自动降级为仅振动"),
     Triple(QUIET_MODE_VIBRATE, "仅振动", "开课切为振动，下课自动恢复"),
@@ -168,6 +175,7 @@ fun LiveSettingsScreen(
         (liveStatus.contains("权限") || liveStatus.contains("还没开") || liveStatus.contains("已关闭"))
     val styleIndex = StyleModes.indexOfFirst { it.first == styleMode }.coerceAtLeast(0)
     val chipIndex = ChipModes.indexOfFirst { it.first == chipMode }.coerceAtLeast(0)
+    val duringLeadIndex = DuringLeadModes.indexOfFirst { it.first == settings.liveDuringClassLeadMinutes }.coerceAtLeast(0)
     val leadIndex = RemindLeadMinutes.indexOf(lead).coerceAtLeast(0)
     val careToneIndex = CareToneModes.indexOfFirst { it.first == careTone }.coerceAtLeast(0)
     val tomorrowLabel = remember(snapshot, today) { smartTomorrowReminderScheduleLabel(snapshot, today) }
@@ -253,6 +261,21 @@ fun LiveSettingsScreen(
                     enabled = settings.liveCountdownEnabled && settings.remindBeforeClass,
                     onCheckedChange = { on -> onUpdateSettings { it.copy(liveDuringClass = on) } },
                 )
+                ExpandPanel(visible = settings.liveDuringClass && settings.liveCountdownEnabled && settings.remindBeforeClass) {
+                    GlassDropdownPreference(
+                        title = "课中显示时机",
+                        summary = DuringLeadModes[duringLeadIndex].third,
+                        items = DuringLeadModes.map { it.second },
+                        selectedIndex = duringLeadIndex,
+                        backdrop = glassBackdrop,
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF1CA672)) },
+                        onSelectedIndexChange = { idx ->
+                            DuringLeadModes.getOrNull(idx)?.let { picked ->
+                                onUpdateSettings { it.copy(liveDuringClassLeadMinutes = picked.first) }
+                            }
+                        },
+                    )
+                }
                 GlassDropdownPreference(
                     title = "提前提醒时间",
                     summary = if (settings.remindBeforeClass) "课前自动推送提醒与状态栏胶囊" else "上课提醒已关闭",
@@ -299,8 +322,12 @@ fun LiveSettingsScreen(
                             )
                         }
                         SwitchPreference(
-                            title = "同步开启优先勿扰",
-                            summary = if (dndGranted) "开课切至优先勿扰，下课还原" else "需先授予勿扰权限",
+                            title = "同步开启勿扰模式",
+                            summary = when {
+                                !dndGranted -> "需先授予勿扰权限"
+                                settings.classQuietTotalDnd -> "开课切至完全勿扰，下课还原"
+                                else -> "开课切至优先勿扰，下课还原"
+                            },
                             startAction = { SettingsIconBadge(MiuixIcons.Symbol.AlarmMuted, Color(0xFF8255F0)) },
                             checked = settings.classQuietDnd,
                             onCheckedChange = { on ->
@@ -308,6 +335,14 @@ fun LiveSettingsScreen(
                                 if (on && !dndGranted) openDndPolicySettings()
                             },
                         )
+                        ExpandPanel(visible = settings.classQuietDnd) {
+                            SwitchPreference(
+                                title = "完全勿扰（屏蔽闹钟与星标）",
+                                summary = if (settings.classQuietTotalDnd) "上课期间拦截全部提示音" else "关闭则使用优先勿扰，放行闹钟与星标联系人",
+                                checked = settings.classQuietTotalDnd,
+                                onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietTotalDnd = on) } },
+                            )
+                        }
                         SwitchPreference(
                             title = "同时静音媒体音量",
                             summary = "下课自动恢复原音量",

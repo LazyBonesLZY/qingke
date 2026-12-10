@@ -94,7 +94,7 @@ fun AppSnapshot.liveNotice(now: LocalDateTime, nowMs: Long): LiveNotice? {
     val merged = allSlots()
     if (!school.hasPeriodClock) return null
     if (!settings.remindBeforeClass || !settings.liveCountdownEnabled || merged.isEmpty()) return null
-    val next = nextLiveLesson(merged, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks)
+    val next = nextLiveLesson(merged, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks, holidays)
         ?: return null
     val slot = next.slot
     // 这一节的作息未知时直接不弹：宁可没有提醒，也不能拿别的学校的作息在错的时间弹。
@@ -104,6 +104,8 @@ fun AppSnapshot.liveNotice(now: LocalDateTime, nowMs: Long): LiveNotice? {
     if (startMillis <= 0L) return null
     val timing = liveTiming(nowMs, startMillis, endMillis) ?: return null
     if (timing.inClass && !settings.liveDuringClass) return null
+    val duringLead = settings.liveDuringClassLeadMinutes.coerceAtLeast(0)
+    if (timing.inClass && duringLead > 0 && timing.remainingMillis > duringLead * LIVE_STEP_MILLIS) return null
     if (!timing.inClass && timing.remainingMillis > settings.resolvedRemindLead() * LIVE_STEP_MILLIS) return null
     val progress = ((nowMs - startMillis).toFloat() / (endMillis - startMillis).toFloat()).coerceIn(0f, 1f)
     val period = periodText(slot.period, slot.periodLabel)
@@ -129,7 +131,7 @@ internal fun AppSnapshot.activeClassSessionKey(now: LocalDateTime, nowMs: Long):
     val school = resolved()
     val merged = allSlots()
     if (!school.hasPeriodClock || merged.isEmpty()) return null
-    val next = nextLiveLesson(merged, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks)
+    val next = nextLiveLesson(merged, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks, holidays)
         ?: return null
     val slot = next.slot
     if (!school.clockKnown(slot.period)) return null
@@ -173,30 +175,35 @@ fun AppSnapshot.nextLiveWake(now: LocalDateTime, nowMs: Long): Long? {
  */
 private fun AppSnapshot.fallbackWake(now: LocalDateTime, nowMs: Long, school: ResolvedSchool): Long? {
     val merged = allSlots()
-    val todaySlots = merged.forDate(now.date, settings, now.date, scheduleAdjust)
+    val todaySlots = merged.forDate(now.date, settings, now.date, scheduleAdjust, holidays)
     val leadMillis = settings.resolvedRemindLead() * LIVE_STEP_MILLIS
+    val duringLeadMillis = settings.liveDuringClassLeadMinutes.coerceAtLeast(0) * LIVE_STEP_MILLIS
     val upcoming = todaySlots.mapNotNull { slot ->
         if (!school.clockKnown(slot.period)) return@mapNotNull null
         val start = combineMillis(now.date, school.periodStartOf(slot.period))
         val end = combineMillis(now.date, school.periodEndOf(slot.period))
         if (start <= 0L || end <= start || end <= nowMs) return@mapNotNull null
         val remindAt = start - leadMillis
+        val duringShowAt = if (duringLeadMillis > 0L) (end - duringLeadMillis).coerceAtLeast(start) else start
         when {
             remindAt > nowMs -> remindAt
             start > nowMs -> start
+            settings.liveDuringClass && duringShowAt > nowMs -> duringShowAt
             settings.liveDuringClass -> end
             else -> null
         }
     }.minOrNull()
     if (upcoming != null) return upcoming
-    val next = nextLiveLesson(merged, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks)
+    val next = nextLiveLesson(merged, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks, holidays)
     if (next != null) {
         val start = combineMillis(now.date, school.periodStartOf(next.slot.period))
         val end = combineMillis(now.date, school.periodEndOf(next.slot.period))
         val at = start - leadMillis
+        val duringShowAt = if (duringLeadMillis > 0L) (end - duringLeadMillis).coerceAtLeast(start) else start
         val wake = when {
             at > nowMs -> at
             start > nowMs -> start
+            settings.liveDuringClass && duringShowAt > nowMs -> duringShowAt
             end > nowMs -> end
             else -> 0L
         }
@@ -206,7 +213,7 @@ private fun AppSnapshot.fallbackWake(now: LocalDateTime, nowMs: Long, school: Re
 }
 
 private fun AppSnapshot.quietBoundaryWake(now: LocalDateTime, nowMs: Long, school: ResolvedSchool): Long? {
-    val todaySlots = allSlots().forDate(now.date, settings, now.date, scheduleAdjust)
+    val todaySlots = allSlots().forDate(now.date, settings, now.date, scheduleAdjust, holidays)
     val nextBoundary = todaySlots.flatMap { slot ->
         if (!school.clockKnown(slot.period)) emptyList()
         else listOf(

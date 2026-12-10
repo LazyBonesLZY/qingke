@@ -88,4 +88,30 @@ class CourseQuietTest {
         assertEquals(AUDIO_RINGER_NORMAL, disabled.setRingerMode)
         assertFalse(disabled.nextState.active)
     }
+
+    @Test
+    fun totalDndModeAppliesInterruptionFilterNoneAndRestores() {
+        val policy = QuietPolicy(
+            enabled = true,
+            mode = QUIET_MODE_SILENT,
+            dnd = true,
+            muteMedia = false,
+            totalDnd = true,
+        )
+        val enter = reconcileCourseQuiet(
+            policy,
+            "高数:9000",
+            DeviceAudioState(AUDIO_RINGER_NORMAL, DND_FILTER_ALL, 5, hasDndAccess = true),
+            QuietSavedState(),
+        )
+        assertEquals(DND_FILTER_NONE, enter.setDndFilter)
+        val leave = reconcileCourseQuiet(
+            policy,
+            null,
+            DeviceAudioState(AUDIO_RINGER_SILENT, DND_FILTER_NONE, 5, hasDndAccess = true),
+            enter.nextState,
+        )
+        assertEquals(DND_FILTER_ALL, leave.setDndFilter)
+        assertFalse(leave.nextState.active)
+    }
 }

@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.provider.AlarmClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -69,8 +70,24 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
         val cancelAction = PendingIntent.getBroadcast(context, TOMORROW_ID + 1,
             Intent(context, TomorrowReminderReceiver::class.java).setAction(TOMORROW_CANCEL_ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val alarmSpec = tomorrowFirstClassAlarmSpec(snapshot, nowMs)
+        val alarmAction = alarmSpec?.let { spec ->
+            val alarmIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, spec.hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, spec.minute)
+                putExtra(AlarmClock.EXTRA_MESSAGE, spec.label)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            spec to PendingIntent.getActivity(
+                context,
+                TOMORROW_ID + 2,
+                alarmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
         val courseCount = tomorrowCourseCount(snapshot, nowMs)
-        val notification = buildTomorrowNotification(context, manager, channel, hint, courseCount, open, cancelAction)
+        val notification = buildTomorrowNotification(context, manager, channel, hint, courseCount, open, cancelAction, alarmAction)
         val posted = postNotificationWhileEnabled(
             enabled = {
                 tomorrowReminderEnabled() && readSnapshotStore()?.let {
@@ -94,13 +111,14 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
         courseCount: Int,
         open: PendingIntent,
         cancelAction: PendingIntent,
+        alarmAction: Pair<TomorrowAlarmSpec, PendingIntent>?,
     ): Notification {
         if (Build.VERSION.SDK_INT >= 36 &&
             runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
         ) {
             val chip = tomorrowFluidChipText(courseCount)
             val promoted = runCatching {
-                Notification.Builder(context, channel)
+                val builder = Notification.Builder(context, channel)
                     .setSmallIcon(R.drawable.ic_stat_live)
                     .setContentTitle("青课 · ${hint.title}")
                     .setContentText(hint.detail)
@@ -118,6 +136,16 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
                         putBoolean("android.requestPromotedOngoing", true)
                         putCharSequence("android.shortCriticalText", chip)
                     })
+                if (alarmAction != null) {
+                    builder.addAction(
+                        Notification.Action.Builder(
+                            Icon.createWithResource(context, R.drawable.ic_stat_live),
+                            alarmAction.first.actionTitle,
+                            alarmAction.second,
+                        ).build(),
+                    )
+                }
+                builder
                     .addAction(
                         Notification.Action.Builder(
                             Icon.createWithResource(context, R.drawable.ic_action_dismiss),
@@ -131,7 +159,7 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
                 return promoted
             }
         }
-        return NotificationCompat.Builder(context, channel)
+        val compat = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_live)
             .setContentTitle("青课 · ${hint.title}")
             .setContentText(hint.detail)
@@ -139,7 +167,10 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(open)
-            .build()
+        if (alarmAction != null) {
+            compat.addAction(R.drawable.ic_stat_live, alarmAction.first.actionTitle, alarmAction.second)
+        }
+        return compat.build()
     }
 
     companion object {

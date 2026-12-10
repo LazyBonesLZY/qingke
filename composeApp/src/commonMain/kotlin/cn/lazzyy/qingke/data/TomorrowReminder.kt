@@ -50,7 +50,7 @@ internal fun smartTomorrowEveningMinutes(snapshot: AppSnapshot?, date: LocalDate
     }
     val school = snapshot.resolved()
     if (!school.hasPeriodClock) return DEFAULT_EVENING_MINUTES
-    val todaySlots = snapshot.allSlots().forDate(date, snapshot.settings, date, snapshot.scheduleAdjust)
+    val todaySlots = snapshot.allSlots().forDate(date, snapshot.settings, date, snapshot.scheduleAdjust, snapshot.holidays)
     val latestEnd = todaySlots.mapNotNull { slot ->
         if (!school.clockKnown(slot.period)) return@mapNotNull null
         clockMinutesStrict(school.periodEndOf(slot.period))
@@ -87,7 +87,7 @@ internal fun nextTomorrowReminderAt(nowMillis: Long, snapshot: AppSnapshot?): Lo
         if (activeKey != null) {
             val school = snapshot.resolved()
             val currentEnd = snapshot.allSlots()
-                .forDate(today, snapshot.settings, today, snapshot.scheduleAdjust)
+                .forDate(today, snapshot.settings, today, snapshot.scheduleAdjust, snapshot.holidays)
                 .mapNotNull { slot ->
                     if (!school.clockKnown(slot.period)) return@mapNotNull null
                     val s = combineMillis(today, school.periodStartOf(slot.period))
@@ -121,7 +121,7 @@ internal fun tomorrowNotificationHint(
     // 正在上晚课（例如用户临时加了晚课）时绝不打扰，等待下课后顺延触发。
     if (snapshot.activeClassSessionKey(now, nowMillis) != null) return null
     val tomorrow = now.date.plus(DatePeriod(days = 1))
-    if (snapshot.allSlots().forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust).isEmpty()) return null
+    if (snapshot.allSlots().forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays).isEmpty()) return null
     return tomorrowCareHint(snapshot, now.date, tone = snapshot.settings.resolvedCareToneMode())
 }
 
@@ -129,5 +129,44 @@ internal fun tomorrowCourseCount(snapshot: AppSnapshot, nowMillis: Long): Int {
     val now = dateTimeAt(nowMillis)
     if (!snapshot.hasTimetable || !snapshot.settings.hasTermStart()) return 0
     val tomorrow = now.date.plus(DatePeriod(days = 1))
-    return snapshot.allSlots().forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust).size
+    return snapshot.allSlots().forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays).size
+}
+
+/** 明日首课快捷定闹钟参数（借鉴 NexioSchedule：一键跳系统时钟设早八闹钟）。 */
+data class TomorrowAlarmSpec(
+    val hour: Int,
+    val minute: Int,
+    val label: String,
+) {
+    val clockText: String
+        get() = "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
+
+    val actionTitle: String
+        get() = "定闹钟 $clockText"
+}
+
+/** 根据明日第一节开课时间推算起床闹钟（默认提前 45 分钟，不跨过午夜）。 */
+fun tomorrowFirstClassAlarmSpec(
+    snapshot: AppSnapshot,
+    nowMillis: Long,
+    leadMinutes: Int = 45,
+): TomorrowAlarmSpec? {
+    val school = snapshot.resolved()
+    if (!snapshot.hasTimetable || !snapshot.settings.hasTermStart() || !school.hasPeriodClock) return null
+    val today = dateTimeAt(nowMillis).date
+    val tomorrow = today.plus(DatePeriod(days = 1))
+    val slots = snapshot.allSlots().forDate(tomorrow, snapshot.settings, today, snapshot.scheduleAdjust, snapshot.holidays)
+    if (slots.isEmpty()) return null
+    val first = slots
+        .mapNotNull { slot ->
+            if (!school.clockKnown(slot.period)) return@mapNotNull null
+            val startMin = clockMinutesStrict(school.periodStartOf(slot.period)) ?: return@mapNotNull null
+            slot to startMin
+        }
+        .minByOrNull { it.second } ?: return null
+    val alarmMin = (first.second - leadMinutes.coerceIn(10, 120)).coerceAtLeast(5 * 60)
+    val shortName = compactCourseName(first.first.courseName, snapshot.settings.courseAliases, first.first.courseId)
+    val room = compactRoomName(first.first.room, snapshot.settings.roomAliases)
+    val label = listOf("青课", shortName, room).filter { it.isNotBlank() }.joinToString(" · ")
+    return TomorrowAlarmSpec(hour = alarmMin / 60, minute = alarmMin % 60, label = label)
 }

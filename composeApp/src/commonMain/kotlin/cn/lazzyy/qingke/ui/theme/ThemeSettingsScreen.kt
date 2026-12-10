@@ -280,16 +280,34 @@ fun ThemeSettingsScreen(
                     .padding(horizontal = Inset.page),
             ) {
                 SwitchPreference(
+                    title = "课表课程缩写",
+                    summary = if (settings.useCourseAbbreviations) "网格显示课程简写，可在「课表缩写」自定义" else "网格显示完整课程名称，长名称自动多行适配",
+                    checked = settings.useCourseAbbreviations,
+                    onCheckedChange = { v -> onUpdate { it.copy(useCourseAbbreviations = v) } },
+                )
+                SwitchPreference(
                     title = "单屏显示整周",
                     summary = "紧凑行高，一周尽量同屏",
                     checked = settings.compactTimetable,
                     onCheckedChange = { v -> onUpdate { it.copy(compactTimetable = v) } },
                 )
                 SwitchPreference(
+                    title = "智能显示周末",
+                    summary = "本周有周末课时自动展开周六日，无课保持 5 列",
+                    checked = settings.smartWeekend,
+                    onCheckedChange = { v -> onUpdate { it.copy(smartWeekend = v) } },
+                )
+                SwitchPreference(
                     title = "显示非本周课程",
                     summary = "空节次淡色预览其他周课程",
                     checked = settings.showNonCurrentWeekCourses,
                     onCheckedChange = { v -> onUpdate { it.copy(showNonCurrentWeekCourses = v) } },
+                )
+                SwitchPreference(
+                    title = "时段分界线",
+                    summary = "上午、下午、晚上节次之间显示轻柔分隔线",
+                    checked = settings.showPeriodDividers,
+                    onCheckedChange = { v -> onUpdate { it.copy(showPeriodDividers = v) } },
                 )
                 SwitchPreference(
                     title = "课表网格参考线",
@@ -678,7 +696,7 @@ private fun CourseTintPreview(settings: AppSettings) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        sample.name,
+                        if (settings.useCourseAbbreviations) sample.name else sample.fullName,
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.SemiBold,
                         color = visual.defaultInk,
@@ -733,12 +751,12 @@ private fun CourseCardStyleSelector(
     }
 }
 
-private data class PreviewCourseSample(val key: String, val name: String, val room: String)
+private data class PreviewCourseSample(val key: String, val name: String, val fullName: String, val room: String)
 
 private val PreviewCourses = listOf(
-    PreviewCourseSample("cs101", "高数", "H2-510"),
-    PreviewCourseSample("c101", "C程", "H3-104"),
-    PreviewCourseSample("math101", "英语", "H3-407"),
+    PreviewCourseSample("cs101", "高数", "高等数学", "H2-510"),
+    PreviewCourseSample("c101", "C程", "C语言程序", "H3-104"),
+    PreviewCourseSample("math101", "英语", "大学英语", "H3-407"),
 )
 
 private data class CourseStyleChoice(val id: String, val label: String, val summary: String)

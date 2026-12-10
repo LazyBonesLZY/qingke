@@ -20,6 +20,7 @@ import android.os.Build
 import android.util.SizeF
 import android.util.TypedValue
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import cn.lazzyy.qingke.MainActivity
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.LessonSlot
@@ -31,8 +32,10 @@ import cn.lazzyy.qingke.data.clockRangeOf
 import cn.lazzyy.qingke.data.compactRoomName
 import cn.lazzyy.qingke.data.forDate
 import cn.lazzyy.qingke.data.ignoreRequestFailure
+import cn.lazzyy.qingke.data.isSingleAdjusted
 import cn.lazzyy.qingke.data.lookup
 import cn.lazzyy.qingke.data.mondayOfTeachingWeek
+import cn.lazzyy.qingke.data.nextHolidayCountdown
 import cn.lazzyy.qingke.data.nextLiveLesson
 import cn.lazzyy.qingke.data.nextWidgetBoundaryMillis
 import cn.lazzyy.qingke.data.nowDateTime
@@ -59,9 +62,19 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
-enum class WidgetRange { Day, Week, Month, Square }
+enum class WidgetRange { Day, TodayTomorrow, Week, Month, Square }
 
 enum class WidgetStyle { Solid, Blur, Glass }
+
+private data class WidgetPalette(
+    val accent: Int,
+    val accentWash: Int,
+    val solidBg: Int,
+    val solidSubCard: Int,
+    val solidSubCardDim: Int,
+    val blurBg: Int,
+    val glassBg: Int,
+)
 
 /**
  * 青课桌面小组件渲染引擎（参考 SleepDown 现代圆角分层卡片与柔光玻璃高光设计）：
@@ -141,6 +154,7 @@ object QingkeWidgets {
         val manager = AppWidgetManager.getInstance(context)
         listOf(
             DayWidgetReceiver::class.java to WidgetRange.Day,
+            TodayTomorrowWidgetReceiver::class.java to WidgetRange.TodayTomorrow,
             WeekWidgetReceiver::class.java to WidgetRange.Week,
             MonthWidgetReceiver::class.java to WidgetRange.Month,
             SquareWidgetReceiver::class.java to WidgetRange.Square,
@@ -154,6 +168,7 @@ object QingkeWidgets {
         val manager = AppWidgetManager.getInstance(context)
         val targets = listOf(
             DayWidgetReceiver::class.java to WidgetRange.Day,
+            TodayTomorrowWidgetReceiver::class.java to WidgetRange.TodayTomorrow,
             WeekWidgetReceiver::class.java to WidgetRange.Week,
             MonthWidgetReceiver::class.java to WidgetRange.Month,
             SquareWidgetReceiver::class.java to WidgetRange.Square,
@@ -264,6 +279,7 @@ object QingkeWidgets {
     ): Bitmap {
         val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
+        val palette = resolvePalette(context, dark, snap.settings.useMonet)
         val today = nowDateTime().date
         val week = resolvedCurrentWeek(snap.settings, today)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -271,11 +287,12 @@ object QingkeWidgets {
         bitmap.eraseColor(Color.TRANSPARENT)
         val canvas = Canvas(bitmap)
         val square = range == WidgetRange.Square
-        val short = !square && height < dp(context, 180f)
+        val dualDay = range == WidgetRange.TodayTomorrow
+        val short = !square && !dualDay && height < dp(context, 180f)
         val radius = dp(context, if (square) 22f else 24f)
-        drawChrome(canvas, context, width, height, radius, style, dark)
+        drawChrome(canvas, context, width, height, radius, style, dark, palette)
 
-        val pad = dp(context, if (square) 13f else if (short) 12f else 15f)
+        val pad = dp(context, if (square || dualDay) 13f else if (short) 12f else 15f)
         val swatchMap = assignTimetableCourseSwatches(
             slots = snap.allSlots(),
             blocks = snap.resolved().periodBlocks,
@@ -287,7 +304,17 @@ object QingkeWidgets {
             if (!snap.hasTimetable) {
                 drawEmptyState(canvas, context, content, "还没有课表", "打开青课登录后同步", dark)
             } else {
-                drawSquare(canvas, content, snap, today, dark, style, swatchMap, context)
+                drawSquare(canvas, content, snap, today, dark, style, palette, swatchMap, context)
+            }
+            return bitmap
+        }
+
+        if (dualDay) {
+            val content = RectF(pad, pad, width - pad, height - pad)
+            if (!snap.hasTimetable) {
+                drawEmptyState(canvas, context, content, "还没有课表", "打开青课登录并同步课表", dark)
+            } else {
+                drawTodayTomorrow(canvas, content, snap, today, dark, style, palette, swatchMap, context)
             }
             return bitmap
         }
@@ -296,6 +323,7 @@ object QingkeWidgets {
         val weekdayLabel = "周${WeekdayNames[weekdayIndex(today) - 1]}"
         val leftTitle = when (range) {
             WidgetRange.Day -> "今日课程 · $weekdayLabel"
+            WidgetRange.TodayTomorrow -> "今明课表"
             WidgetRange.Week -> if (week >= 1) "本周课表" else "第1周课表"
             WidgetRange.Month -> "${today.year}年${today.monthNumber}月"
             WidgetRange.Square -> ""
@@ -306,7 +334,18 @@ object QingkeWidgets {
             range == WidgetRange.Week -> {
                 val displayWeek = week.coerceAtLeast(1)
                 val monday = mondayOfTeachingWeek(displayWeek, snap.settings, today)
-                val visibleDays = visibleTimetableDays(snap.settings.showWeekend)
+                val showWeekend = snap.settings.showWeekend || (
+                    snap.settings.smartWeekend && (6..7).any { wd ->
+                        snap.allSlots().forDate(
+                            monday.plus(DatePeriod(days = wd - 1)),
+                            snap.settings,
+                            today,
+                            snap.scheduleAdjust,
+                            snap.holidays,
+                        ).isNotEmpty()
+                    }
+                )
+                val visibleDays = visibleTimetableDays(showWeekend)
                 val endDay = monday.plus(DatePeriod(days = visibleDays.last - 1))
                 "第${displayWeek}周 · ${monday.monthNumber}/${monday.dayOfMonth}–${endDay.monthNumber}/${endDay.dayOfMonth}"
             }
@@ -314,7 +353,13 @@ object QingkeWidgets {
                 val first = LocalDate(today.year, today.monthNumber, 1)
                 val days = first.plus(DatePeriod(months = 1)).minus(DatePeriod(days = 1)).dayOfMonth
                 val busyDays = (0 until days).count { offset ->
-                    snap.allSlots().forDate(first.plus(DatePeriod(days = offset)), snap.settings, today, snap.scheduleAdjust).isNotEmpty()
+                    snap.allSlots().forDate(
+                        first.plus(DatePeriod(days = offset)),
+                        snap.settings,
+                        today,
+                        snap.scheduleAdjust,
+                        snap.holidays,
+                    ).isNotEmpty()
                 }
                 if (busyDays > 0) "$busyDays 天有课" else "本月无课"
             }
@@ -337,12 +382,56 @@ object QingkeWidgets {
             return bitmap
         }
         when (range) {
-            WidgetRange.Day -> drawDay(canvas, content, snap, today, dark, style, swatchMap, context)
-            WidgetRange.Week -> drawWeek(canvas, content, snap, today, week, dark, style, swatchMap, context)
-            WidgetRange.Month -> drawMonth(canvas, content, snap, today, dark, swatchMap, context)
+            WidgetRange.Day -> drawDay(canvas, content, snap, today, dark, style, palette, swatchMap, context)
+            WidgetRange.TodayTomorrow -> drawTodayTomorrow(canvas, content, snap, today, dark, style, palette, swatchMap, context)
+            WidgetRange.Week -> drawWeek(canvas, content, snap, today, week, dark, style, palette, swatchMap, context)
+            WidgetRange.Month -> drawMonth(canvas, content, snap, today, dark, palette, swatchMap, context)
             WidgetRange.Square -> Unit
         }
         return bitmap
+    }
+
+    private fun resolvePalette(context: Context, dark: Boolean, useMonet: Boolean): WidgetPalette {
+        if (useMonet && Build.VERSION.SDK_INT >= 31) {
+            val monet = runCatching {
+                val accent = ContextCompat.getColor(
+                    context,
+                    if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600,
+                )
+                val solidBg = ContextCompat.getColor(
+                    context,
+                    if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_10,
+                )
+                val solidSub = ContextCompat.getColor(
+                    context,
+                    if (dark) android.R.color.system_neutral1_800 else android.R.color.system_neutral1_50,
+                )
+                val solidDim = ContextCompat.getColor(
+                    context,
+                    if (dark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100,
+                )
+                WidgetPalette(
+                    accent = accent,
+                    accentWash = fade(accent, if (dark) 0x33 else 0x1E),
+                    solidBg = solidBg,
+                    solidSubCard = solidSub,
+                    solidSubCardDim = solidDim,
+                    blurBg = fade(solidBg, if (dark) 0xD6 else 0xE6),
+                    glassBg = fade(solidBg, if (dark) 0x80 else 0x7A),
+                )
+            }.getOrNull()
+            if (monet != null) return monet
+        }
+        val accent = if (dark) 0xFF5DA0FF.toInt() else 0xFF3482FF.toInt()
+        return WidgetPalette(
+            accent = accent,
+            accentWash = if (dark) 0x335DA0FF else 0x1E3482FF,
+            solidBg = if (dark) 0xFF18191D.toInt() else 0xFFFFFFFF.toInt(),
+            solidSubCard = if (dark) 0xFF24262E.toInt() else 0xFFF2F4F8.toInt(),
+            solidSubCardDim = if (dark) 0xFF1F2127.toInt() else 0xFFF5F7FA.toInt(),
+            blurBg = if (dark) 0xD2171920.toInt() else 0xE2F8FAFD.toInt(),
+            glassBg = if (dark) 0x7A12151E.toInt() else 0x76FFFFFF,
+        )
     }
 
     private fun drawChrome(
@@ -353,6 +442,7 @@ object QingkeWidgets {
         radius: Float,
         look: WidgetStyle,
         dark: Boolean,
+        palette: WidgetPalette,
     ) {
         val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
         val inset = dp(context, 0.75f)
@@ -360,7 +450,7 @@ object QingkeWidgets {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         when (look) {
             WidgetStyle.Solid -> {
-                bg.color = if (dark) 0xFF18191D.toInt() else 0xFFFFFFFF.toInt()
+                bg.color = palette.solidBg
                 canvas.drawRoundRect(rect, radius, radius, bg)
                 val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
@@ -370,7 +460,7 @@ object QingkeWidgets {
                 canvas.drawRoundRect(strokeRect, radius - inset, radius - inset, border)
             }
             WidgetStyle.Blur -> {
-                bg.color = if (dark) 0xD2171920.toInt() else 0xE2F8FAFD.toInt()
+                bg.color = palette.blurBg
                 canvas.drawRoundRect(rect, radius, radius, bg)
                 val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
@@ -381,7 +471,7 @@ object QingkeWidgets {
             }
             WidgetStyle.Glass -> {
                 val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (dark) 0x7A12151E.toInt() else 0x76FFFFFF
+                    color = palette.glassBg
                 }
                 canvas.drawRoundRect(rect, radius, radius, fill)
                 drawGlassEdgeHighlight(canvas, context, strokeRect, radius - inset, dark)
@@ -449,13 +539,14 @@ object QingkeWidgets {
         corner: Float,
         style: WidgetStyle,
         dark: Boolean,
+        palette: WidgetPalette,
         highlighted: Boolean = false,
         dimmed: Boolean = false,
         tintColor: Int? = null,
     ) {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         fill.color = when {
-            highlighted -> if (dark) 0x2E5DA0FF else 0x1E3482FF
+            highlighted -> fade(palette.accent, if (dark) 0x2E else 0x1E)
             tintColor != null -> fade(tintColor, when {
                 dimmed -> if (dark) 0x14 else 0x10
                 style == WidgetStyle.Glass -> if (dark) 0x26 else 0x20
@@ -470,8 +561,8 @@ object QingkeWidgets {
                 else -> if (dark) 0x1AFFFFFF else 0xA8FFFFFF.toInt()
             }
             else -> when {
-                dimmed -> if (dark) 0xFF1F2127.toInt() else 0xFFF5F7FA.toInt()
-                else -> if (dark) 0xFF24262E.toInt() else 0xFFF2F4F8.toInt()
+                dimmed -> palette.solidSubCardDim
+                else -> palette.solidSubCard
             }
         }
         canvas.drawRoundRect(rect, corner, corner, fill)
@@ -479,7 +570,7 @@ object QingkeWidgets {
             this.style = Paint.Style.STROKE
             strokeWidth = dp(context, if (highlighted) 1.0f else 0.65f)
             color = when {
-                highlighted -> fade(accent(dark), if (dark) 0x99 else 0x66)
+                highlighted -> fade(palette.accent, if (dark) 0x99 else 0x66)
                 tintColor != null -> fade(tintColor, if (dark) 0x38 else 0x2A)
                 style == WidgetStyle.Glass -> if (dark) 0x2EFFFFFF else 0x80FFFFFF.toInt()
                 else -> if (dark) 0x12FFFFFF else 0x0F000000
@@ -529,12 +620,13 @@ object QingkeWidgets {
         today: LocalDate,
         dark: Boolean,
         style: WidgetStyle,
+        palette: WidgetPalette,
         swatchMap: Map<String, Int>,
         context: Context,
     ) {
         val school = snap.resolved()
         val hasClock = school.hasPeriodClock
-        val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust)
+        val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
         val slots = if (hasClock) {
             rawSlots.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
         } else {
@@ -542,7 +634,7 @@ object QingkeWidgets {
         }
         val now = nowDateTime()
         val live = if (hasClock) {
-            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks)
+            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks, snap.holidays)
         } else {
             null
         }
@@ -550,8 +642,10 @@ object QingkeWidgets {
 
         if (slots.isEmpty() || allDone) {
             val tomorrowHint = tomorrowFirstPreview(snap, today)
+            val holidayHint = nextHolidayCountdown(today, snap.holidays)?.chipText.orEmpty()
             val title = if (slots.isEmpty()) "今天没有课" else "今日课程已结束"
-            drawEmptyState(canvas, context, box, title, tomorrowHint.ifBlank { "好好休息吧～" }, dark)
+            val sub = tomorrowHint.ifBlank { holidayHint.ifBlank { "好好休息吧～" } }
+            drawEmptyState(canvas, context, box, title, sub, dark)
             return
         }
 
@@ -567,7 +661,7 @@ object QingkeWidgets {
                 live != null && live.minutesToStart <= 60 -> "${live.minutesToStart.coerceAtLeast(1)}分后"
                 else -> "剩${remaining.size}节"
             }
-            val tagPaint = paint(context, accent(dark), 11f, true)
+            val tagPaint = paint(context, palette.accent, 11f, true)
             val tagW = tagPaint.measureText(tagText)
             val headerY = box.top + headH * 0.56f - (headerPaint.fontMetrics.ascent + headerPaint.fontMetrics.descent) / 2f
             canvas.drawText(fitText(headerPaint, "今日课程", box.width() - tagW - dp(context, 6f)), box.left, headerY, headerPaint)
@@ -582,7 +676,7 @@ object QingkeWidgets {
                 val cardRect = RectF(box.left, top, box.right, (top + cardH).coerceAtMost(box.bottom))
                 val isNow = idx == 0 && live?.inClass == true && sameLesson(live.slot, slot)
                 val barColor = courseAccent(slot, dark, snap.settings.courseTintHex, snap.settings.courseColors, swatchMap)
-                drawSubCard(canvas, context, cardRect, corner, style, dark, highlighted = isNow)
+                drawSubCard(canvas, context, cardRect, corner, style, dark, palette, highlighted = isNow)
                 val barInset = dp(context, 8f)
                 drawFloatingColorBar(canvas, context, cardRect.left + dp(context, 9f), cardRect.top + barInset, cardRect.bottom - barInset, barColor, 3.5f)
                 val textLeft = cardRect.left + dp(context, 18f)
@@ -605,9 +699,10 @@ object QingkeWidgets {
         val statusLabel = when {
             live?.inClass == true -> "上课中 · 剩${live.minutesToEnd.coerceAtLeast(1)}分"
             live != null -> "下节课 · ${live.minutesToStart.coerceAtLeast(1)}分后"
+            focus.isSingleAdjusted() -> "临时调课"
             else -> "今日课程"
         }
-        val pillPaint = paint(context, if (live?.inClass == true) accent(dark) else accentColor, 11f, true)
+        val pillPaint = paint(context, if (live?.inClass == true) palette.accent else accentColor, 11f, true)
         val pillW = (pillPaint.measureText(statusLabel) + dp(context, 14f)).coerceAtMost(box.width())
         val pillH = dp(context, 21f)
         val pillRect = RectF(box.left, box.top, box.left + pillW, box.top + pillH)
@@ -643,13 +738,181 @@ object QingkeWidgets {
                 val barH = dp(context, 4f)
                 val trackRect = RectF(box.left, box.bottom - barH, box.right, box.bottom)
                 canvas.drawRoundRect(trackRect, barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = fade(accent(dark), if (dark) 0x33 else 0x22)
+                    color = fade(palette.accent, if (dark) 0x33 else 0x22)
                 })
                 val fillRect = RectF(box.left, box.bottom - barH, box.left + box.width() * frac, box.bottom)
                 canvas.drawRoundRect(fillRect, barH / 2f, barH / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = accent(dark)
+                    color = palette.accent
                 })
             }
+        }
+    }
+
+    /** 4×2 今明双栏小组件：左栏显示今日课程（高亮进行中/即将上课），右栏显示明日课程，一览今明安排。 */
+    private fun drawTodayTomorrow(
+        canvas: Canvas,
+        box: RectF,
+        snap: AppSnapshot,
+        today: LocalDate,
+        dark: Boolean,
+        style: WidgetStyle,
+        palette: WidgetPalette,
+        swatchMap: Map<String, Int>,
+        context: Context,
+    ) {
+        val tomorrow = today.plus(DatePeriod(days = 1))
+        val school = snap.resolved()
+        val hasClock = school.hasPeriodClock
+        val now = nowDateTime()
+
+        val dividerGap = dp(context, 12f)
+        val colW = (box.width() - dividerGap) / 2f
+        val leftCol = RectF(box.left, box.top, box.left + colW, box.bottom)
+        val rightCol = RectF(box.right - colW, box.top, box.right, box.bottom)
+
+        // 中间柔和竖线
+        val dividerX = box.centerX()
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) 0x22FFFFFF else 0x18101521
+            strokeWidth = dp(context, 0.8f)
+        }
+        canvas.drawLine(dividerX, box.top + dp(context, 4f), dividerX, box.bottom - dp(context, 4f), dividerPaint)
+
+        val todayRaw = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
+        val todaySlots = if (hasClock) {
+            todayRaw.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
+        } else todayRaw
+        val liveToday = if (hasClock) {
+            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks, snap.holidays)
+        } else null
+        val todayLiveIdx = liveToday?.let { l -> todaySlots.indexOfFirst { sameLesson(l.slot, it) } } ?: -1
+        val todayOrdered = if (todayLiveIdx > 0) todaySlots.drop(todayLiveIdx) + todaySlots.take(todayLiveIdx) else todaySlots
+        val todayDone = if (todayLiveIdx > 0) todaySlots.take(todayLiveIdx).toSet() else emptySet()
+
+        val tomorrowRaw = snap.allSlots().forDate(tomorrow, snap.settings, today, snap.scheduleAdjust, snap.holidays)
+        val tomorrowSlots = if (hasClock) {
+            tomorrowRaw.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
+        } else tomorrowRaw
+        val holidayHint = nextHolidayCountdown(today, snap.holidays)?.chipText.orEmpty()
+
+        drawDualDayColumn(
+            canvas = canvas,
+            col = leftCol,
+            title = "今天 · 周${WeekdayNames[weekdayIndex(today) - 1]}",
+            countText = if (todaySlots.isEmpty()) "无课" else "${todaySlots.size}节",
+            emphasizeHeader = true,
+            slots = todayOrdered,
+            doneSet = todayDone,
+            live = liveToday,
+            emptyTitle = "今天没课",
+            emptySub = holidayHint.ifBlank { "自由安排时间" },
+            snap = snap,
+            dark = dark,
+            style = style,
+            palette = palette,
+            swatchMap = swatchMap,
+            context = context,
+        )
+
+        drawDualDayColumn(
+            canvas = canvas,
+            col = rightCol,
+            title = "明天 · 周${WeekdayNames[weekdayIndex(tomorrow) - 1]}",
+            countText = if (tomorrowSlots.isEmpty()) "无课" else "${tomorrowSlots.size}节",
+            emphasizeHeader = false,
+            slots = tomorrowSlots,
+            doneSet = emptySet(),
+            live = null,
+            emptyTitle = "明天没课",
+            emptySub = holidayHint.ifBlank { "可以睡到自然醒" },
+            snap = snap,
+            dark = dark,
+            style = style,
+            palette = palette,
+            swatchMap = swatchMap,
+            context = context,
+        )
+    }
+
+    private fun drawDualDayColumn(
+        canvas: Canvas,
+        col: RectF,
+        title: String,
+        countText: String,
+        emphasizeHeader: Boolean,
+        slots: List<LessonSlot>,
+        doneSet: Set<LessonSlot>,
+        live: cn.lazzyy.qingke.data.LiveLesson?,
+        emptyTitle: String,
+        emptySub: String,
+        snap: AppSnapshot,
+        dark: Boolean,
+        style: WidgetStyle,
+        palette: WidgetPalette,
+        swatchMap: Map<String, Int>,
+        context: Context,
+    ) {
+        val school = snap.resolved()
+        val hasClock = school.hasPeriodClock
+        val headH = dp(context, 22f)
+        val titlePaint = paint(context, ink(dark), 13.5f, true, shadow = style == WidgetStyle.Glass)
+        val metaPaint = paint(context, if (emphasizeHeader) palette.accent else muted(dark), 10.5f, true)
+        val metaW = metaPaint.measureText(countText)
+        val headBaseline = col.top + headH * 0.56f - (titlePaint.fontMetrics.ascent + titlePaint.fontMetrics.descent) / 2f
+        canvas.drawText(fitText(titlePaint, title, (col.width() - metaW - dp(context, 4f)).coerceAtLeast(36f)), col.left, headBaseline, titlePaint)
+        canvas.drawText(countText, col.right - metaW, headBaseline, metaPaint)
+
+        val body = RectF(col.left, col.top + headH + dp(context, 5f), col.right, col.bottom)
+        if (slots.isEmpty()) {
+            drawEmptyState(canvas, context, body, emptyTitle, emptySub, dark)
+            return
+        }
+
+        val gap = dp(context, 5f)
+        val minRowH = dp(context, 38f)
+        val maxRows = ((body.height() + gap) / (minRowH + gap)).toInt().coerceIn(1, 4)
+        val shown = slots.take(maxRows)
+        val rowH = ((body.height() - gap * (shown.size - 1)) / shown.size).coerceAtMost(dp(context, 54f))
+        val corner = dp(context, snap.settings.resolvedCourseCornerRadius().coerceIn(9f, 14f))
+
+        shown.forEachIndexed { idx, slot ->
+            val top = body.top + idx * (rowH + gap)
+            val cardRect = RectF(body.left, top, body.right, (top + rowH).coerceAtMost(body.bottom))
+            val done = slot in doneSet
+            val nowClass = live?.inClass == true && sameLesson(live.slot, slot)
+            val barColor = if (done) {
+                fade(courseAccent(slot, dark, snap.settings.courseTintHex, snap.settings.courseColors, swatchMap), 0x66)
+            } else {
+                courseAccent(slot, dark, snap.settings.courseTintHex, snap.settings.courseColors, swatchMap)
+            }
+            drawSubCard(canvas, context, cardRect, corner, style, dark, palette, highlighted = nowClass, dimmed = done)
+            val barInset = dp(context, 7f)
+            drawFloatingColorBar(canvas, context, cardRect.left + dp(context, 7.5f), cardRect.top + barInset, cardRect.bottom - barInset, barColor, 3f)
+            val textLeft = cardRect.left + dp(context, 15.5f)
+            val textW = (cardRect.right - textLeft - dp(context, 6f)).coerceAtLeast(24f)
+            val namePaint = paint(context, if (done) muted(dark) else ink(dark), 12f, true)
+            val subPaint = paint(context, fade(muted(dark), if (done) 0x77 else 0xCC), 9.5f, false)
+            val badge = when {
+                nowClass -> "上课中"
+                slot.isSingleAdjusted() -> "调"
+                else -> ""
+            }
+            drawDayTitle(
+                canvas = canvas,
+                course = displayCourseName(slot, snap.settings.courseAliases),
+                badge = badge,
+                left = textLeft,
+                baseline = cardRect.top + cardRect.height() * 0.44f,
+                maxWidth = textW,
+                name = namePaint,
+                context = context,
+                dark = dark,
+                palette = palette,
+            )
+            val startClock = if (hasClock) school.periodStartOf(slot.period).trim() else periodText(slot)
+            val room = compactRoomName(slot.room, snap.settings.roomAliases)
+            val sub = listOf(startClock, room).filter { it.isNotBlank() }.joinToString(" · ")
+            canvas.drawText(fitText(subPaint, sub, textW), textLeft, cardRect.top + cardRect.height() * 0.78f, subPaint)
         }
     }
 
@@ -661,33 +924,35 @@ object QingkeWidgets {
         today: LocalDate,
         dark: Boolean,
         style: WidgetStyle,
+        palette: WidgetPalette,
         swatchMap: Map<String, Int>,
         context: Context,
     ) {
         val now = nowDateTime()
         val school = snap.resolved()
         val hasClock = school.hasPeriodClock
-        val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust)
+        val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
         val slots = if (hasClock) {
             rawSlots.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
         } else {
             rawSlots
         }
         val live = if (hasClock) {
-            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks)
+            nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks, snap.holidays)
         } else {
             null
         }
         val allDone = hasClock && slots.isNotEmpty() && live == null && slots.all { school.clockKnown(it.period) }
+        val holidayHint = nextHolidayCountdown(today, snap.holidays)?.chipText.orEmpty()
 
         if (slots.isEmpty()) {
             val nextHint = tomorrowFirstPreview(snap, today)
-            drawEmptyState(canvas, context, box, "今天没有课", nextHint.ifBlank { "自由安排时间，好好休息～" }, dark)
+            drawEmptyState(canvas, context, box, "今天没有课", nextHint.ifBlank { holidayHint.ifBlank { "自由安排时间，好好休息～" } }, dark)
             return
         }
         if (allDone) {
             val nextHint = tomorrowFirstPreview(snap, today)
-            drawEmptyState(canvas, context, box, "今日课程已全部结束", nextHint.ifBlank { "辛苦啦，晚间好好放松～" }, dark)
+            drawEmptyState(canvas, context, box, "今日课程已全部结束", nextHint.ifBlank { holidayHint.ifBlank { "辛苦啦，晚间好好放松～" } }, dark)
             return
         }
 
@@ -729,7 +994,7 @@ object QingkeWidgets {
                 courseAccent(slot, dark, snap.settings.courseTintHex, snap.settings.courseColors, swatchMap)
             }
 
-            drawSubCard(canvas, context, cardRect, corner, style, dark, highlighted = nowClass, dimmed = done)
+            drawSubCard(canvas, context, cardRect, corner, style, dark, palette, highlighted = nowClass, dimmed = done)
 
             val padH = dp(context, if (useGrid) 9f else 12f)
             val barInset = dp(context, if (cellH >= dp(context, 48f)) 9f else 6f)
@@ -771,6 +1036,7 @@ object QingkeWidgets {
                 nowClass -> "上课中"
                 nextMinutes != null && nextMinutes <= 90 -> "${nextMinutes.coerceAtLeast(1)}分后"
                 nextClass -> "下一节"
+                slot.isSingleAdjusted() -> "调"
                 else -> ""
             }
             val titleY = cardRect.top + cardRect.height() * 0.43f
@@ -784,6 +1050,7 @@ object QingkeWidgets {
                 name = namePaint,
                 context = context,
                 dark = dark,
+                palette = palette,
             )
 
             val room = compactRoomName(slot.room, snap.settings.roomAliases)
@@ -811,12 +1078,14 @@ object QingkeWidgets {
         name: Paint,
         context: Context,
         dark: Boolean,
+        palette: WidgetPalette,
     ) {
         if (badge.isBlank()) {
             canvas.drawText(fitText(name, course, maxWidth), left, baseline, name)
             return
         }
-        val tag = paint(context, accent(dark), 9.5f, true)
+        val tagColor = if (badge == "调") warning(dark) else palette.accent
+        val tag = paint(context, tagColor, 9.5f, true)
         val tagW = tag.measureText(badge) + dp(context, 10f)
         val nameW = (maxWidth - tagW - dp(context, 6f)).coerceAtLeast(dp(context, 36f))
         val fitted = fitText(name, course, nameW)
@@ -830,7 +1099,7 @@ object QingkeWidgets {
             baseline + fm.descent + dp(context, 1.5f),
         )
         canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentWash(dark)
+            color = fade(tagColor, if (dark) 0x33 else 0x1E)
         })
         drawCentered(canvas, badge, pill.centerX(), pill.centerY(), tag)
     }
@@ -864,19 +1133,32 @@ object QingkeWidgets {
         week: Int,
         dark: Boolean,
         style: WidgetStyle,
+        palette: WidgetPalette,
         swatchMap: Map<String, Int>,
         context: Context,
     ) {
         val school = snap.resolved()
         val periodBlocks = school.periodBlocks
         val monday = mondayOfTeachingWeek(week.coerceAtLeast(1), snap.settings, today)
-        val visibleDays = visibleTimetableDays(snap.settings.showWeekend)
+        val showWeekend = snap.settings.showWeekend || (
+            snap.settings.smartWeekend && (6..7).any { wd ->
+                snap.allSlots().forDate(
+                    monday.plus(DatePeriod(days = wd - 1)),
+                    snap.settings,
+                    today,
+                    snap.scheduleAdjust,
+                    snap.holidays,
+                ).isNotEmpty()
+            }
+        )
+        val visibleDays = visibleTimetableDays(showWeekend)
         val byDay = visibleDays.map { day ->
             snap.allSlots().forDate(
                 monday.plus(DatePeriod(days = day - 1)),
                 snap.settings,
                 today,
                 snap.scheduleAdjust,
+                snap.holidays,
             )
         }
         val blocks = periodBlocks.filter { block ->
@@ -897,7 +1179,7 @@ object QingkeWidgets {
         val todayOffset = visibleDays.indexOfFirst { monday.plus(DatePeriod(days = it - 1)) == today }
         if (todayOffset >= 0) {
             val x0 = box.left + periodColW + todayOffset * cw
-            val wash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) 0x165DA0FF else 0x0F3482FF }
+            val wash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fade(palette.accent, if (dark) 0x16 else 0x0F) }
             canvas.drawRoundRect(RectF(x0, box.top + headH, x0 + cw, box.bottom), dp(context, 8f), dp(context, 8f), wash)
         }
 
@@ -908,7 +1190,7 @@ object QingkeWidgets {
             val isToday = date == today
             if (isToday) {
                 val pill = RectF(x0 + dp(context, 2f), box.top, x0 + cw - dp(context, 2f), box.top + headH - dp(context, 2f))
-                canvas.drawRoundRect(pill, dp(context, 8f), dp(context, 8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent(dark) })
+                canvas.drawRoundRect(pill, dp(context, 8f), dp(context, 8f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent })
             }
             headPaint.color = if (isToday) Color.WHITE else muted(dark)
             dayPaint.color = if (isToday) 0xE6FFFFFF.toInt() else ink(dark)
@@ -922,7 +1204,7 @@ object QingkeWidgets {
                 else -> ""
             }
             if (markChar.isNotBlank() && !isToday) {
-                markPaint.color = if (markChar == "休" || markChar == "假") accent(dark) else warning(dark)
+                markPaint.color = if (markChar == "休" || markChar == "假") palette.accent else warning(dark)
                 canvas.drawText(markChar, x0 + cw - markPaint.measureText(markChar) - dp(context, 2f), box.top + dp(context, 9f), markPaint)
             }
         }
@@ -935,7 +1217,7 @@ object QingkeWidgets {
             val activeNow = todayOffset >= 0 && school.hasPeriodClock && isBlockActiveNow(block, nowMinutes)
             if (activeNow) {
                 val pill = RectF(box.left + dp(context, 2f), cy - dp(context, 9f), box.left + periodColW - dp(context, 3f), cy + dp(context, 9f))
-                canvas.drawRoundRect(pill, dp(context, 6f), dp(context, 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent(dark) })
+                canvas.drawRoundRect(pill, dp(context, 6f), dp(context, 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent })
             }
             labelPaint.color = if (activeNow) Color.WHITE else muted(dark)
             drawCentered(canvas, fitText(labelPaint, block.label, periodColW - dp(context, 4f)), box.left + periodColW / 2f, cy, labelPaint)
@@ -953,7 +1235,7 @@ object QingkeWidgets {
                 val y1 = box.top + headH + (run.startRow + run.span) * rh - inset
                 val cellRect = RectF(x0, y0, x0 + cw - inset * 2, y1)
                 val barColor = courseAccent(cell, dark, snap.settings.courseTintHex, snap.settings.courseColors, swatchMap)
-                drawSubCard(canvas, context, cellRect, cellCorner, style, dark, tintColor = barColor)
+                drawSubCard(canvas, context, cellRect, cellCorner, style, dark, palette, tintColor = barColor)
                 // 轻透磨砂细色条
                 if (fiveDayMode) {
                     val bInset = dp(context, 4.5f)
@@ -969,12 +1251,18 @@ object QingkeWidgets {
                 val tallCell = cellRect.height() >= dp(context, 38f)
                 val fg = paint(context, ink(dark), if (fiveDayMode) 9.5f else 8.5f, true)
                 val roomPaint = paint(context, barColor, if (fiveDayMode) 8f else 7.5f, false)
-                val alias = shortCourseName(cell.courseName, if (fiveDayMode) 7 else 5, snap.settings.courseAliases, cell.courseId)
+                val alias = if (snap.settings.useCourseAbbreviations) {
+                    shortCourseName(cell.courseName, if (fiveDayMode) 7 else 5, snap.settings.courseAliases, cell.courseId)
+                } else {
+                    displayCourseName(cell, snap.settings.courseAliases)
+                }
                 val room = compactRoomName(cell.room, snap.settings.roomAliases)
                 val more = run.slots.distinctBy { it.courseId.ifBlank { it.courseName } }.size - 1
                 val footerText = when {
                     more > 0 && room.isNotBlank() -> "$room·+${more}"
                     more > 0 -> "+${more}门"
+                    cell.isSingleAdjusted() && room.isNotBlank() -> "调·$room"
+                    cell.isSingleAdjusted() -> "调课"
                     else -> room
                 }
                 if (tallCell && footerText.isNotBlank()) {
@@ -1007,6 +1295,7 @@ object QingkeWidgets {
         snap: AppSnapshot,
         today: LocalDate,
         dark: Boolean,
+        palette: WidgetPalette,
         swatchMap: Map<String, Int>,
         context: Context,
     ) {
@@ -1038,7 +1327,7 @@ object QingkeWidgets {
             val isToday = date == today
             val cx = x + cw / 2f
             if (isToday) {
-                val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent(dark) }
+                val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent }
                 val r = (rh.coerceAtMost(cw) * 0.31f).coerceAtMost(dp(context, 12.5f))
                 canvas.drawCircle(cx, y + rh * 0.36f, r, mark)
             }
@@ -1054,7 +1343,7 @@ object QingkeWidgets {
             )
             drawCentered(canvas, date.dayOfMonth.toString(), cx, y + rh * 0.36f, dayPaint)
             if (inMonth) {
-                val dots = snap.allSlots().forDate(date, snap.settings, today, snap.scheduleAdjust)
+                val dots = snap.allSlots().forDate(date, snap.settings, today, snap.scheduleAdjust, snap.holidays)
                     .map { courseAccent(it, dark, snap.settings.courseTintHex, snap.settings.courseColors, swatchMap) }
                     .distinct()
                     .take(3)
@@ -1071,7 +1360,7 @@ object QingkeWidgets {
     private fun tomorrowFirstPreview(snap: AppSnapshot, today: LocalDate): String {
         val school = snap.resolved()
         val tomorrow = today.plus(DatePeriod(days = 1))
-        val slots = snap.allSlots().forDate(tomorrow, snap.settings, today, snap.scheduleAdjust)
+        val slots = snap.allSlots().forDate(tomorrow, snap.settings, today, snap.scheduleAdjust, snap.holidays)
         if (slots.isEmpty()) return ""
         val first = if (school.hasPeriodClock) {
             slots.minByOrNull { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
@@ -1142,11 +1431,7 @@ object QingkeWidgets {
 
     private fun muted(dark: Boolean): Int = if (dark) 0xA8E3E7F0.toInt() else 0x99364152.toInt()
 
-    private fun accent(dark: Boolean): Int = if (dark) 0xFF5DA0FF.toInt() else 0xFF3482FF.toInt()
-
     private fun warning(dark: Boolean): Int = if (dark) 0xFFFFB454.toInt() else 0xFFD9822B.toInt()
-
-    private fun accentWash(dark: Boolean): Int = if (dark) 0x335DA0FF else 0x1E3482FF
 
     private fun fade(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha shl 24)
 
@@ -1260,6 +1545,10 @@ abstract class QingkeWidgetReceiver : AppWidgetProvider() {
 
 class DayWidgetReceiver : QingkeWidgetReceiver() {
     override val range = WidgetRange.Day
+}
+
+class TodayTomorrowWidgetReceiver : QingkeWidgetReceiver() {
+    override val range = WidgetRange.TodayTomorrow
 }
 
 class WeekWidgetReceiver : QingkeWidgetReceiver() {

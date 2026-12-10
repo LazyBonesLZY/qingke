@@ -132,6 +132,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Date
 import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.EducationTraining
 import top.yukonga.miuix.kmp.icon.symbol.Hide
@@ -401,6 +402,12 @@ fun MineScreen(
                 startAction = { SettingsIconBadge(MiuixIcons.Symbol.AddCircle, Color(0xFF3482FF)) },
                 onClick = { nav.open(Route.CustomCourses()) },
             )
+            ArrowPreference(
+                title = "AI 识别导入课表",
+                summary = "粘贴 AI 整理的纯文本课表快速导入",
+                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Document, Color(0xFF17A2BA)) },
+                onClick = { nav.open(Route.AiScheduleImport) },
+            )
             val customized = snapshot.settings.periodTimeOverrides.size
             ArrowPreference(
                 title = "节次时间",
@@ -446,12 +453,16 @@ fun MineScreen(
                     )
                 }
             }
-            val shifts = snapshot.settings.scheduleShifts.size
+            val shifts = snapshot.settings.scheduleShifts.size + snapshot.settings.courseAdjustments.size
             ArrowPreference(
-                title = "调课记录",
-                summary = if (shifts == 0) "手动添加补课调课" else "$shifts 条",
+                title = "调课与节假日",
+                summary = if (shifts == 0) {
+                    if (snapshot.settings.holidaySkipClasses) "节假日自动停课已开启" else "整天调休 · 单课停课/调课"
+                } else {
+                    "$shifts 条调课记录"
+                },
                 startAction = { SettingsIconBadge(MiuixIcons.Symbol.ScheduleManagement, Color(0xFFEB7B18)) },
-                onClick = { nav.open(Route.ScheduleShifts) },
+                onClick = { nav.open(Route.ScheduleShifts()) },
             )
             ArrowPreference(
                 title = "备份与日历导出",

@@ -21,8 +21,11 @@ import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.CourseAdjustment
 import cn.lazzyy.qingke.data.ExamItem
 import cn.lazzyy.qingke.data.GradeItem
+import cn.lazzyy.qingke.data.HolidayCalendar
+import cn.lazzyy.qingke.data.HolidayDay
 import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.School
 import cn.lazzyy.qingke.data.SessionState
@@ -39,8 +42,10 @@ import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
+import cn.lazzyy.qingke.ui.mine.AiScheduleImportScreen
 import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
 import cn.lazzyy.qingke.ui.mine.MineScreen
+import cn.lazzyy.qingke.ui.mine.ScheduleShiftsScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.TodayScreen
@@ -53,6 +58,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /** 渲染核心页面（柔光玻璃 / 轻透磨砂 / 壁纸折射 / 5天 / 7天课表、今日、我的、实况设置、服务）离屏预览并校验无崩溃与非空输出。 */
 class VisualShowcaseRenderTest {
@@ -222,6 +228,63 @@ class VisualShowcaseRenderTest {
         }
         renderPreview("showcase-services-dark", base) {
             JwxtScreen(base, QingkeNavigator(TabDest.Jwxt), PaddingValues())
+        }
+        // 新增特性回归：关闭课程缩写完整名显示 + 时段分界线 + 单课调课「调」标 + 节假日倒计时 + 单课调课页 + AI 导入页。
+        val today = nowDateTime().date
+        val monday = mondayOf(today)
+        val fullNameAndAdjusted = base.copy(
+            slots = base.slots.map {
+                if (it.courseId == "his101") it.copy(courseName = "习近平新时代中国特色社会主义思想概论")
+                else if (it.courseId == "cs101") it.copy(courseName = "计算机与人工智能导论")
+                else it
+            },
+            holidays = HolidayCalendar(
+                days = listOf(
+                    HolidayDay(today.plus(DatePeriod(days = 3)).toString(), "元旦", off = true),
+                    HolidayDay(today.plus(DatePeriod(days = 4)).toString(), "元旦", off = true),
+                    HolidayDay(today.plus(DatePeriod(days = 5)).toString(), "元旦", off = true),
+                ),
+            ),
+            settings = base.settings.copy(
+                useCourseAbbreviations = false,
+                showPeriodDividers = true,
+                courseAdjustments = listOf(
+                    CourseAdjustment(
+                        id = "demo-adj",
+                        courseId = "math101",
+                        courseName = "高等数学(上)",
+                        fromDate = monday.plus(DatePeriod(days = 1)).toString(),
+                        fromPeriod = "1-2",
+                        cancelled = false,
+                        toDate = monday.plus(DatePeriod(days = 4)).toString(),
+                        toPeriod = "7-8",
+                        toRoom = "H2-302",
+                    ),
+                ),
+            ),
+        )
+        renderPreview("showcase-timetable-fullnames-dark", fullNameAndAdjusted) {
+            TimetableScreen(fullNameAndAdjusted, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("showcase-today-holiday-dark", fullNameAndAdjusted) {
+            TodayScreen(fullNameAndAdjusted, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
+        renderPreview("showcase-schedule-shifts-dark", fullNameAndAdjusted) {
+            ScheduleShiftsScreen(
+                snapshot = fullNameAndAdjusted,
+                contentPadding = PaddingValues(),
+                initialCourseId = "math101",
+                onAdd = { _, _ -> null },
+                onRemove = {},
+            )
+        }
+        renderPreview("showcase-ai-import-dark", fullNameAndAdjusted) {
+            AiScheduleImportScreen(
+                snapshot = fullNameAndAdjusted,
+                contentPadding = PaddingValues(),
+                onImport = { _, _, _ -> 0 },
+                onMessage = {},
+            )
         }
         // 零模糊 + 零遮罩的高反差壁纸压力回归：校验首页/成绩/二级页在壁纸下全部呈现清晰磨砂/玻璃且二级页不透底。
         val rawWallpaperFrosted = base.copy(

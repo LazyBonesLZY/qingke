@@ -208,6 +208,37 @@ class AppRepository(
         refreshLive()
     }
 
+    fun importAiSchedule(
+        incoming: List<LessonSlot>,
+        overwriteCustom: Boolean,
+        periodTimes: Map<String, String> = emptyMap(),
+    ): Int {
+        if (incoming.isEmpty()) return 0
+        var addedCount = 0
+        commit { snap ->
+            val mergedCustom = mergeImportedSlots(
+                existing = snap.settings.customSlots,
+                incoming = incoming,
+                overwrite = overwriteCustom,
+            )
+            addedCount = if (overwriteCustom) incoming.size
+            else (mergedCustom.size - snap.settings.customSlots.size).coerceAtLeast(0)
+            val nextOverrides = if (periodTimes.isEmpty()) {
+                snap.settings.periodTimeOverrides
+            } else {
+                snap.settings.periodTimeOverrides + periodTimes
+            }
+            snap.copy(
+                settings = snap.settings.copy(
+                    customSlots = mergedCustom,
+                    periodTimeOverrides = nextOverrides,
+                ),
+            )
+        }
+        refreshLive()
+        return addedCount
+    }
+
     fun setSchool(school: School) {
         if (school.id == _state.value.settings.schoolId) return
         ++sessionGeneration
@@ -1171,6 +1202,7 @@ class AppRepository(
             mode = snap.settings.resolvedClassQuietMode(),
             dnd = snap.settings.classQuietDnd,
             muteMedia = snap.settings.classQuietMuteMedia,
+            totalDnd = snap.settings.classQuietTotalDnd,
         )
         if (!snap.settings.liveCountdownEnabled) {
             testStartMillis = 0L
@@ -1362,10 +1394,15 @@ private fun AppSnapshot.widgetSignature(): Int {
     h = 31 * h + settings.courseAliases.hashCode()
     h = 31 * h + settings.roomAliases.hashCode()
     h = 31 * h + settings.showWeekend.hashCode()
+    h = 31 * h + settings.smartWeekend.hashCode()
+    h = 31 * h + settings.useCourseAbbreviations.hashCode()
+    h = 31 * h + settings.useMonet.hashCode()
     h = 31 * h + settings.courseTintHex.hashCode()
     h = 31 * h + settings.courseColors.hashCode()
     h = 31 * h + settings.courseCornerRadius.hashCode()
     h = 31 * h + settings.scheduleShifts.hashCode()
+    h = 31 * h + settings.courseAdjustments.hashCode()
+    h = 31 * h + settings.holidaySkipClasses.hashCode()
     h = 31 * h + settings.autoPullScheduleAdjust.hashCode()
     h = 31 * h + scheduleAdjust.offs.hashCode()
     h = 31 * h + scheduleAdjust.shifts.hashCode()

@@ -70,6 +70,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 val aspect = when (range) {
                     WidgetRange.Square -> 1f
                     WidgetRange.Week, WidgetRange.Month -> 1.05f
+                    WidgetRange.TodayTomorrow -> 2.0f
                     WidgetRange.Day -> 1.72f
                 }
                 val previewBitmap = remember(selected, range, dark) {

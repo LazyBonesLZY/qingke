@@ -2,8 +2,10 @@ package cn.lazzyy.qingke.ui.today
 
 import kotlinx.coroutines.delay
 import cn.lazzyy.qingke.data.periodText
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -16,6 +18,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import cn.lazzyy.qingke.data.periodStartOf
 import cn.lazzyy.qingke.data.periodEndOf
@@ -34,7 +37,9 @@ import cn.lazzyy.qingke.data.greeting
 import cn.lazzyy.qingke.data.smartDailyCareHint
 import cn.lazzyy.qingke.data.hasTermStart
 import cn.lazzyy.qingke.data.isLow
+import cn.lazzyy.qingke.data.isSingleAdjusted
 import cn.lazzyy.qingke.data.lowPower
+import cn.lazzyy.qingke.data.nextHolidayCountdown
 import cn.lazzyy.qingke.data.termStartMonday
 import cn.lazzyy.qingke.data.nextExam
 import cn.lazzyy.qingke.data.nextLesson
@@ -59,6 +64,7 @@ import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatRow
 import cn.lazzyy.qingke.ui.components.StatusTag
+import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.datetime.Clock
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -81,13 +87,16 @@ fun TodayScreen(
     // 这几个只跟「哪一天/哪份数据」有关，跟秒无关，按天缓存，免得每秒重算。
     val school = remember(snapshot) { snapshot.resolved() }
     val todaySlots = remember(snapshot, allSlots, now.date) {
-        val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust)
+        val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)
         // 按真实开课时间排：「中午」这类没编号的块按节次号排会落到全天最后。
         if (school.hasPeriodClock) {
             day.sortedBy { clockToMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
         } else {
             day
         }
+    }
+    val holidayCountdown = remember(now.date, snapshot.holidays) {
+        nextHolidayCountdown(now.date, snapshot.holidays)
     }
     val weekPractices = remember(snapshot, week) {
         if (week >= 1) snapshot.practices.filter { it.activeIn(week) } else emptyList()
@@ -96,7 +105,7 @@ fun TodayScreen(
     val next = if (hasClock) {
         nextLesson(
             allSlots, now.date, snapshot.settings, now.date, now.time,
-            snapshot.scheduleAdjust, school.periodBlocks,
+            snapshot.scheduleAdjust, school.periodBlocks, snapshot.holidays,
         )
     } else {
         null
@@ -156,8 +165,20 @@ fun TodayScreen(
             subtitle = listOf(greeting(now.hour), source, subtitle)
                 .filter { it.isNotBlank() }
                 .joinToString(" · "),
-            trailing = if (snapshot.hasTimetable && week >= 1) {
-                { StatusTag("第${week}周") }
+            trailing = if ((snapshot.hasTimetable && week >= 1) || holidayCountdown != null) {
+                {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        if (holidayCountdown != null) {
+                            StatusTag(holidayCountdown.chipText, color = Tone.success())
+                        }
+                        if (snapshot.hasTimetable && week >= 1) {
+                            StatusTag("第${week}周")
+                        }
+                    }
+                }
             } else null,
         )
         Spacer(Modifier.height(Space.m))
@@ -281,6 +302,7 @@ fun TodayScreen(
                     TimelineRow(
                         title = slot.courseName,
                         detail = listOf(
+                            if (slot.isSingleAdjusted()) "临时调课" else "",
                             if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
                             room,
                             slot.teacher,

@@ -3,6 +3,8 @@
     <string name="app_name">青课</string>
     <string name="widget_day_name">今日课表</string>
     <string name="widget_day_desc">今天有哪几节，可拉大小</string>
+    <string name="widget_today_tomorrow_name">今明双栏课表</string>
+    <string name="widget_today_tomorrow_desc">4×2 左今日右明日，一眼预习明天安排</string>
     <string name="widget_week_name">本周课表</string>
     <string name="widget_week_desc">一周网格，可拉大小</string>
     <string name="widget_month_name">本月课表</string>

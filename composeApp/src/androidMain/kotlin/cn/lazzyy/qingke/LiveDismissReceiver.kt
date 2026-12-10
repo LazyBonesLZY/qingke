@@ -157,6 +157,7 @@ internal fun syncQuietFromStore(nowMs: Long) {
         mode = settings.resolvedClassQuietMode(),
         dnd = settings.classQuietDnd,
         muteMedia = settings.classQuietMuteMedia,
+        totalDnd = settings.classQuietTotalDnd,
     )
 }
 

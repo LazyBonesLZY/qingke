@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -387,11 +388,15 @@ private fun TimelineItem(row: TimelineRow, accent: Color) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 row.title,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    repeatDelayMillis = 2400,
+                    velocity = 24.dp,
+                ),
                 style = MiuixTheme.textStyles.main,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (row.detail.isNotBlank()) {
                 Spacer(Modifier.height(Space.xs / 2))
@@ -481,11 +486,15 @@ private fun BriefItem(row: BriefRow) {
         Column(Modifier.weight(1f)) {
             Text(
                 row.title,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    repeatDelayMillis = 2400,
+                    velocity = 24.dp,
+                ),
                 style = MiuixTheme.textStyles.main,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             row.lines.filter { it.isNotBlank() }.forEach { line ->
                 Spacer(Modifier.height(Space.xs / 2))

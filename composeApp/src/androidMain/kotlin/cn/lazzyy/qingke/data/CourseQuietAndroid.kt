@@ -38,12 +38,15 @@ internal fun isDndCurrentlyActive(context: Context): Boolean {
         filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
 }
 
-/** 通知快捷按钮：切换系统优先勿扰，仅在已授勿扰权限时生效。 */
+/** 通知快捷按钮：切换系统勿扰（遵循完全/优先勿扰设置），仅在已授勿扰权限时生效。 */
 internal fun toggleQuickDnd(context: Context): Boolean {
     val nm = context.getSystemService(NotificationManager::class.java) ?: return false
     if (!runCatching { nm.isNotificationPolicyAccessGranted }.getOrDefault(false)) return false
+    val totalDnd = readSnapshotStore()?.settings?.classQuietTotalDnd == true
     val target = if (isDndCurrentlyActive(context)) {
         NotificationManager.INTERRUPTION_FILTER_ALL
+    } else if (totalDnd) {
+        NotificationManager.INTERRUPTION_FILTER_NONE
     } else {
         NotificationManager.INTERRUPTION_FILTER_PRIORITY
     }
@@ -61,6 +64,7 @@ actual fun syncCourseQuiet(
     mode: String,
     dnd: Boolean,
     muteMedia: Boolean,
+    totalDnd: Boolean,
 ) {
     if (!QingkeApp.ready()) return
     val ctx = QingkeApp.app
@@ -83,7 +87,13 @@ actual fun syncCourseQuiet(
                 hasDndAccess = hasDnd,
             )
             val action = reconcileCourseQuiet(
-                policy = QuietPolicy(enabled = enabled, mode = mode, dnd = dnd, muteMedia = muteMedia),
+                policy = QuietPolicy(
+                    enabled = enabled,
+                    mode = mode,
+                    dnd = dnd,
+                    muteMedia = muteMedia,
+                    totalDnd = totalDnd,
+                ),
                 inClassSessionKey = activeSessionKey,
                 device = device,
                 saved = saved,

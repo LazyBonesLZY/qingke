@@ -70,7 +70,7 @@ private fun findNextScheduledLesson(
     val school = snapshot.resolved()
     for (offset in 1..maxDays) {
         val date = afterDate.plus(DatePeriod(days = offset))
-        val daySlots = merged.forDate(date, snapshot.settings, referenceToday, snapshot.scheduleAdjust)
+        val daySlots = merged.forDate(date, snapshot.settings, referenceToday, snapshot.scheduleAdjust, snapshot.holidays)
         if (daySlots.isEmpty()) continue
         val (clock, _, slot) = firstLessonInfo(daySlots, school)
         val weekdayPrefix = "周${WeekdayNames[weekdayIndex(date) - 1]}"
@@ -107,7 +107,7 @@ fun tomorrowCareHint(
     val merged = snapshot.allSlots()
     if (merged.isEmpty() || !snapshot.settings.hasTermStart()) return null
     val tomorrow = today.plus(DatePeriod(days = 1))
-    fun lessons(date: LocalDate) = merged.forDate(date, snapshot.settings, today, snapshot.scheduleAdjust)
+    fun lessons(date: LocalDate) = merged.forDate(date, snapshot.settings, today, snapshot.scheduleAdjust, snapshot.holidays)
     val next = lessons(tomorrow)
     val seed = today.toEpochDays() * 13 + next.size
 
@@ -325,7 +325,7 @@ fun smartDailyCareHint(
     // 3. 深夜修仙提醒（23:20 ~ 04:59）：结合次日/当日早课给出精准提醒
     if (nowMinutes >= 23 * 60 + 20 || nowMinutes < 5 * 60) {
         val nextDate = if (nowMinutes < 5 * 60) now.date else now.date.plus(DatePeriod(days = 1))
-        val nextDaySlots = snapshot.allSlots().forDate(nextDate, snapshot.settings, now.date, snapshot.scheduleAdjust)
+        val nextDaySlots = snapshot.allSlots().forDate(nextDate, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)
         val (firstClock, firstMins, firstSlot) = firstLessonInfo(nextDaySlots, school)
         val hasEarly = firstMins != null && firstMins <= 9 * 60 + 10
         val firstName = displayCourseForCare(firstSlot, snapshot.settings)

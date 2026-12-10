@@ -9,12 +9,14 @@ internal const val AUDIO_RINGER_NORMAL = 2
 
 internal const val DND_FILTER_ALL = 1
 internal const val DND_FILTER_PRIORITY = 2
+internal const val DND_FILTER_NONE = 3
 
 internal data class QuietPolicy(
     val enabled: Boolean,
     val mode: String,
     val dnd: Boolean,
     val muteMedia: Boolean,
+    val totalDnd: Boolean = false,
 )
 
 internal data class DeviceAudioState(
@@ -114,7 +116,8 @@ internal fun reconcileCourseQuiet(
     val setRinger = if (changeRinger) desiredRinger else null
 
     val changeDnd = policy.dnd && device.hasDndAccess && device.dndFilter == DND_FILTER_ALL
-    val setDnd = if (changeDnd) DND_FILTER_PRIORITY else null
+    val targetDnd = if (policy.totalDnd) DND_FILTER_NONE else DND_FILTER_PRIORITY
+    val setDnd = if (changeDnd) targetDnd else null
 
     val changeMedia = policy.muteMedia && device.mediaVolume > 0
     val setMedia = if (changeMedia) 0 else null

@@ -572,6 +572,7 @@ actual fun requestPinHomeWidget(kind: HomeWidgetKind): Boolean {
     if (!manager.isRequestPinAppWidgetSupported) return false
     val receiver = when (kind) {
         HomeWidgetKind.Day -> cn.lazzyy.qingke.widget.DayWidgetReceiver::class.java
+        HomeWidgetKind.TodayTomorrow -> cn.lazzyy.qingke.widget.TodayTomorrowWidgetReceiver::class.java
         HomeWidgetKind.Week -> cn.lazzyy.qingke.widget.WeekWidgetReceiver::class.java
         HomeWidgetKind.Square -> cn.lazzyy.qingke.widget.SquareWidgetReceiver::class.java
         HomeWidgetKind.Month -> cn.lazzyy.qingke.widget.MonthWidgetReceiver::class.java

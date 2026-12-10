@@ -3,6 +3,7 @@ package cn.lazzyy.qingke.ui.timetable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -47,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +81,7 @@ import cn.lazzyy.qingke.data.formatMonthDayRange
 import cn.lazzyy.qingke.data.formatPeriod
 import cn.lazzyy.qingke.data.formatYearMonth
 import cn.lazzyy.qingke.data.hasTermStart
+import cn.lazzyy.qingke.data.isSingleAdjusted
 import cn.lazzyy.qingke.data.lookup
 import cn.lazzyy.qingke.data.mondayOfTeachingWeek
 import cn.lazzyy.qingke.data.nonCurrentWeekForBlock
@@ -250,20 +254,22 @@ fun TimetableScreen(
     var selectedDate by remember(today) { mutableStateOf(today) }
 
     val monday = mondayOfTeachingWeek(viewWeek.coerceAtLeast(1), settings, today)
-    val visibleDays = visibleTimetableDays(settings.showWeekend)
-    val visibleEnd = monday.plus(DatePeriod(days = visibleDays.last - 1))
-    val sessionsPerDay = remember(allSlots, monday, settings, today, snapshot.scheduleAdjust) {
+    val sessionsPerDay = remember(allSlots, monday, settings, today, snapshot.scheduleAdjust, snapshot.holidays) {
         (1..7).map { weekday ->
             allSlots.forDate(
                 monday.plus(DatePeriod(days = weekday - 1)),
                 settings,
                 today,
                 snapshot.scheduleAdjust,
+                snapshot.holidays,
             ).size
         }
     }
-    val weekSessions = visibleDays.sumOf { sessionsPerDay[it - 1] }
     val weekendSessions = sessionsPerDay.drop(5).sum()
+    val effectiveShowWeekend = settings.showWeekend || (settings.smartWeekend && weekendSessions > 0)
+    val visibleDays = visibleTimetableDays(effectiveShowWeekend)
+    val visibleEnd = monday.plus(DatePeriod(days = visibleDays.last - 1))
+    val weekSessions = visibleDays.sumOf { sessionsPerDay[it - 1] }
     val weekPractices = remember(snapshot.practices, viewWeek) { snapshot.practices.filter { it.activeIn(viewWeek) } }
     val dated = settings.hasTermStart()
     val wide = LocalQingkeWide.current
@@ -317,7 +323,8 @@ fun TimetableScreen(
             sessions = weekSessions,
             mode = mode,
             wide = wide,
-            showWeekend = settings.showWeekend,
+            showWeekend = effectiveShowWeekend,
+            smartWeekendActive = settings.smartWeekend && !settings.showWeekend,
             weekendSessions = weekendSessions,
             onModeChange = { mode = it; conflict = null },
             onReturnCurrentWeek = { pickWeek(currentWeek) },
@@ -546,8 +553,8 @@ fun TimetableScreen(
                         )
                     }
                     if (!wide) {
-                        val daySlots = remember(allSlots, selectedDate, settings, today, snapshot.scheduleAdjust) {
-                            allSlots.forDate(selectedDate, settings, today, snapshot.scheduleAdjust)
+                        val daySlots = remember(allSlots, selectedDate, settings, today, snapshot.scheduleAdjust, snapshot.holidays) {
+                            allSlots.forDate(selectedDate, settings, today, snapshot.scheduleAdjust, snapshot.holidays)
                         }
                         val dayWeek = teachingWeekOn(selectedDate, settings, today)
                         val inTerm = dayWeek in weekLo..weekHi
@@ -628,6 +635,7 @@ private fun TimetableTopBar(
     mode: Int,
     wide: Boolean,
     showWeekend: Boolean,
+    smartWeekendActive: Boolean = false,
     weekendSessions: Int,
     onModeChange: (Int) -> Unit,
     onReturnCurrentWeek: () -> Unit,
@@ -736,6 +744,8 @@ private fun TimetableTopBar(
             )
             if (wide || mode == 0) {
                 val weekendLabel = when {
+                    smartWeekendActive && weekendSessions > 0 -> "智能7天"
+                    smartWeekendActive -> "智能5天"
                     showWeekend -> "7天视图"
                     weekendSessions > 0 -> "周末+$weekendSessions"
                     else -> "5天视图"
@@ -1070,6 +1080,23 @@ private fun clockRangeContains(range: String, nowMinutes: Int): Boolean {
     return nowMinutes in start until end
 }
 
+private fun periodBandIndex(block: PeriodBlock, clock: String): Int {
+    val startHour = clock.substringBefore("-").substringBefore(":").trim().toIntOrNull()
+    if (startHour != null) {
+        return when {
+            startHour < 12 -> 0
+            startHour < 18 -> 1
+            else -> 2
+        }
+    }
+    val startSection = block.label.substringBefore("-").trim().toIntOrNull() ?: return 0
+    return when {
+        startSection <= 4 -> 0
+        startSection <= 12 -> 1
+        else -> 2
+    }
+}
+
 @Composable
 private fun ColumnScope.WeekGrid(
     slots: List<LessonSlot>,
@@ -1087,7 +1114,17 @@ private fun ColumnScope.WeekGrid(
     modifier: Modifier = Modifier,
     onOpen: (List<LessonSlot>) -> Unit,
 ) {
-    val visibleDays = visibleTimetableDays(settings.showWeekend)
+    val allDayColumns = remember(slots, monday, settings, today, adjust, holidays) {
+        (1..7).map { weekday ->
+            slots.forDate(monday.plus(DatePeriod(days = weekday - 1)), settings, today, adjust, holidays)
+        }
+    }
+    val hasWeekendLessons = allDayColumns[5].isNotEmpty() || allDayColumns[6].isNotEmpty()
+    val effectiveShowWeekend = settings.showWeekend || (settings.smartWeekend && hasWeekendLessons)
+    val visibleDays = visibleTimetableDays(effectiveShowWeekend)
+    val dayColumns = remember(allDayColumns, visibleDays) {
+        visibleDays.map { weekday -> allDayColumns[weekday - 1] }
+    }
     val fiveDayMode = visibleDays.last <= 5
     val baseRadius = settings.resolvedCourseCornerRadius()
     // 五列卡片更大，采用略丰润的超椭圆圆角，视觉更像 OS4 / softglass 卡片。
@@ -1125,9 +1162,6 @@ private fun ColumnScope.WeekGrid(
     val headSize = if (compact && !fiveDayMode) GridType.headCompact else GridType.head
     val metaSize = if (fiveDayMode) GridType.metaFiveCompact else GridType.metaSevenCompact
 
-    val dayColumns = remember(slots, monday, settings, today, adjust) {
-        visibleDays.map { weekday -> slots.forDate(monday.plus(DatePeriod(days = weekday - 1)), settings, today, adjust) }
-    }
     val courseSwatchMap = remember(slots, blocks, settings.courseColors) {
         assignTimetableCourseSwatches(slots, blocks, settings.courseColors)
     }
@@ -1275,10 +1309,39 @@ private fun ColumnScope.WeekGrid(
                     } else {
                         cellHeight
                     }
+                    val dividerAfterIndices = remember(blocks, settings.showPeriodDividers) {
+                        if (!settings.showPeriodDividers || blocks.size < 2) {
+                            emptyList()
+                        } else {
+                            (0 until blocks.lastIndex).filter { i ->
+                                val curr = periodBandIndex(blocks[i], clockOf(blocks[i].label))
+                                val next = periodBandIndex(blocks[i + 1], clockOf(blocks[i + 1].label))
+                                curr != next
+                            }
+                        }
+                    }
+                    val periodDividerColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.24f)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (useFit) Modifier.fillMaxHeight() else Modifier),
+                            .then(if (useFit) Modifier.fillMaxHeight() else Modifier)
+                            .drawBehind {
+                                if (dividerAfterIndices.isNotEmpty()) {
+                                    val rowPx = blockHeight.toPx()
+                                    val gapPx = cellGap.toPx()
+                                    val strokePx = 0.75.dp.toPx()
+                                    val leftPx = (slotCol + cellGap).toPx()
+                                    dividerAfterIndices.forEach { idx ->
+                                        val y = (idx + 1) * rowPx + idx * gapPx + gapPx / 2f
+                                        drawLine(
+                                            color = periodDividerColor,
+                                            start = Offset(leftPx, y),
+                                            end = Offset(size.width, y),
+                                            strokeWidth = strokePx,
+                                        )
+                                    }
+                                }
+                            },
                         horizontalArrangement = Arrangement.spacedBy(cellGap),
                     ) {
                         // 左侧节次时间轴
@@ -1477,8 +1540,8 @@ private fun WeekCell(
         !compact -> GridType.metaSeven
         else -> GridType.metaSevenCompact
     }
-    // 恢复课程自动缩写 + 用户自定义缩写（紧促模式或 7 列始终用简写；非紧凑五列宽卡仅在用户主动关闭单屏紧凑时展示完整名）
-    val useAbbreviation = compact || !fiveDayMode
+    // 课程缩写开关由用户自主控制：开启显示精炼简写（含自定义缩写）；关闭直接展示完整课程名，自动按格高多行适配（单行超长时平滑横滚）。
+    val useAbbreviation = settings.useCourseAbbreviations
     val shortLines = if (useAbbreviation) {
         compactCourseLines(first.courseName, aliases, first.courseId)
     } else {
@@ -1493,12 +1556,20 @@ private fun WeekCell(
     }
     val room = compactRoomName(first.room, roomAliases)
     val totalDistinct = slots.distinctBy { it.courseKey() }.size
+    val isAdjusted = slots.any { it.isSingleAdjusted() }
     val showTeacher = !useAbbreviation && fiveDayMode && cellHeight >= 80.dp && first.teacher.isNotBlank()
     val hasFooter = room.isNotBlank() || showTeacher || totalDistinct > 1
+    val fullNameSize = when {
+        fiveDayMode && !compact -> 11.5.sp
+        fiveDayMode -> 10.sp
+        !compact -> 9.5.sp
+        else -> 8.8.sp
+    }
     val maxNameLines = when {
         cellHeight >= 112.dp -> 4
         cellHeight >= 82.dp -> if (showTeacher) 2 else 3
-        cellHeight >= 46.dp -> 2
+        cellHeight >= 58.dp -> 3
+        cellHeight >= 44.dp -> 2
         hasFooter -> 1
         else -> 2
     }
@@ -1511,6 +1582,21 @@ private fun WeekCell(
             .clickable { onOpen(slots) }
             .padding(horizontal = padH, vertical = padV),
     ) {
+        if (isAdjusted) {
+            Text(
+                "调",
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(Radius.pill)
+                    .background(Tone.warning().copy(alpha = 0.22f))
+                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                fontSize = 8.sp,
+                lineHeight = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Tone.warning(),
+                maxLines = 1,
+            )
+        }
         if (useAbbreviation) {
             // 紧凑缩写布局：课程简写居中清晰呈现（计导 / 高数 / 史纲 / 办公\n软件），底部紧跟教室与多门提示，不堆多余竖条。
             Column(
@@ -1550,22 +1636,35 @@ private fun WeekCell(
                 }
             }
         } else {
-            // 非紧凑五列宽卡：保留完整课程名、教室、教师与多门角标，不重叠。
+            // 完整课程名布局：优先清晰多行完整展示（避免几十个格子同时跑马灯晃眼耗电），单行极端超窄场景自动温和横向滚动。
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.Start,
             ) {
+                val useMarquee = maxNameLines == 1 && fullTitle.length > 5
                 Text(
                     fullTitle,
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                    fontSize = nameSize,
-                    lineHeight = nameSize * 1.18f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(end = if (isAdjusted) 14.dp else 0.dp)
+                        .then(
+                            if (useMarquee) {
+                                Modifier.basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    repeatDelayMillis = 2400,
+                                    velocity = 22.dp,
+                                )
+                            } else Modifier,
+                        ),
+                    fontSize = fullNameSize,
+                    lineHeight = fullNameSize * 1.14f,
                     fontWeight = FontWeight.SemiBold,
                     color = ink,
                     textAlign = TextAlign.Start,
                     maxLines = maxNameLines,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = if (useMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
                 )
                 if (room.isNotBlank() || showTeacher || totalDistinct > 1) {
                     Spacer(Modifier.height(2.dp))
@@ -1645,13 +1744,13 @@ private fun MonthGrid(
     val total = ((lead + daysInMonth + 6) / 7) * 7
     val start = first.minus(DatePeriod(days = lead))
     val todayWeek = teachingWeekOn(today, settings, today)
-    val dots = remember(slots, month, settings, today, dark, adjust) {
+    val dots = remember(slots, month, settings, today, dark, adjust, holidays) {
         (0 until total).associate { index ->
             val date = start.plus(DatePeriod(days = index))
             date to if (date.monthNumber != month.monthNumber) {
                 emptyList()
             } else {
-                slots.forDate(date, settings, today, adjust)
+                slots.forDate(date, settings, today, adjust, holidays)
                     .map {
                         resolveCourseAccent(
                             key = it.courseKey(),

@@ -179,12 +179,16 @@ data class AppSettings(
     val liveStyleMode: String = LIVE_STYLE_AUTO,
     /** 上课中继续保留流体云/实况进度卡片；关闭后仅课前提醒，上课后自动收起。 */
     val liveDuringClass: Boolean = true,
+    /** 课中进度显示时机：0 表示全程显示；>0 表示距下课前 N 分钟才浮现提醒。 */
+    val liveDuringClassLeadMinutes: Int = 0,
     /** 上课期间自动静音或仅振动，下课后自动恢复课前系统状态。 */
     val classQuietEnabled: Boolean = false,
     /** 上课自动静音模式：silent 静音、vibrate 仅振动。 */
     val classQuietMode: String = QUIET_MODE_SILENT,
-    /** 已授勿扰权限时，上课期间同步切到优先勿扰并在下课后自动恢复。 */
+    /** 已授勿扰权限时，上课期间同步切到勿扰并在下课后自动恢复。 */
     val classQuietDnd: Boolean = false,
+    /** 勿扰档位：false 优先勿扰（放行闹钟/星标联系人），true 完全勿扰。 */
+    val classQuietTotalDnd: Boolean = false,
     /** 上课期间将媒体音量调至 0，下课后按课前音量恢复（不覆盖用户手动调节）。 */
     val classQuietMuteMedia: Boolean = false,
     val darkModeFollowSystem: Boolean = false,
@@ -207,12 +211,18 @@ data class AppSettings(
     /** 底栏/侧栏是否显示图标下方的文字标签。 */
     val bottomBarShowLabels: Boolean = true,
     val compactTimetable: Boolean = true,
+    /** 课表网格是否显示课程缩写；关闭后直接显示完整课程名称。 */
+    val useCourseAbbreviations: Boolean = true,
     /** 周课表默认只显示周一到周五；用户可以随时展开周末，此选项会持久化。 */
     val showWeekend: Boolean = false,
+    /** 智能显示周末：开启后仅在当前周有周末课时自动展开周六日，无课时保持清爽 5 列。 */
+    val smartWeekend: Boolean = false,
     /** 课表网格里以淡色显示非本周课程，方便预览其他周次安排。 */
     val showNonCurrentWeekCourses: Boolean = false,
     /** 课表空节次显示淡色参考网格线。 */
     val showTimetableGridLines: Boolean = false,
+    /** 课表网格在上午/下午/晚上之间显示轻柔时段分界线。 */
+    val showPeriodDividers: Boolean = true,
     /** 课程色块圆角半径（dp，4~14）。 */
     val courseCornerRadius: Float = 8f,
     /** 课程色块材质：frosted 轻透磨砂（默认）、soft_glass 柔光玻璃、solid 经典纯色。 */
@@ -262,6 +272,10 @@ data class AppSettings(
     val utilityRoom: String = "",
     val utilityBind: UtilityBind = UtilityBind(),
     val scheduleShifts: List<ScheduleShift> = emptyList(),
+    /** 单课临时调课与停课记录（独立于整天调休，作用于课表、今日、提醒与桌面小组件）。 */
+    val courseAdjustments: List<CourseAdjustment> = emptyList(),
+    /** 法定节假日自动停课：开启后法定放假日自动跳过当天常规课（调休补课与单课改期不受影响）。 */
+    val holidaySkipClasses: Boolean = false,
     val autoPullScheduleAdjust: Boolean = true,
     val autoCheckUpdate: Boolean = true,
     val autoSyncOnStart: Boolean = false,
@@ -272,6 +286,20 @@ data class AppSettings(
     val coursePickQueue: List<CoursePickTask> = emptyList(),
     /** 将定时选课与学校/登录通道/学号/学期绑定，绝不跨账号提交。 */
     val coursePickOwner: String = "",
+)
+
+@Serializable
+data class CourseAdjustment(
+    val id: String = "",
+    val courseId: String = "",
+    val courseName: String = "",
+    val fromDate: String = "",
+    val fromPeriod: String = "",
+    val cancelled: Boolean = false,
+    val toDate: String = "",
+    val toPeriod: String = "",
+    val toRoom: String = "",
+    val note: String = "",
 )
 
 @Serializable

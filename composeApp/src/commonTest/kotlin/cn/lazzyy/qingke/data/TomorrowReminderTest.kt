@@ -102,4 +102,22 @@ class TomorrowReminderTest {
             committedSnapshot = previousMemory
         }
     }
+
+    @Test fun tomorrowFirstClassAlarmSpecComputesLeadAlarmAndRespectsHolidaySkip() {
+        val at = combineMillis(day, "20:30")
+        val snap = snapshot()
+        // 周二 1-2 节 09:00 开课，提前 45 分钟 -> 08:15 闹钟
+        val spec = tomorrowFirstClassAlarmSpec(snap, at, leadMinutes = 45)
+        assertNotNull(spec)
+        assertEquals(8, spec.hour)
+        assertEquals(15, spec.minute)
+        assertEquals("定闹钟 08:15", spec.actionTitle)
+
+        val holidayOff = snap.copy(
+            settings = snap.settings.copy(holidaySkipClasses = true),
+            holidays = HolidayCalendar(days = listOf(HolidayDay("2026-11-17", "校庆假", off = true))),
+        )
+        assertNull(tomorrowFirstClassAlarmSpec(holidayOff, at))
+        assertNull(tomorrowNotificationHint(holidayOff, at, day.toString(), null))
+    }
 }

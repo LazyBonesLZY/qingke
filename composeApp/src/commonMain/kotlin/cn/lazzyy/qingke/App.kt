@@ -54,6 +54,7 @@ import cn.lazzyy.qingke.data.LatestRequests
 import cn.lazzyy.qingke.data.requestResult
 import cn.lazzyy.qingke.data.activeRequest
 import cn.lazzyy.qingke.data.AppUpdate
+import cn.lazzyy.qingke.data.CourseAdjustment
 import cn.lazzyy.qingke.data.CoursePickOffer
 import cn.lazzyy.qingke.data.CoursePickScope
 import cn.lazzyy.qingke.data.CoursePickSection
@@ -118,6 +119,7 @@ import cn.lazzyy.qingke.ui.jwxt.HallScreen
 import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
 import cn.lazzyy.qingke.ui.jwxt.LeaveScreen
 import cn.lazzyy.qingke.ui.jwxt.UtilityScreen
+import cn.lazzyy.qingke.ui.mine.AiScheduleImportScreen
 import cn.lazzyy.qingke.ui.mine.BackupScreen
 import cn.lazzyy.qingke.ui.mine.CourseAliasesScreen
 import cn.lazzyy.qingke.ui.mine.CustomCoursesScreen
@@ -424,13 +426,16 @@ fun App() {
             snapshot.settings.remindBeforeClass, snapshot.settings.remindLeadMinutes,
             snapshot.settings.liveCountdownEnabled, snapshot.settings.liveChipMode,
             snapshot.settings.liveStyleMode,
-            snapshot.settings.liveDuringClass, snapshot.settings.classQuietEnabled,
+            snapshot.settings.liveDuringClass, snapshot.settings.liveDuringClassLeadMinutes,
+            snapshot.settings.classQuietEnabled,
             snapshot.settings.classQuietMode, snapshot.settings.classQuietDnd,
+            snapshot.settings.classQuietTotalDnd,
             snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.customSlots, snapshot.settings.currentWeek,
             snapshot.settings.termStart, snapshot.settings.periodTimeOverrides,
             snapshot.settings.schoolId, snapshot.settings.customJwxt,
             snapshot.settings.courseAliases, snapshot.settings.roomAliases,
             snapshot.profile.periodTimes, snapshot.settings.scheduleShifts,
+            snapshot.settings.courseAdjustments, snapshot.settings.holidaySkipClasses, snapshot.holidays,
             snapshot.settings.autoPullScheduleAdjust, snapshot.scheduleAdjust, calendarDay, liveTick, liveResumeTick,
         ) {
             if (snapshot.settings.remindBeforeClass && snapshot.settings.liveCountdownEnabled) {
@@ -938,6 +943,7 @@ fun App() {
                                     toast("已复制$label")
                                 },
                                 onEditCustomCourse = { nav.open(Route.CustomCourses(editCourseId = current.courseId)) },
+                                onAdjustCourse = { nav.open(Route.ScheduleShifts(initialCourseId = current.courseId)) },
                             )
                             is Route.EmptyRoom -> EmptyRoomScreen(
                                 snapshot = snapshot,
@@ -1077,6 +1083,7 @@ fun App() {
                             is Route.ScheduleShifts -> ScheduleShiftsScreen(
                                 snapshot = snapshot,
                                 contentPadding = padding,
+                                initialCourseId = current.initialCourseId,
                                 onAdd = { from, to ->
                                     val conflict = snapshot.settings.shiftConflict(
                                         from,
@@ -1094,14 +1101,37 @@ fun App() {
                                             ),
                                         )
                                     }
-                                    toast("已保存调课")
+                                    toast("已保存整天调休")
                                     null
                                 },
                                 onRemove = { id ->
                                     repo.updateSettings { settings ->
                                         settings.copy(scheduleShifts = settings.scheduleShifts.filterNot { it.id == id })
                                     }
-                                    toast("已删除调课")
+                                    toast("已删除整天调休")
+                                },
+                                onAddCourseAdjustment = { item: CourseAdjustment ->
+                                    if (snapshot.settings.courseAdjustments.any { it.id == item.id }) {
+                                        return@ScheduleShiftsScreen "这条单课调整已经存在"
+                                    }
+                                    repo.updateSettings { settings ->
+                                        settings.copy(courseAdjustments = settings.courseAdjustments + item)
+                                    }
+                                    repo.refreshLive()
+                                    toast(if (item.cancelled) "已保存停课记录" else "已保存单课调课")
+                                    null
+                                },
+                                onRemoveCourseAdjustment = { id ->
+                                    repo.updateSettings { settings ->
+                                        settings.copy(courseAdjustments = settings.courseAdjustments.filterNot { it.id == id })
+                                    }
+                                    repo.refreshLive()
+                                    toast("已删除单课调整")
+                                },
+                                onToggleHolidaySkip = { on ->
+                                    repo.updateSettings { it.copy(holidaySkipClasses = on) }
+                                    repo.refreshLive()
+                                    toast(if (on) "已开启法定节假日自动停课" else "已关闭法定节假日自动停课")
                                 },
                             )
                             is Route.CourseAliases -> CourseAliasesScreen(
@@ -1317,6 +1347,14 @@ fun App() {
                                 },
                                 onSaved = { message -> toast(message) },
                             )
+                            is Route.AiScheduleImport -> AiScheduleImportScreen(
+                                snapshot = snapshot,
+                                contentPadding = padding,
+                                onImport = { incoming, overwrite, periodTimes ->
+                                    repo.importAiSchedule(incoming, overwrite, periodTimes)
+                                },
+                                onMessage = { message -> toast(message) },
+                            )
                             is Route.Backup -> BackupScreen(
                                 snapshot = snapshot,
                                 contentPadding = padding,
@@ -1362,6 +1400,7 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.PeriodTime -> "节次时间"
     is Route.LiveSettings -> "提醒与流体云"
     is Route.CustomCourses -> "自定义课程"
+    is Route.AiScheduleImport -> "AI 导入课表"
     is Route.Backup -> "备份与导出"
     is Route.CourseSearch -> "搜索课程"
     is Route.Tab -> "青课"

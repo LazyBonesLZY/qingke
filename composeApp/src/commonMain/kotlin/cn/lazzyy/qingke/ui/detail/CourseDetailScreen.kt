@@ -90,6 +90,7 @@ fun CourseDetailScreen(
     onSaveNote: ((courseKey: String, note: String) -> Unit)? = null,
     onCopyText: ((label: String, text: String) -> Unit)? = null,
     onEditCustomCourse: (() -> Unit)? = null,
+    onAdjustCourse: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -134,8 +135,11 @@ fun CourseDetailScreen(
             hasShift = shifts.isNotEmpty(),
             grade = grade,
         )
-        if (onCopyText != null || (detail.courseId.startsWith("custom:") && onEditCustomCourse != null)) {
+        if (onCopyText != null || onAdjustCourse != null || (detail.courseId.startsWith("custom:") && onEditCustomCourse != null)) {
             val actions = buildList<Pair<String, () -> Unit>> {
+                if (onAdjustCourse != null && detail.slots.isNotEmpty()) {
+                    add("临时调课/停课" to onAdjustCourse)
+                }
                 if (detail.courseId.startsWith("custom:") && onEditCustomCourse != null) {
                     add("编辑自定义课程" to onEditCustomCourse)
                 }

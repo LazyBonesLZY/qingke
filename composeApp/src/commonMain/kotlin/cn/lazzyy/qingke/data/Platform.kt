@@ -48,6 +48,7 @@ expect fun refreshHomeWidgets()
 
 enum class HomeWidgetKind(val title: String, val summary: String) {
     Day("今日课程小组件", "展示当天课表、上课中与下一节提醒"),
+    TodayTomorrow("今明双栏小组件", "左侧今天、右侧明天，一次看清两天安排"),
     Week("一周课表小组件", "桌面直观查看整周网格与节假日标记"),
     Square("方形课程卡片", "小尺寸桌面卡片，一眼看当前或下一节课"),
     Month("月历课表小组件", "整月日历与每日课程色点一览"),
@@ -129,6 +130,7 @@ expect fun syncCourseQuiet(
     mode: String,
     dnd: Boolean,
     muteMedia: Boolean,
+    totalDnd: Boolean = false,
 )
 
 /** 跨 JVM/Android 平台的轻量互斥锁，避免非挂起清理路径自旋等待协程 Mutex。 */

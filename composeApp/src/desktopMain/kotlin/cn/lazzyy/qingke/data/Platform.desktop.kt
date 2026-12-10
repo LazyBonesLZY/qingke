@@ -175,6 +175,7 @@ actual fun syncCourseQuiet(
     mode: String,
     dnd: Boolean,
     muteMedia: Boolean,
+    totalDnd: Boolean,
 ) = Unit
 
 actual fun notifyLiveClass(

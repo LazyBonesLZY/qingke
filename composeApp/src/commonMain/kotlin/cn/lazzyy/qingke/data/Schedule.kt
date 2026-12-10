@@ -354,7 +354,8 @@ fun nextLiveLesson(
     time: LocalTime,
     adjust: CloudScheduleAdjust = CloudScheduleAdjust(),
     blocks: List<PeriodBlock> = emptyList(),
-): LiveLesson? = liveLessonFrom(slots.forDate(date, settings, today, adjust), time, blocks)
+    holidays: HolidayCalendar = HolidayCalendar(),
+): LiveLesson? = liveLessonFrom(slots.forDate(date, settings, today, adjust, holidays), time, blocks)
 
 private fun liveLessonFrom(
     day: List<LessonSlot>,
@@ -392,8 +393,9 @@ fun nextLesson(
     time: LocalTime,
     adjust: CloudScheduleAdjust = CloudScheduleAdjust(),
     blocks: List<PeriodBlock> = emptyList(),
+    holidays: HolidayCalendar = HolidayCalendar(),
 ): Pair<LessonSlot, Int>? {
-    val next = nextLiveLesson(slots, date, settings, today, time, adjust, blocks) ?: return null
+    val next = nextLiveLesson(slots, date, settings, today, time, adjust, blocks, holidays) ?: return null
     return next.slot to if (next.inClass) 0 else next.minutesToStart
 }
 
@@ -745,18 +747,42 @@ fun formatShift(shift: ScheduleShift): String {
     return "${formatMonthDay(from)}周${WeekdayNames.getOrElse(weekdayIndex(from) - 1) { "?" }} → ${formatMonthDay(to)}周${WeekdayNames.getOrElse(weekdayIndex(to) - 1) { "?" }}"
 }
 
+fun LessonSlot.isSingleAdjusted(): Boolean = weeks == "调课"
+
+private fun CourseAdjustment.matchesSlot(slot: LessonSlot): Boolean {
+    val sameCourse = (courseId.isNotBlank() && slot.courseId == courseId) ||
+        (courseName.isNotBlank() && slot.courseName == courseName)
+    if (!sameCourse) return false
+    val targetPeriod = fromPeriod.trim()
+    return targetPeriod.isEmpty() || slot.period == targetPeriod
+}
+
 fun AppSettings.shiftNoteFor(
     slot: LessonSlot,
     today: LocalDate,
     adjust: CloudScheduleAdjust = CloudScheduleAdjust(),
-): String =
-    resolvedScheduleShifts(this, adjust, today).mapNotNull { shift ->
+): String {
+    val dayNotes = resolvedScheduleShifts(this, adjust, today).mapNotNull { shift ->
         val from = parseIsoDate(shift.fromDate) ?: return@mapNotNull null
         val to = parseIsoDate(shift.toDate) ?: return@mapNotNull null
         if (weekdayIndex(from) != slot.weekday) return@mapNotNull null
         if (!slot.activeIn(teachingWeekOn(from, this, today))) return@mapNotNull null
         "${formatMonthDay(from)} 调到 ${formatMonthDay(to)}"
-    }.joinToString("；")
+    }
+    val singleNotes = courseAdjustments.mapNotNull { item ->
+        if (!item.matchesSlot(slot)) return@mapNotNull null
+        val from = parseIsoDate(item.fromDate) ?: return@mapNotNull null
+        if (item.cancelled) {
+            "${formatMonthDay(from)} 停课"
+        } else {
+            val to = parseIsoDate(item.toDate) ?: return@mapNotNull null
+            val periodSuffix = item.toPeriod.trim().takeIf { it.isNotBlank() }?.let { " ${periodText(it)}" }.orEmpty()
+            val roomSuffix = item.toRoom.trim().takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+            "${formatMonthDay(from)} 调到 ${formatMonthDay(to)}$periodSuffix$roomSuffix"
+        }
+    }
+    return (dayNotes + singleNotes).distinct().joinToString("；")
+}
 
 fun holidayShiftHints(
     holidays: HolidayCalendar,
@@ -785,21 +811,83 @@ fun List<LessonSlot>.forDate(
     settings: AppSettings,
     today: LocalDate,
     adjust: CloudScheduleAdjust = CloudScheduleAdjust(),
+    holidays: HolidayCalendar = HolidayCalendar(),
 ): List<LessonSlot> {
     val shifts = resolvedScheduleShifts(settings, adjust, today)
-    if (shifts.any { parseIsoDate(it.fromDate) == date }) return emptyList()
-    val incoming = shifts.filter { parseIsoDate(it.toDate) == date }
-    if (incoming.isNotEmpty()) {
-        return incoming.flatMap { shift ->
-            val src = parseIsoDate(shift.fromDate) ?: return@flatMap emptyList()
-            forDay(teachingWeekOn(src, settings, today), weekdayIndex(src))
-        }.distinctBy { "${it.courseId}/${it.period}/${it.weekday}/${it.weeks}" }
-            .sortedBy { periodSortKey(it.period) }
+    val base = when {
+        shifts.any { parseIsoDate(it.fromDate) == date } -> emptyList()
+        else -> {
+            val incoming = shifts.filter { parseIsoDate(it.toDate) == date }
+            if (incoming.isNotEmpty()) {
+                incoming.flatMap { shift ->
+                    val src = parseIsoDate(shift.fromDate) ?: return@flatMap emptyList()
+                    forDay(teachingWeekOn(src, settings, today), weekdayIndex(src))
+                }.distinctBy { "${it.courseId}/${it.period}/${it.weekday}/${it.weeks}" }
+                    .sortedBy { periodSortKey(it.period) }
+            } else if (isAdjustOff(date, settings, adjust)) {
+                emptyList()
+            } else if (settings.holidaySkipClasses && holidays.lookup(date)?.off == true) {
+                emptyList()
+            } else {
+                val week = teachingWeekOn(date, settings, today)
+                if (week < 1) emptyList() else forDay(week, weekdayIndex(date))
+            }
+        }
     }
-    if (isAdjustOff(date, settings, adjust)) return emptyList()
-    val week = teachingWeekOn(date, settings, today)
-    if (week < 1) return emptyList()
-    return forDay(week, weekdayIndex(date))
+    if (settings.courseAdjustments.isEmpty()) return base
+    val outgoing = settings.courseAdjustments.filter { parseIsoDate(it.fromDate) == date }
+    val kept = if (outgoing.isEmpty()) {
+        base
+    } else {
+        base.filterNot { slot -> outgoing.any { it.matchesSlot(slot) } }
+    }
+    val incomingSingles = settings.courseAdjustments.mapNotNull { item ->
+        if (item.cancelled || parseIsoDate(item.toDate) != date) return@mapNotNull null
+        val srcDate = parseIsoDate(item.fromDate)
+        val template = srcDate?.let { src ->
+            val srcWeek = teachingWeekOn(src, settings, today)
+            if (srcWeek >= 1) {
+                forDay(srcWeek, weekdayIndex(src)).firstOrNull { item.matchesSlot(it) }
+            } else null
+        } ?: firstOrNull { item.matchesSlot(it) }
+            ?: firstOrNull {
+                (item.courseId.isNotBlank() && it.courseId == item.courseId) ||
+                    (item.courseName.isNotBlank() && it.courseName == item.courseName)
+            }
+        val targetWeekday = weekdayIndex(date)
+        val targetPeriod = item.toPeriod.trim().ifBlank { template?.period ?: item.fromPeriod.trim().ifBlank { "1-2" } }
+        val targetLabel = periodText(targetPeriod)
+        val targetRoom = item.toRoom.trim().ifBlank { template?.room.orEmpty() }
+        if (template != null) {
+            template.copy(
+                weekday = targetWeekday,
+                weekdayName = "星期${WeekdayNames.getOrElse(targetWeekday - 1) { "一" }}",
+                period = targetPeriod,
+                periodLabel = targetLabel,
+                room = targetRoom,
+                weeks = "调课",
+            )
+        } else if (item.courseName.isNotBlank()) {
+            LessonSlot(
+                courseId = item.courseId.ifBlank { "adj-${item.id.ifBlank { item.courseName }}" },
+                courseName = item.courseName,
+                credit = "",
+                teacher = "",
+                room = targetRoom,
+                weekday = targetWeekday,
+                weekdayName = "星期${WeekdayNames.getOrElse(targetWeekday - 1) { "一" }}",
+                period = targetPeriod,
+                periodLabel = targetLabel,
+                weeks = "调课",
+            )
+        } else {
+            null
+        }
+    }
+    if (incomingSingles.isEmpty()) return kept
+    return (kept + incomingSingles)
+        .distinctBy { "${it.courseId}/${it.courseName}/${it.period}/${it.weeks}" }
+        .sortedBy { periodSortKey(it.period) }
 }
 
 private val CourseShortNames = listOf(
@@ -923,7 +1011,7 @@ internal fun nextWidgetBoundaryMillis(snap: AppSnapshot, nowMs: Long): Long? {
     val school = snap.resolved()
     val merged = snap.allSlots()
     val next = if (school.hasPeriodClock && merged.isNotEmpty()) {
-        val todaySlots = merged.forDate(today, snap.settings, today, snap.scheduleAdjust)
+        val todaySlots = merged.forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
         todaySlots
             .flatMap { slot ->
                 val range = school.clockRangeOf(slot.period)

@@ -21,6 +21,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <queries>
         <provider android:authorities="miui.statusbar.notification.public" />
@@ -144,6 +145,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_month_info" />
+        </receiver>
+        <receiver
+            android:name="cn.lazzyy.qingke.widget.TodayTomorrowWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_today_tomorrow_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_tomorrow_info" />
         </receiver>
         <activity
             android:name="cn.lazzyy.qingke.widget.WidgetConfigActivity"

@@ -1,0 +1,413 @@
+package cn.lazzyy.qingke.data
+
+import kotlinx.datetime.Clock
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+
+const val BACKUP_FORMAT_VERSION = 1
+
+private val backupJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    prettyPrint = true
+}
+
+/**
+ * 青课本地备份格式 v1。
+ * 严禁包含密码、Cookie、登录态、自动选课凭据或设备私有 URI，
+ * 可安全跨设备、跨包名迁移课表与个人偏好。
+ */
+@Serializable
+data class QingkeBackupV1(
+    val formatVersion: Int = BACKUP_FORMAT_VERSION,
+    val exportedAt: Long = 0L,
+    val appVersion: String = APP_VERSION_NAME,
+    val schoolId: String = School.Default.id,
+    val profile: StudentProfile = StudentProfile(),
+    val slots: List<LessonSlot> = emptyList(),
+    val practices: List<PracticeCourse> = emptyList(),
+    val settings: BackupSettings = BackupSettings(),
+)
+
+@Serializable
+data class BackupSettings(
+    val yearCode: String = defaultZfYearCode(),
+    val termCode: String = defaultZfTermCode(),
+    val currentWeek: Int = 1,
+    val termStart: String = "",
+    val weekCount: Int = 0,
+    val customSlots: List<LessonSlot> = emptyList(),
+    val courseAliases: Map<String, String> = emptyMap(),
+    val roomAliases: Map<String, String> = emptyMap(),
+    val periodTimeOverrides: Map<String, String> = emptyMap(),
+    val scheduleShifts: List<ScheduleShift> = emptyList(),
+    val autoPullScheduleAdjust: Boolean = true,
+    val themeMode: String = THEME_SYSTEM,
+    val useMonet: Boolean = false,
+    val blurEnabled: Boolean = true,
+    val floatingBottomBar: Boolean = true,
+    val compactTimetable: Boolean = true,
+    val showWeekend: Boolean = false,
+    val courseTintHex: String = "",
+    val courseTintAlpha: Float = 1f,
+    val courseInkMode: String = "auto",
+    val courseInkHex: String = "",
+    val courseCornerRadius: Float = 8f,
+    val uiScale: Float = 1f,
+    val remindBeforeClass: Boolean = true,
+    val remindLeadMinutes: Int = DefaultRemindLeadMinutes,
+    val liveCountdownEnabled: Boolean = true,
+    val liveChipMode: String = LIVE_CHIP_COUNTDOWN,
+    val liveDuringClass: Boolean = true,
+    val classQuietEnabled: Boolean = false,
+    val classQuietMode: String = QUIET_MODE_SILENT,
+    val classQuietDnd: Boolean = false,
+    val classQuietMuteMedia: Boolean = false,
+    val tomorrowReminderEnabled: Boolean = false,
+    val dailyCareEnabled: Boolean = true,
+)
+
+data class BackupPreview(
+    val backup: QingkeBackupV1,
+    val schoolLabel: String,
+    val courseCount: Int,
+    val slotCount: Int,
+    val customSlotCount: Int,
+    val practiceCount: Int,
+    val shiftCount: Int,
+    val exportedDateText: String,
+)
+
+data class IcsExportResult(
+    val content: String,
+    val eventCount: Int,
+    val weekCount: Int,
+)
+
+fun AppSnapshot.toBackupV1(nowMillis: Long = Clock.System.now().toEpochMilliseconds()): QingkeBackupV1 =
+    QingkeBackupV1(
+        formatVersion = BACKUP_FORMAT_VERSION,
+        exportedAt = nowMillis,
+        appVersion = APP_VERSION_NAME,
+        schoolId = settings.schoolId,
+        // 不导出门户内部 studentKey，仅保留展示用学籍与节次作息。
+        profile = profile.copy(studentKey = ""),
+        slots = slots,
+        practices = practices,
+        settings = BackupSettings(
+            yearCode = settings.yearCode,
+            termCode = settings.termCode,
+            currentWeek = settings.currentWeek,
+            termStart = settings.termStart,
+            weekCount = settings.weekCount,
+            customSlots = settings.customSlots,
+            courseAliases = settings.courseAliases,
+            roomAliases = settings.roomAliases,
+            periodTimeOverrides = settings.periodTimeOverrides,
+            scheduleShifts = settings.scheduleShifts,
+            autoPullScheduleAdjust = settings.autoPullScheduleAdjust,
+            themeMode = settings.resolvedThemeMode(),
+            useMonet = settings.useMonet,
+            blurEnabled = settings.blurEnabled,
+            floatingBottomBar = settings.floatingBottomBar,
+            compactTimetable = settings.compactTimetable,
+            showWeekend = settings.showWeekend,
+            courseTintHex = settings.courseTintHex,
+            courseTintAlpha = settings.courseTintAlpha.coerceIn(0.2f, 1f),
+            courseInkMode = settings.courseInkMode,
+            courseInkHex = settings.courseInkHex,
+            courseCornerRadius = settings.resolvedCourseCornerRadius(),
+            uiScale = settings.uiScale.coerceIn(0.7f, 1.4f),
+            remindBeforeClass = settings.remindBeforeClass,
+            remindLeadMinutes = settings.resolvedRemindLead(),
+            liveCountdownEnabled = settings.liveCountdownEnabled,
+            liveChipMode = settings.resolvedLiveChipMode(),
+            liveDuringClass = settings.liveDuringClass,
+            classQuietEnabled = settings.classQuietEnabled,
+            classQuietMode = settings.resolvedClassQuietMode(),
+            classQuietDnd = settings.classQuietDnd,
+            classQuietMuteMedia = settings.classQuietMuteMedia,
+            tomorrowReminderEnabled = settings.tomorrowReminderEnabled,
+            dailyCareEnabled = settings.dailyCareEnabled,
+        ),
+    )
+
+fun exportBackupJson(
+    snapshot: AppSnapshot,
+    nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
+): String = backupJson.encodeToString(QingkeBackupV1.serializer(), snapshot.toBackupV1(nowMillis))
+
+fun parseBackupJson(raw: String): Result<BackupPreview> = runCatching {
+    val text = raw.trim()
+    require(text.isNotEmpty()) { "备份文件为空" }
+    val root = backupJson.parseToJsonElement(text).jsonObject
+    val backup = if ("formatVersion" in root) {
+        val decoded = backupJson.decodeFromString(QingkeBackupV1.serializer(), text)
+        require(decoded.formatVersion in 1..BACKUP_FORMAT_VERSION) {
+            "不支持的备份版本（v${decoded.formatVersion}），请先更新青课"
+        }
+        decoded
+    } else if ("settings" in root || "slots" in root) {
+        // 兼容直接导入旧版 qingke-snapshot.json，转换时自动丢弃会话与敏感字段。
+        val legacy = backupJson.decodeFromString(AppSnapshot.serializer(), text)
+        legacy.toBackupV1(nowMillis = legacy.session.lastSyncAt)
+    } else {
+        error("不是有效的青课备份文件")
+    }
+    val school = School.entries.firstOrNull { it.id == backup.schoolId }
+    val dateText = if (backup.exportedAt > 0L) {
+        val dt = Instant.fromEpochMilliseconds(backup.exportedAt).toLocalDateTime(APP_TIME_ZONE)
+        "${dt.date} ${dt.hour.toString().padStart(2, '0')}:${dt.minute.toString().padStart(2, '0')}"
+    } else {
+        ""
+    }
+    BackupPreview(
+        backup = backup,
+        schoolLabel = school?.label ?: backup.schoolId.ifBlank { School.Default.label },
+        courseCount = uniqueCourses(backup.slots).size,
+        slotCount = backup.slots.size,
+        customSlotCount = backup.settings.customSlots.size,
+        practiceCount = backup.practices.size,
+        shiftCount = backup.settings.scheduleShifts.size,
+        exportedDateText = dateText,
+    )
+}
+
+fun applyBackup(
+    current: AppSnapshot,
+    backup: QingkeBackupV1,
+    resetSession: Boolean = false,
+): AppSnapshot {
+    val bs = backup.settings
+    val validSchoolId = School.entries.firstOrNull { it.id == backup.schoolId }?.id ?: current.settings.schoolId
+    val mergedProfile = backup.profile.copy(
+        studentKey = if (resetSession) "" else current.profile.studentKey,
+    )
+    val nextSettings = current.settings.copy(
+        schoolId = validSchoolId,
+        yearCode = bs.yearCode,
+        termCode = bs.termCode,
+        currentWeek = bs.currentWeek.coerceIn(1, 30),
+        termStart = bs.termStart,
+        weekCount = bs.weekCount.coerceIn(0, 30),
+        customSlots = bs.customSlots,
+        courseAliases = bs.courseAliases,
+        roomAliases = bs.roomAliases,
+        periodTimeOverrides = bs.periodTimeOverrides,
+        scheduleShifts = bs.scheduleShifts,
+        autoPullScheduleAdjust = bs.autoPullScheduleAdjust,
+        themeMode = when (bs.themeMode) {
+            THEME_LIGHT, THEME_DARK -> bs.themeMode
+            else -> THEME_SYSTEM
+        },
+        useMonet = bs.useMonet,
+        blurEnabled = bs.blurEnabled,
+        floatingBottomBar = bs.floatingBottomBar,
+        compactTimetable = bs.compactTimetable,
+        showWeekend = bs.showWeekend,
+        courseTintHex = bs.courseTintHex,
+        courseTintAlpha = bs.courseTintAlpha.coerceIn(0.2f, 1f),
+        courseInkMode = bs.courseInkMode,
+        courseInkHex = bs.courseInkHex,
+        courseCornerRadius = bs.courseCornerRadius.coerceIn(4f, 14f),
+        uiScale = bs.uiScale.coerceIn(0.7f, 1.4f),
+        remindBeforeClass = bs.remindBeforeClass,
+        remindLeadMinutes = if (bs.remindLeadMinutes in RemindLeadMinutes) bs.remindLeadMinutes else DefaultRemindLeadMinutes,
+        liveCountdownEnabled = bs.liveCountdownEnabled,
+        liveCountdownMigrated = true,
+        liveChipMode = when (bs.liveChipMode) {
+            LIVE_CHIP_COURSE, LIVE_CHIP_ROOM -> bs.liveChipMode
+            else -> LIVE_CHIP_COUNTDOWN
+        },
+        liveDuringClass = bs.liveDuringClass,
+        classQuietEnabled = bs.classQuietEnabled,
+        classQuietMode = if (bs.classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT,
+        classQuietDnd = bs.classQuietDnd,
+        classQuietMuteMedia = bs.classQuietMuteMedia,
+        tomorrowReminderEnabled = bs.tomorrowReminderEnabled,
+        dailyCareEnabled = bs.dailyCareEnabled,
+        coursePickQueue = if (resetSession) emptyList() else current.settings.coursePickQueue,
+        coursePickOwner = if (resetSession) "" else current.settings.coursePickOwner,
+    )
+    return current.copy(
+        profile = mergedProfile,
+        slots = backup.slots,
+        practices = backup.practices,
+        settings = nextSettings,
+        session = if (resetSession) SessionState() else current.session,
+        grades = if (resetSession) emptyList() else current.grades,
+        exams = if (resetSession) emptyList() else current.exams,
+        notices = if (resetSession) emptyList() else current.notices,
+        hall = if (resetSession) HallSnapshot() else current.hall,
+        rooms = if (resetSession) emptyList() else current.rooms,
+        syncWarnings = emptyList(),
+    )
+}
+
+/**
+ * 导出标准 RFC 5545 (.ics) 日历文件。
+ * 按学期每一天经 [forDate] 展开，自动生效单双周、节假日放假、学校云调休及手动调课。
+ */
+fun exportScheduleIcs(
+    snapshot: AppSnapshot,
+    today: LocalDate = nowDateTime().date,
+    nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
+): IcsExportResult {
+    val allSlots = snapshot.allSlots()
+    val settings = snapshot.settings
+    val weekCount = settings.resolvedWeekCount(allSlots).coerceIn(1, 30)
+    val startMonday = settings.termStartMonday()
+        ?: termStartFromCurrentWeek(today, resolvedCurrentWeek(settings, today).coerceAtLeast(1))
+    val school = snapshot.resolved()
+    val dtStamp = formatIcsUtc(nowMillis)
+    val lead = settings.resolvedRemindLead()
+    val calName = listOf("青课课表", snapshot.profile.yearName, snapshot.profile.termLabel)
+        .filter { it.isNotBlank() }
+        .joinToString(" ")
+
+    val lines = mutableListOf(
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Qingke//cn.lazzyy.qingke//$APP_VERSION_NAME//ZH",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        "X-WR-CALNAME:${escapeIcsText(calName)}",
+        "X-WR-TIMEZONE:Asia/Shanghai",
+        "BEGIN:VTIMEZONE",
+        "TZID:Asia/Shanghai",
+        "X-LIC-LOCATION:Asia/Shanghai",
+        "BEGIN:STANDARD",
+        "TZOFFSETFROM:+0800",
+        "TZOFFSETTO:+0800",
+        "TZNAME:CST",
+        "DTSTART:19700101T000000",
+        "END:STANDARD",
+        "END:VTIMEZONE",
+    )
+
+    var eventCount = 0
+    for (dayOffset in 0 until (weekCount * 7)) {
+        val date = startMonday.plus(DatePeriod(days = dayOffset))
+        val daySlots = allSlots.forDate(date, settings, today, snapshot.scheduleAdjust)
+        if (daySlots.isEmpty()) continue
+        daySlots.forEachIndexed { index, slot ->
+            val range = school.clockRangeOf(slot.period).takeIf { it.contains("-") }
+                ?: periodClockRange(slot.period)
+            val startClock = normalizeClock(range.substringBefore("-")) ?: periodStart(slot.period)
+            val endClock = normalizeClock(range.substringAfter("-", "")) ?: periodEnd(slot.period)
+            val location = when {
+                slot.room.isBlank() -> slot.building
+                slot.building.isBlank() || slot.building in slot.room -> slot.room
+                else -> "${slot.building} ${slot.room}"
+            }.trim()
+            val descParts = buildList {
+                if (slot.teacher.isNotBlank()) add("教师：${slot.teacher}")
+                val pText = periodText(slot.period, slot.periodLabel)
+                if (pText.isNotBlank()) add("节次：$pText")
+                if (slot.weeks.isNotBlank()) add("周次：${if ("周" in slot.weeks) slot.weeks else "${slot.weeks}周"}")
+                if (slot.credit.isNotBlank()) add("学分：${slot.credit}")
+            }
+            val uidSeed = "${date}|${slot.period}|${slot.courseId}|${slot.courseName}|$index"
+            val uidHash = uidSeed.hashCode().toUInt().toString(16)
+            val uid = "qingke-${formatIcsDate(date)}-${index}-${uidHash}@qingke.lazzyy.cn"
+
+            lines += "BEGIN:VEVENT"
+            lines += "UID:$uid"
+            lines += "DTSTAMP:$dtStamp"
+            lines += "DTSTART;TZID=Asia/Shanghai:${formatIcsLocalDateTime(date, startClock)}"
+            lines += "DTEND;TZID=Asia/Shanghai:${formatIcsLocalDateTime(date, endClock)}"
+            lines += "SUMMARY:${escapeIcsText(slot.courseName.ifBlank { slot.courseId.ifBlank { "课程" } })}"
+            if (location.isNotBlank()) {
+                lines += "LOCATION:${escapeIcsText(location)}"
+            }
+            if (descParts.isNotEmpty()) {
+                lines += "DESCRIPTION:${escapeIcsText(descParts.joinToString("\n"))}"
+            }
+            if (settings.remindBeforeClass && lead > 0) {
+                lines += "BEGIN:VALARM"
+                lines += "ACTION:DISPLAY"
+                lines += "TRIGGER:-PT${lead}M"
+                lines += "DESCRIPTION:${escapeIcsText("${slot.courseName} 即将上课")}"
+                lines += "END:VALARM"
+            }
+            lines += "END:VEVENT"
+            eventCount++
+        }
+    }
+    lines += "END:VCALENDAR"
+
+    val content = lines.joinToString("\r\n") { foldIcsLine(it) } + "\r\n"
+    return IcsExportResult(content = content, eventCount = eventCount, weekCount = weekCount)
+}
+
+fun suggestedBackupFileName(date: LocalDate = nowDateTime().date): String =
+    "qingke-backup-${formatIcsDate(date)}.json"
+
+fun suggestedIcsFileName(date: LocalDate = nowDateTime().date): String =
+    "qingke-schedule-${formatIcsDate(date)}.ics"
+
+private fun formatIcsDate(date: LocalDate): String =
+    "${date.year.toString().padStart(4, '0')}${date.monthNumber.toString().padStart(2, '0')}${date.dayOfMonth.toString().padStart(2, '0')}"
+
+private fun formatIcsLocalDateTime(date: LocalDate, hm: String): String {
+    val clean = normalizeClock(hm) ?: "09:00"
+    val h = clean.substringBefore(":")
+    val m = clean.substringAfter(":")
+    return "${formatIcsDate(date)}T${h}${m}00"
+}
+
+private fun formatIcsUtc(millis: Long): String {
+    val dt = Instant.fromEpochMilliseconds(millis).toLocalDateTime(TimeZone.UTC)
+    val y = dt.year.toString().padStart(4, '0')
+    val mo = dt.monthNumber.toString().padStart(2, '0')
+    val d = dt.dayOfMonth.toString().padStart(2, '0')
+    val h = dt.hour.toString().padStart(2, '0')
+    val mi = dt.minute.toString().padStart(2, '0')
+    val s = dt.second.toString().padStart(2, '0')
+    return "${y}${mo}${d}T${h}${mi}${s}Z"
+}
+
+private fun escapeIcsText(text: String): String = buildString(text.length) {
+    text.forEach { ch ->
+        when (ch) {
+            '\\' -> append("\\\\")
+            ';' -> append("\\;")
+            ',' -> append("\\,")
+            '\n' -> append("\\n")
+            '\r' -> Unit
+            else -> append(ch)
+        }
+    }
+}
+
+/** RFC 5545 3.1：单行超过 75 字节（UTF-8）时用 CRLF + 空格折行，绝不从多字节字符中间截断。 */
+private fun foldIcsLine(line: String): String {
+    val bytes = line.encodeToByteArray()
+    if (bytes.size <= 75) return line
+    val out = StringBuilder(line.length + 16)
+    var chunkBytes = 0
+    var limit = 75
+    var i = 0
+    while (i < line.length) {
+        val ch = line[i]
+        val step = if (ch.isHighSurrogate() && i + 1 < line.length && line[i + 1].isLowSurrogate()) 2 else 1
+        val piece = line.substring(i, i + step)
+        val pieceBytes = piece.encodeToByteArray().size
+        if (chunkBytes + pieceBytes > limit && chunkBytes > 0) {
+            out.append("\r\n ")
+            chunkBytes = 0
+            limit = 74 // 续行首空格已占 1 字节
+        }
+        out.append(piece)
+        chunkBytes += pieceBytes
+        i += step
+    }
+    return out.toString()
+}

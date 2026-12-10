@@ -108,6 +108,7 @@ import cn.lazzyy.qingke.ui.jwxt.HallScreen
 import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
 import cn.lazzyy.qingke.ui.jwxt.LeaveScreen
 import cn.lazzyy.qingke.ui.jwxt.UtilityScreen
+import cn.lazzyy.qingke.ui.mine.BackupScreen
 import cn.lazzyy.qingke.ui.mine.CourseAliasesScreen
 import cn.lazzyy.qingke.ui.mine.CustomCoursesScreen
 import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
@@ -1198,6 +1199,12 @@ fun App() {
                                 },
                                 onSaved = { message -> toast(message) },
                             )
+                            is Route.Backup -> BackupScreen(
+                                snapshot = snapshot,
+                                contentPadding = padding,
+                                onImportBackup = { backup -> repo.importBackup(backup) },
+                                onMessage = { message -> toast(message) },
+                            )
                         }
                     }
                     }
@@ -1230,6 +1237,7 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.PeriodTime -> "节次时间"
     is Route.LiveSettings -> "提醒与流体云"
     is Route.CustomCourses -> "自定义课程"
+    is Route.Backup -> "备份与导出"
     is Route.Tab -> "青课"
 }
 

@@ -21,6 +21,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -219,6 +223,95 @@ actual fun QingkeOnResume(onResume: () -> Unit) {
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+}
+
+private const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
+
+@Composable
+actual fun rememberTextFileExporter(
+    mimeType: String,
+    extension: String,
+    onResult: (Boolean, String) -> Unit,
+): (suggestedFileName: String, content: String) -> Unit {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val callback by rememberUpdatedState(onResult)
+    var pendingContent by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(mimeType),
+    ) { uri: Uri? ->
+        val data = pendingContent
+        pendingContent = null
+        if (uri == null || data == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("无法写入所选文件")
+                    stream.use { it.write(data.toByteArray(Charsets.UTF_8)) }
+                }
+            }
+            outcome.onSuccess { callback(true, "文件已保存") }
+                .onFailure { callback(false, it.message ?: "保存失败") }
+        }
+    }
+    return { suggestedFileName, content ->
+        val cleanName = if (suggestedFileName.endsWith(".$extension", ignoreCase = true)) {
+            suggestedFileName
+        } else {
+            "$suggestedFileName.$extension"
+        }
+        pendingContent = content
+        runCatching { launcher.launch(cleanName) }.onFailure {
+            pendingContent = null
+            callback(false, "无法打开系统文件选择器")
+        }
+        Unit
+    }
+}
+
+@Composable
+actual fun rememberTextFileImporter(
+    mimeTypes: Array<String>,
+    extensions: List<String>,
+    onLoaded: (Result<String>) -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val callback by rememberUpdatedState(onLoaded)
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: error("无法读取所选文件")
+                    stream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            total += read
+                            require(total <= MAX_IMPORT_BYTES) { "文件过大（超过 5 MB）" }
+                            out.write(buf, 0, read)
+                        }
+                        out.toByteArray().toString(Charsets.UTF_8)
+                    }
+                }
+            }
+            callback(outcome)
+        }
+    }
+    return {
+        runCatching { launcher.launch(mimeTypes) }.onFailure {
+            callback(Result.failure(IllegalStateException("无法打开系统文件选择器", it)))
+        }
+        Unit
     }
 }
 

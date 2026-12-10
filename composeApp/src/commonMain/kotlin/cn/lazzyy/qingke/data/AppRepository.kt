@@ -189,6 +189,22 @@ class AppRepository(
         commit { it.copy(settings = transform(it.settings)) }
     }
 
+    fun importBackup(backup: QingkeBackupV1) {
+        val current = _state.value
+        val nextSchool = School.entries.firstOrNull { it.id == backup.schoolId }
+        val switchingSchool = nextSchool != null && nextSchool.id != current.settings.schoolId
+        if (switchingSchool) {
+            ++sessionGeneration
+            clearReloginSecret()
+            clearCookieStore()
+            _captcha.value = null
+            _captchaError.value = null
+            cancelLiveClass()
+        }
+        commit { snap -> applyBackup(snap, backup, resetSession = switchingSchool) }
+        refreshLive()
+    }
+
     fun setSchool(school: School) {
         if (school.id == _state.value.settings.schoolId) return
         ++sessionGeneration

@@ -375,6 +375,11 @@ fun MineScreen(
                 summary = if (shifts == 0) "按学校通知添加补课安排" else "$shifts 条",
                 onClick = { nav.open(Route.ScheduleShifts) },
             )
+            ArrowPreference(
+                title = "备份与日历导出",
+                summary = "本地 JSON 备份恢复 · 导出标准 .ics 日历",
+                onClick = { nav.open(Route.Backup) },
+            )
         }
         RemindSummaryBlock(
             snapshot = snapshot,

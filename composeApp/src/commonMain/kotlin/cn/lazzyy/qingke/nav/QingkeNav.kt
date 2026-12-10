@@ -26,6 +26,7 @@ sealed class Route(val transition: Transition) {
     data object PeriodTime : Route(Transition.SlideIn)
     data object LiveSettings : Route(Transition.SlideIn)
     data object CustomCourses : Route(Transition.SlideIn)
+    data object Backup : Route(Transition.SlideIn)
 }
 
 class QingkeNavigator(start: TabDest = TabDest.Today) {

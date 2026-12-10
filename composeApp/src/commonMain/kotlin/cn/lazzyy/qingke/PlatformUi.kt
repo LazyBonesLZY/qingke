@@ -29,3 +29,19 @@ expect fun rememberQingkeBackgroundImage(source: String): ImageBitmap?
 @Composable
 expect fun QingkeOnResume(onResume: () -> Unit)
 
+/** 跨平台保存文本文件（JSON 备份 / ICS 日历）；回调 (成功, 提示消息)。 */
+@Composable
+expect fun rememberTextFileExporter(
+    mimeType: String,
+    extension: String,
+    onResult: (Boolean, String) -> Unit,
+): (suggestedFileName: String, content: String) -> Unit
+
+/** 跨平台打开并读取文本文件（JSON 备份恢复）；用户取消时不触发回调。 */
+@Composable
+expect fun rememberTextFileImporter(
+    mimeTypes: Array<String>,
+    extensions: List<String>,
+    onLoaded: (Result<String>) -> Unit,
+): () -> Unit
+

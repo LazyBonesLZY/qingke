@@ -103,15 +103,68 @@ fun List<LessonSlot>.forDay(week: Int, weekday: Int): List<LessonSlot> =
     filter { it.weekday == weekday && it.activeIn(week) }
         .sortedBy { periodSortKey(it.period) }
 
-fun periodSortKey(period: String): Int =
-    period.substringBefore("-").toIntOrNull() ?: 99
+/** 解析后的数字节次区间（支持第 0 节早读与任意正整数节次，不限死 1..16）。 */
+data class PeriodSpan(val start: Int, val end: Int)
+
+/**
+ * 解析节次文本为数字区间：
+ * - "0" / "0-0" / "早读" / "早自习" / "晨读" → PeriodSpan(0, 0)
+ * - "早读-2" / "0-2" → PeriodSpan(0, 2)
+ * - "1-2" / "17-18" / "第5节" → 对应起止节次
+ * 倒置区间（如 "4-3"）或非数字命名块（如 "中午"）返回 null。
+ */
+fun parsePeriodSpan(raw: String): PeriodSpan? {
+    val clean = raw.trim()
+        .replace("第", "")
+        .replace("节", "")
+        .replace(" ", "")
+        .replace("－", "-")
+        .replace("—", "-")
+        .replace("–", "-")
+        .replace("~", "-")
+        .replace("到", "-")
+    if (clean.isEmpty()) return null
+    if (clean == "早读" || clean == "早自习" || clean == "晨读") return PeriodSpan(0, 0)
+    val normalized = clean
+        .replace("早读", "0")
+        .replace("早自习", "0")
+        .replace("晨读", "0")
+    val parts = normalized.split("-").filter { it.isNotEmpty() }
+    if (parts.isEmpty() || parts.size > 2) return null
+    val start = parts[0].toIntOrNull() ?: return null
+    val end = if (parts.size == 1) start else (parts[1].toIntOrNull() ?: return null)
+    if (start < 0 || end < start || end > 99) return null
+    return PeriodSpan(start, end)
+}
+
+/** 节次文本规范化：把「早读」「0-0」统一成 "0"，单节 "5-5" 统一成 "5"，其余保留 "a-b"。 */
+fun canonicalPeriodLabel(raw: String): String {
+    val trimmed = raw.trim()
+    val span = parsePeriodSpan(trimmed) ?: return trimmed
+    return if (span.start == span.end) "${span.start}" else "${span.start}-${span.end}"
+}
+
+/** 课表左轴与小组件展示的紧凑节次标签：第 0 节显示「早读」，其余保持块标签。 */
+fun periodAxisLabel(block: PeriodBlock): String =
+    if (parsePeriodSpan(block.label)?.let { it.start == 0 && it.end == 0 } == true) "早读" else block.label
+
+fun periodSortKey(period: String): Int {
+    val span = parsePeriodSpan(period)
+    if (span != null) return span.start * 100 + span.end
+    val trimmed = period.trim()
+    return when {
+        trimmed.contains("早读") || trimmed.contains("早自习") || trimmed.contains("晨读") -> 0
+        trimmed.contains("中午") -> 450
+        else -> Int.MAX_VALUE
+    }
+}
 
 fun periodToBlock(period: String): String {
-    val start = period.substringBefore("-").toIntOrNull() ?: return period
-    val end = period.substringAfter("-", start.toString()).toIntOrNull() ?: start
-    val a = if (start % 2 == 0) start - 1 else start
-    val b = if (end % 2 == 0) end else end + 1
-    return "$a-$b"
+    val span = parsePeriodSpan(period) ?: return period.trim()
+    if (span.start == 0 && span.end == 0) return "0"
+    val a = if (span.start == 0) 0 else if (span.start % 2 == 0) span.start - 1 else span.start
+    val b = if (span.end == 0) 0 else if (span.end % 2 == 0) span.end else span.end + 1
+    return if (a == b) "$a" else "$a-$b"
 }
 
 fun nowDateTime(): LocalDateTime =
@@ -141,7 +194,7 @@ fun minutesUntil(now: LocalTime, start: String): Int? {
 }
 
 fun periodStart(period: String): String {
-    val first = period.substringBefore("-").toIntOrNull() ?: return "09:00"
+    val first = parsePeriodSpan(period)?.start ?: return ""
     return when (first) {
         1 -> "09:00"
         2 -> "09:41"
@@ -159,30 +212,44 @@ fun periodStart(period: String): String {
         14 -> "19:41"
         15 -> "20:30"
         16 -> "21:11"
-        else -> "09:00"
+        else -> ""
     }
 }
 
 fun periodClockRange(period: String): String {
-    val first = period.substringBefore("-").toIntOrNull() ?: return ""
-    val last = period.substringAfter("-", period).toIntOrNull() ?: first
-    if (first !in 1..16 || last !in 1..16 || last < first) return ""
-    return "${periodStart(period)}-${periodEnd(period)}"
+    val span = parsePeriodSpan(period) ?: return ""
+    val start = periodStart("${span.start}")
+    val end = periodEnd("${span.end}")
+    if (start.isBlank() || end.isBlank()) return ""
+    return "$start-$end"
 }
 
 /**
- * 一节课落在哪些节次块上。编号课按区间取重叠的块（「1-4」→ 1-2 和 3-4），
+ * 一节课落在哪些节次块上。编号课按区间取重叠的块（「1-4」→ 1-2 和 3-4，「0」/「早读」→ 0），
  * 「中午」这种没有编号的按标签精确匹配。
  */
 private fun blocksFor(blocks: List<PeriodBlock>, period: String): List<PeriodBlock> {
-    val start = period.substringBefore("-").toIntOrNull()
-    val end = period.substringAfter("-", period).toIntOrNull() ?: start
-    if (start == null || end == null) return blocks.filter { it.label == period }
-    return blocks.filter { block ->
-        val bs = block.label.substringBefore("-").toIntOrNull() ?: return@filter false
-        val be = block.label.substringAfter("-").toIntOrNull() ?: bs
-        start <= be && end >= bs
+    val span = parsePeriodSpan(period)
+    if (span == null) {
+        val target = period.trim()
+        return blocks.filter { it.label.trim() == target }
     }
+    return blocks.filter { block ->
+        val bs = parsePeriodSpan(block.label) ?: return@filter false
+        span.start <= bs.end && span.end >= bs.start
+    }
+}
+
+/** 校验 [matched] 是否完整覆盖 [period] 里的每一小节（避免 15-18 只命中 15-16 却被误判为已知时间）。 */
+private fun coversFullPeriod(period: String, matched: List<PeriodBlock>): Boolean {
+    if (matched.isEmpty()) return false
+    val span = parsePeriodSpan(period) ?: return true
+    val covered = matched.mapNotNull { parsePeriodSpan(it.label) }
+    if (covered.isEmpty()) return false
+    for (sec in span.start..span.end) {
+        if (covered.none { sec in it.start..it.end }) return false
+    }
+    return true
 }
 
 /** 整所学校有没有任何一节带作息。用来区分「这个块没时间」和「全校都没作息」。 */
@@ -197,7 +264,7 @@ private fun ResolvedSchool.anyBlockHasClock(): Boolean =
  */
 fun ResolvedSchool.clockKnown(period: String): Boolean =
     blocksFor(periodBlocks, period).let { blocks ->
-        blocks.isNotEmpty() && blocks.all { it.start.isNotBlank() && it.end.isNotBlank() }
+        coversFullPeriod(period, blocks) && blocks.all { it.start.isNotBlank() && it.end.isNotBlank() }
     }
 
 /**
@@ -212,29 +279,36 @@ fun ResolvedSchool.clockKnown(period: String): Boolean =
  * 「有别的学校的时间」，又变成两处对不上。
  */
 fun ResolvedSchool.periodStartOf(period: String): String {
-    val first = blocksFor(periodBlocks, period).firstOrNull()
-    if (first != null && first.start.isNotBlank()) return first.start
+    val matched = blocksFor(periodBlocks, period)
+    if (coversFullPeriod(period, matched)) {
+        val first = matched.firstOrNull()
+        if (first != null && first.start.isNotBlank()) return first.start
+    }
     return if (anyBlockHasClock()) "" else periodStart(period)
 }
 
 fun ResolvedSchool.periodEndOf(period: String): String {
-    val last = blocksFor(periodBlocks, period).lastOrNull()
-    if (last != null && last.end.isNotBlank()) return last.end
+    val matched = blocksFor(periodBlocks, period)
+    if (coversFullPeriod(period, matched)) {
+        val last = matched.lastOrNull()
+        if (last != null && last.end.isNotBlank()) return last.end
+    }
     return if (anyBlockHasClock()) "" else periodEnd(period)
 }
 
 fun ResolvedSchool.clockRangeOf(period: String): String {
-    val hit = blocksFor(periodBlocks, period).filter { it.start.isNotBlank() && it.end.isNotBlank() }
-    if (clockKnown(period)) return "${hit.first().start}-${hit.last().end}"
+    val matched = blocksFor(periodBlocks, period)
+    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
+        return "${matched.first().start}-${matched.last().end}"
+    }
     return if (anyBlockHasClock()) "" else periodClockRange(period)
 }
 
 /** 同上，但直接吃节次块列表（调用方手上没有 ResolvedSchool 时用）。 */
 fun clockRangeIn(period: String, blocks: List<PeriodBlock>): String {
-    val hit = blocksFor(blocks, period).filter { it.start.isNotBlank() && it.end.isNotBlank() }
     val matched = blocksFor(blocks, period)
-    if (matched.isNotEmpty() && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
-        return "${hit.first().start}-${hit.last().end}"
+    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
+        return "${matched.first().start}-${matched.last().end}"
     }
     val anyClock = blocks.any { it.start.isNotBlank() && it.end.isNotBlank() }
     return if (anyClock) "" else periodClockRange(period)
@@ -261,9 +335,14 @@ fun normalizeClock(raw: String): String? {
     return "${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}"
 }
 
-/** 节次文本：「1、2节」；「中午」这类没有编号的块不再硬套「节」字。 */
+/** 节次文本：第 0 节显示「早读」，跨早读显示「早读–2节」，普通数字节次加「节」，「中午」等非编号块原样保留。 */
 fun periodText(period: String, label: String = ""): String {
-    val text = label.ifBlank { period }
+    val text = label.ifBlank { period }.trim()
+    val span = parsePeriodSpan(text)
+    if (span != null) {
+        if (span.start == 0 && span.end == 0) return "早读"
+        if (span.start == 0) return "早读–${span.end}节"
+    }
     return if (text.any { it.isDigit() } && !text.endsWith("节")) "${text}节" else text
 }
 
@@ -286,17 +365,16 @@ private fun minutesToClock(total: Int): String =
  * 广生态那种作息不同的学校则能拿到正确值。块里没时间就返回 null，调用方自己回落。
  */
 fun ResolvedSchool.sectionTime(index: Int): Pair<String, String>? {
-    val block = blocksFor(periodBlocks, "$index-$index").firstOrNull() ?: return null
+    val block = blocksFor(periodBlocks, "$index").firstOrNull() ?: return null
     if (block.start.isBlank() || block.end.isBlank()) return null
-    val bs = block.label.substringBefore("-").toIntOrNull() ?: return null
-    val be = block.label.substringAfter("-").toIntOrNull() ?: bs
-    val count = (be - bs + 1).coerceAtLeast(1)
+    val span = parsePeriodSpan(block.label) ?: return null
+    val count = (span.end - span.start + 1).coerceAtLeast(1)
     val from = clockMinutes(block.start) ?: return null
     val to = clockMinutes(block.end) ?: return null
     if (to <= from) return null
     val step = (to - from) / count
     if (step <= 0) return null
-    val offset = (index - bs).coerceIn(0, count - 1)
+    val offset = (index - span.start).coerceIn(0, count - 1)
     val lastMinute = if (offset == count - 1) to else from + (offset + 1) * step
     return minutesToClock(from + offset * step) to minutesToClock(lastMinute)
 }
@@ -308,7 +386,7 @@ fun ResolvedSchool.formatPeriod(period: String, periodLabel: String = "", hasClo
 }
 
 fun periodEnd(period: String): String {
-    val last = period.substringAfter("-", period).toIntOrNull() ?: return "10:20"
+    val last = parsePeriodSpan(period)?.end ?: return ""
     return when (last) {
         1 -> "09:40"
         2 -> "10:20"
@@ -326,7 +404,7 @@ fun periodEnd(period: String): String {
         14 -> "20:20"
         15 -> "21:10"
         16 -> "21:50"
-        else -> "10:20"
+        else -> ""
     }
 }
 
@@ -585,13 +663,12 @@ fun formatMonthDayRange(start: LocalDate, end: LocalDate): String =
 fun formatYearMonth(date: LocalDate): String = "${date.year}年${date.monthNumber}月"
 
 fun LessonSlot.occupiesBlock(block: PeriodBlock): Boolean {
-    val start = period.substringBefore("-").toIntOrNull()
-    val end = period.substringAfter("-", start?.toString().orEmpty()).toIntOrNull()
-    if (start == null || end == null) return periodToBlock(period) == block.label
-    // 中午那种没有编号的节次块，只能整块对上名字。
-    val blockStart = block.label.substringBefore("-").toIntOrNull() ?: return periodToBlock(period) == block.label
-    val blockEnd = block.label.substringAfter("-").toIntOrNull() ?: blockStart
-    return start <= blockEnd && end >= blockStart
+    val slotSpan = parsePeriodSpan(period)
+    val blockSpan = parsePeriodSpan(block.label)
+    if (slotSpan != null && blockSpan != null) {
+        return slotSpan.start <= blockSpan.end && slotSpan.end >= blockSpan.start
+    }
+    return period.trim() == block.label.trim() || periodToBlock(period) == block.label.trim()
 }
 
 fun List<LessonSlot>.forBlock(week: Int, weekday: Int, block: PeriodBlock): List<LessonSlot> =

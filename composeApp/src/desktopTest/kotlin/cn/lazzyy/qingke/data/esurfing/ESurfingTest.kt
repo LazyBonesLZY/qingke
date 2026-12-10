@@ -1,0 +1,291 @@
+@file:OptIn(ExperimentalUnsignedTypes::class)
+
+package cn.lazzyy.qingke.data.esurfing
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class ESurfingTest {
+
+    @Test
+    fun all95AlgoIdsRoundTripEncryptAndDecryptIdentically() {
+        assertEquals(95, ESurfingKeys.allAlgoIds.size)
+        val samplePayload = "<request><user-agent>CCTP/android11_64/2104</user-agent><client-id>12345678-1234-4123-8123-123456789abc</client-id></request>"
+
+        val seenKinds = mutableSetOf<ESurfingCipherKind>()
+        for (algoId in ESurfingKeys.allAlgoIds) {
+            val spec = ESurfingKeys.specFor(algoId)
+            assertNotNull(spec, "Missing spec for $algoId")
+            seenKinds += spec.kind
+            val cipher = ESurfingKeys.createCipher(algoId)
+            assertNotNull(cipher, "Missing cipher for $algoId")
+            val encrypted = cipher.encrypt(samplePayload)
+            assertNotNull(encrypted, "Encryption returned null for $algoId (${spec.kind})")
+            assertTrue(encrypted.isNotEmpty() && encrypted.length % 2 == 0, "Invalid ciphertext hex for $algoId")
+            assertNotEquals(samplePayload, encrypted, "Plaintext leaked for $algoId")
+            val decrypted = cipher.decrypt(encrypted)
+            assertEquals(samplePayload, decrypted, "Round-trip mismatch for $algoId (${spec.kind})")
+        }
+        // 覆盖全部 10 种加密算法族
+        assertEquals(ESurfingCipherKind.entries.toSet(), seenKinds)
+    }
+
+    @Test
+    fun standardSm4AndZucVectorsMatchSpecification() {
+        // GB/T 32907-2016 Appendix A.1 standard SM4 block test vector:
+        // Key = 0123456789abcdeffedcba9876543210, Plain = 0123456789abcdeffedcba9876543210
+        // Expected 1-block ciphertext = 681edf34d206965e86b3e94f536e4246
+        val sm4Key = "0123456789abcdeffedcba9876543210".hexToBytes()
+        val sm4Plain = "0123456789abcdeffedcba9876543210".hexToBytes()
+        val rk = Sm4Core.expandKey(sm4Key)
+        val out = ByteArray(16)
+        Sm4Core.cryptBlock(sm4Plain, 0, out, 0, rk, encrypt = true)
+        assertEquals("681edf34d206965e86b3e94f536e4246", out.toHex())
+        val back = ByteArray(16)
+        Sm4Core.cryptBlock(out, 0, back, 0, rk, encrypt = false)
+        assertEquals("0123456789abcdeffedcba9876543210", back.toHex())
+
+        // 3GPP TS 35.221 ZUC-128 Test Set 1 (all-zero key, all-zero IV -> first 2 keystream words):
+        // z[0] = 0x27bede74, z[1] = 0x018082da
+        val zuc = Zuc128State(ByteArray(16), ByteArray(16))
+        assertEquals(0x27bede74u, zuc.nextWord())
+        assertEquals(0x018082dau, zuc.nextWord())
+    }
+
+    @Test
+    fun errorCatalogTranslatesKnownTelecomCodes() {
+        val badPwd = ESurfingErrorCatalog.describe("140100", "13012000")
+        assertNotNull(badPwd)
+        assertTrue(badPwd.message.contains("账号或密码错误"))
+        assertTrue(badPwd.fatal)
+
+        val tooMany = ESurfingErrorCatalog.describe("", "13014000")
+        assertNotNull(tooMany)
+        assertTrue(tooMany.message.contains("终端数超出限制"))
+
+        val kicked = ESurfingErrorCatalog.describe("401", "")
+        assertNotNull(kicked)
+        assertTrue(kicked.message.contains("别处登录"))
+    }
+
+    @Test
+    fun probeShortCircuitsWhenAlreadyOnline(): Unit = runBlocking {
+        val transport = MockTransport { req ->
+            if (req.url.contains("generate_204")) {
+                ESurfingHttpResponse(statusCode = 204)
+            } else {
+                ESurfingHttpResponse(statusCode = 500)
+            }
+        }
+        val client = ESurfingClient(transport)
+        val outcome = client.authenticate("20260001", "secret123", ESurfingChannel.Android)
+        assertIs<ESurfingAuthOutcome.AlreadyOnline>(outcome)
+    }
+
+    @Test
+    fun fullProtocolFlowHandlesRedirectsBadAlgoRetryDynamicAlgo200LoginHeartbeatAndLogout(): Unit = runBlocking {
+        val badWinAlgo = ESurfingKeys.badAlgoIds.first()
+        val goodAlgo1 = "066474E5-503E-4B82-98C4-DF4483DAF0B5" // AES_DOUBLE_CBC (#1)
+        val goodAlgo2 = "B809531F-0007-4B5B-923B-4BD560398113" // ZUC_128 (#35) for Error-Code=200 rotation
+
+        var initCalls = 0
+        var ticketCalls = 0
+        var lastDecryptedLoginXml = ""
+        var termReceived = false
+        val requestedConnectIps = mutableListOf<String?>()
+
+        val transport = MockTransport(
+            latencies = mapOf(
+                "14.146.227.141" to 120L,
+                "121.8.177.212" to 25L, // faster -> must be selected!
+            ),
+            wifi = ESurfingWifiInfo(
+                connected = true,
+                label = "Campus-WiFi",
+                ipv4 = "10.66.12.34",
+                gatewayIp = "10.66.0.1",
+            ),
+        ) { req ->
+            requestedConnectIps += req.connectIp
+            when {
+                req.url.contains("generate_204") -> {
+                    ESurfingHttpResponse(
+                        statusCode = 302,
+                        headers = mapOf(
+                            "Location" to listOf("http://enet.10000.gd.cn:10001/?wlanuserip=10.66.12.34&wlanacip=10.0.0.1"),
+                        ),
+                    )
+                }
+                req.url.contains("enet.10000.gd.cn") -> {
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        headers = mapOf(
+                            "School Id" to listOf("10599"),
+                            "Domain" to listOf("gzus.gd"),
+                            "Area" to listOf("020"),
+                        ),
+                        body = "portal ok".encodeToByteArray(),
+                    )
+                }
+                req.url.contains("/ticket.cgi") && req.headers["Algo-ID"] == "00000000-0000-0000-0000-000000000000" -> {
+                    initCalls++
+                    val algo = if (initCalls == 1) badWinAlgo else goodAlgo1
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        body = buildFakeZsm(algo),
+                    )
+                }
+                req.url.contains("/ticket.cgi") -> {
+                    ticketCalls++
+                    if (ticketCalls == 1) {
+                        // Simulate Error-Code=200 dynamic ZSM algorithm rotation
+                        ESurfingHttpResponse(
+                            statusCode = 200,
+                            headers = mapOf("Error-Code" to listOf("200")),
+                            body = buildFakeZsm(goodAlgo2),
+                        )
+                    } else {
+                        val algo = req.headers["Algo-ID"] ?: error("Missing Algo-ID")
+                        assertEquals(goodAlgo2, algo)
+                        val cipher = ESurfingKeys.createCipher(algo)!!
+                        val plainReq = cipher.decrypt(req.body.decodeToString())!!
+                        assertTrue(plainReq.contains("<ipv4>10.66.12.34</ipv4>"))
+                        assertTrue(plainReq.contains("<gwip>10.66.0.1</gwip>"))
+                        val respXml = "<response><ticket>TICKET-XYZ-999</ticket></response>"
+                        ESurfingHttpResponse(
+                            statusCode = 200,
+                            body = cipher.encrypt(respXml)!!.encodeToByteArray(),
+                        )
+                    }
+                }
+                req.url.endsWith("/auth.cgi") -> {
+                    val algo = req.headers["Algo-ID"] ?: error("Missing Algo-ID")
+                    assertEquals(goodAlgo2, algo)
+                    val cipher = ESurfingKeys.createCipher(algo)!!
+                    lastDecryptedLoginXml = cipher.decrypt(req.body.decodeToString())!!
+                    val respXml = "<response><keep-retry>90</keep-retry></response>"
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        body = cipher.encrypt(respXml)!!.encodeToByteArray(),
+                    )
+                }
+                req.url.endsWith("/keep.cgi") -> {
+                    val algo = req.headers["Algo-ID"]!!
+                    val cipher = ESurfingKeys.createCipher(algo)!!
+                    val plain = cipher.decrypt(req.body.decodeToString())!!
+                    assertTrue(plain.contains("<ticket>TICKET-XYZ-999</ticket>"))
+                    val respXml = "<response><interval>80</interval></response>"
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        body = cipher.encrypt(respXml)!!.encodeToByteArray(),
+                    )
+                }
+                req.url.endsWith("/term.cgi") -> {
+                    val algo = req.headers["Algo-ID"]!!
+                    val cipher = ESurfingKeys.createCipher(algo)!!
+                    val plain = cipher.decrypt(req.body.decodeToString())!!
+                    assertTrue(plain.contains("<ticket>TICKET-XYZ-999</ticket>"))
+                    termReceived = true
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        body = cipher.encrypt("<response/>")!!.encodeToByteArray(),
+                    )
+                }
+                else -> ESurfingHttpResponse(statusCode = 404)
+            }
+        }
+
+        val client = ESurfingClient(transport)
+        val outcome = client.authenticate("20261234", "p@ssword", ESurfingChannel.Windows)
+        val authed = assertIs<ESurfingAuthOutcome.Authenticated>(outcome)
+        val session = authed.session
+
+        // Faster server selected
+        assertEquals("http://121.8.177.212:7001", session.server)
+        // Bad Windows algo skipped, then rotated on Error-Code=200
+        assertEquals(2, initCalls)
+        assertEquals(2, ticketCalls)
+        assertEquals(goodAlgo2, session.algoId)
+        assertEquals("TICKET-XYZ-999", session.ticket)
+        assertEquals("10599", session.schoolId)
+        assertEquals("gzus.gd", session.domain)
+        assertEquals("020", session.area)
+        // 90s server keep-retry -> safety margin 22s -> 68s
+        assertEquals(68, session.keepRetrySec)
+        assertTrue(transport.reportedOnline)
+        // Login payload verified
+        assertTrue(lastDecryptedLoginXml.contains("<userid>20261234</userid>"))
+        assertTrue(lastDecryptedLoginXml.contains("<passwd>p@ssword</passwd>"))
+        assertTrue(lastDecryptedLoginXml.contains("<ticket>TICKET-XYZ-999</ticket>"))
+        // Fixed IP was used for enet.10000.gd.cn portal fetch (no DNS dependency)
+        assertTrue(requestedConnectIps.contains("125.88.59.131"))
+
+        // Heartbeat: 80s -> safety margin 20s -> 60s
+        val hb = client.heartbeat(session)
+        val hbOk = assertIs<ESurfingHeartbeatOutcome.Ok>(hb)
+        assertEquals(60, hbOk.nextIntervalSec)
+
+        // Logout
+        assertTrue(client.logout(session))
+        assertTrue(termReceived)
+    }
+
+    /** 构造真实 ZSM 帧：前缀 "001" + Pascal(meta) + Pascal(36字节UUID)。 */
+    private fun buildFakeZsm(algoUuid: String): ByteArray {
+        val meta = "ZSM".encodeToByteArray()
+        val id = algoUuid.encodeToByteArray()
+        return "001".encodeToByteArray() +
+            byteArrayOf(meta.size.toByte()) + meta +
+            byteArrayOf(id.size.toByte()) + id
+    }
+
+    private data class RecordedReq(
+        val method: String,
+        val url: String,
+        val headers: Map<String, String>,
+        val body: ByteArray,
+        val connectIp: String?,
+    )
+
+    private class MockTransport(
+        private val latencies: Map<String, Long> = mapOf("14.146.227.141" to 20L),
+        private val wifi: ESurfingWifiInfo = ESurfingWifiInfo(connected = true, label = "TestWiFi", ipv4 = "10.0.0.2"),
+        private val handler: (RecordedReq) -> ESurfingHttpResponse,
+    ) : ESurfingTransport {
+        var reportedOnline = false
+
+        override suspend fun probeTcpLatencyMs(host: String, port: Int, timeoutMs: Int): Long? = latencies[host]
+
+        override suspend fun get(
+            url: String,
+            headers: Map<String, String>,
+            connectIpOverride: String?,
+            timeoutMs: Int,
+        ): ESurfingHttpResponse = handler(RecordedReq("GET", url, headers, ByteArray(0), connectIpOverride))
+
+        override suspend fun post(
+            url: String,
+            headers: Map<String, String>,
+            body: ByteArray,
+            connectIpOverride: String?,
+            timeoutMs: Int,
+        ): ESurfingHttpResponse = handler(RecordedReq("POST", url, headers, body, connectIpOverride))
+
+        override fun wifiInfo(): ESurfingWifiInfo = wifi
+
+        override fun reportNetworkOnline() {
+            reportedOnline = true
+        }
+    }
+
+    private fun String.hexToBytes(): ByteArray =
+        ByteArray(length / 2) { i -> substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+
+    private fun ByteArray.toHex(): String =
+        joinToString("") { ((it.toInt() and 0xFF) + 0x100).toString(16).substring(1) }
+}

@@ -42,6 +42,8 @@ import cn.lazzyy.qingke.data.NoticePart
 import cn.lazzyy.qingke.data.MajorPeriods
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.examSortKey
+import cn.lazzyy.qingke.data.parsePeriodSpan
+import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.weekdayIndex
@@ -144,14 +146,19 @@ fun EmptyRoomScreen(
     }
     val now = nowDateTime()
     val todayIndex = (weekdayIndex(now.date) - 1).coerceIn(0, 6)
+    val queryBlocks = remember(school.periodBlocks) {
+        school.periodBlocks.filter { block ->
+            parsePeriodSpan(block.label)?.let { it.start >= 1 } == true
+        }.ifEmpty { MajorPeriods }
+    }
     var dayIndex by remember { mutableIntStateOf(todayIndex) }
-    var periodIndex by remember {
-        val idx = MajorPeriods.indexOfFirst { block ->
+    var periodIndex by remember(queryBlocks) {
+        val idx = queryBlocks.indexOfFirst { block ->
             runCatching { LocalTime.parse(block.end) }.getOrNull()?.let { now.time < it } == true
         }.takeIf { it >= 0 } ?: 0
         mutableIntStateOf(idx)
     }
-    val period = MajorPeriods[periodIndex.coerceIn(0, MajorPeriods.lastIndex)]
+    val period = queryBlocks[periodIndex.coerceIn(0, queryBlocks.lastIndex)]
     var queried by remember(dayIndex, periodIndex) { mutableStateOf(false) }
     // 同楼栋的排在一起、房号按自然顺序，找起来比教务原顺序快。
     val displayedRooms = remember(queried, rooms) {
@@ -160,8 +167,9 @@ fun EmptyRoomScreen(
     val queryError = if (queried) error else null
     val loggedIn = snapshot.session.loggedIn
     val runQuery = {
-        val start = period.label.substringBefore("-")
-        val end = period.label.substringAfter("-")
+        val span = parsePeriodSpan(period.label)
+        val start = (span?.start ?: 1).toString()
+        val end = (span?.end ?: span?.start ?: 2).toString()
         queried = true
         onQuery((dayIndex + 1).toString(), start, end)
     }
@@ -179,7 +187,7 @@ fun EmptyRoomScreen(
             insideMargin = PaddingValues(0.dp),
         ) {
             val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-            MajorPeriods.forEachIndexed { index, item ->
+            queryBlocks.forEachIndexed { index, item ->
                 val selected = index == periodIndex
                 // 查今天时，已经下课的大节淡一点，但仍可选（比如想看刚才那节）。
                 val over = dayIndex == todayIndex &&
@@ -187,9 +195,10 @@ fun EmptyRoomScreen(
                 if (index > 0) {
                     HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
                 }
+                val clockText = if (item.start.isNotBlank() && item.end.isNotBlank()) "${item.start}-${item.end}" else null
                 RadioButtonPreference(
-                    title = "第${item.label}节",
-                    summary = listOfNotNull("${item.start}-${item.end}", item.band).joinToString(" · "),
+                    title = periodText(item.label),
+                    summary = listOfNotNull(clockText, item.band.takeIf { it.isNotBlank() }).joinToString(" · "),
                     selected = selected,
                     radioButtonLocation = RadioButtonLocation.End,
                     enabled = !busy,
@@ -218,7 +227,7 @@ fun EmptyRoomScreen(
                 when {
                     !loggedIn -> "登录后查询"
                     busy -> "查询中"
-                    else -> "查询 周${WeekdayNames[dayIndex]} 第${period.label}节"
+                    else -> "查询 周${WeekdayNames[dayIndex]} ${periodText(period.label)}"
                 },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -233,7 +242,7 @@ fun EmptyRoomScreen(
                     actionText = "去登录",
                     onAction = onLogin,
                 )
-                queried && busy -> LoadingState("正在查询周${WeekdayNames[dayIndex]} 第${period.label}节的空教室")
+                queried && busy -> LoadingState("正在查询周${WeekdayNames[dayIndex]} ${periodText(period.label)}的空教室")
                 queried && !queryError.isNullOrBlank() -> EmptyState(
                     title = "查询失败",
                     detail = queryError.orEmpty(),

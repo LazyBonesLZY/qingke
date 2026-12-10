@@ -11,10 +11,10 @@ const val AI_SCHEDULE_IMPORT_PROMPT: String = """请帮我把课表整理成下�
 
 规则：
 1. 星期几填 1-7 的数字（1=周一 … 7=周日）。
-2. 开始节次、结束节次填数字，例如 1|2 或 3|4。
+2. 开始节次、结束节次填数字，0 表示早读（可填 0|0），常规课程填 1|2、3|4 等，不限制最大节数。
 3. 周次支持 1-16、1-15(单)、2-16(双)、1-4,8-12 这样的格式。
 4. 教室或教师不清楚时留空即可，保持 6 个竖线。
-5. 如果课表里有明确的节次作息时间，可在最后另起行写：作息|1-2|08:30-10:05
+5. 如果课表里有明确的节次作息时间，可在最后另起行写：作息|0|07:30-08:15 或 作息|1-2|08:30-10:05
 
 示例：
 高等数学|教A-201|张老师|1|1|2|1-16
@@ -90,7 +90,7 @@ fun parseAiScheduleText(raw: String): AiScheduleImportResult {
         }
         val startSection = parseSectionNumber(parts.getOrElse(4) { "" })
         val endSection = parseSectionNumber(parts.getOrElse(5) { "" }) ?: startSection
-        if (startSection == null || endSection == null || startSection !in 1..20 || endSection !in startSection..20) {
+        if (startSection == null || endSection == null || startSection !in 0..99 || endSection !in startSection..99) {
             warnings += "第 $lineNo 行「$name」节次无效：${parts.getOrElse(4) { "" }}-${parts.getOrElse(5) { "" }}"
             return@forEachIndexed
         }
@@ -162,15 +162,21 @@ private fun parseAiWeekday(raw: String): Int {
     }
 }
 
-private fun parseSectionNumber(raw: String): Int? =
-    Regex("""\d+""").find(raw.trim())?.value?.toIntOrNull()
+private fun parseSectionNumber(raw: String): Int? {
+    val trimmed = raw.trim()
+    if (trimmed == "早读" || trimmed == "早自习" || trimmed == "晨读") return 0
+    return Regex("""\d+""").find(trimmed)?.value?.toIntOrNull()
+}
 
 private fun normalizePeriodBlockLabel(raw: String): String? {
-    val nums = Regex("""\d+""").findAll(raw.trim()).mapNotNull { it.value.toIntOrNull() }.toList()
+    val trimmed = raw.trim()
+    if (trimmed == "早读" || trimmed == "早自习" || trimmed == "晨读") return "0"
+    if (trimmed == "中午") return "中午"
+    val nums = Regex("""\d+""").findAll(trimmed).mapNotNull { it.value.toIntOrNull() }.toList()
     if (nums.isEmpty()) return null
     val a = nums.first()
     val b = nums.last()
-    if (a !in 1..20 || b !in a..20) return null
+    if (a !in 0..99 || b !in a..99) return null
     return if (a == b) "$a" else "$a-$b"
 }
 

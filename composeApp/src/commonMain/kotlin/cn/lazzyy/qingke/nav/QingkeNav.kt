@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cn.lazzyy.qingke.data.AppSettings
 
-enum class TabDest { Today, Timetable, Grades, Jwxt, Mine }
+enum class TabDest { Today, Timetable, Grades, Jwxt, CampusNet, Mine }
 
 /** 不可隐藏的核心标签：确保用户始终能回到「首页」与「我的」设置页。 */
 val RequiredTabs: Set<TabDest> = setOf(TabDest.Today, TabDest.Mine)
@@ -16,6 +16,7 @@ fun tabDestLabel(tab: TabDest): String = when (tab) {
     TabDest.Timetable -> "课表"
     TabDest.Grades -> "成绩"
     TabDest.Jwxt -> "服务"
+    TabDest.CampusNet -> "校园网"
     TabDest.Mine -> "我的"
 }
 

@@ -38,6 +38,8 @@ import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.PeriodBlock
+import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ProgressTrack
@@ -290,20 +292,34 @@ internal fun clockToMinutes(clock: String): Int? {
     return h * 60 + m
 }
 
-/** 时间线左侧时间列宽：没作息的学校这里显示「11-12节」，48dp 会被截掉。 */
-private val TimeCol = 52.dp
+/** 时间线左侧时间列宽：没作息的学校这里显示「17-18节」或「早读」，56dp 保证不截断。 */
+private val TimeCol = 56.dp
 
-/** 按开始分钟或节次编号归类为「上午 / 下午 / 晚上」，供今日时间线轻分组使用。 */
-internal fun lessonTimeBand(startMinutes: Int?, period: String): String {
+/** 按节次块时段、开始分钟或节次编号归类为「早读 / 上午 / 中午 / 下午 / 晚上」，供今日时间线轻分组使用。 */
+internal fun lessonTimeBand(
+    startMinutes: Int?,
+    period: String,
+    blocks: List<PeriodBlock> = emptyList(),
+): String {
+    val span = parsePeriodSpan(period)
+    if (span != null && span.start == 0 && span.end == 0) return "早读"
+    val matchedBand = blocks.firstOrNull { block ->
+        val bs = parsePeriodSpan(block.label)
+        if (span != null && bs != null) span.start <= bs.end && span.end >= bs.start
+        else block.label.trim() == period.trim()
+    }?.band?.trim().orEmpty()
+    if (matchedBand.isNotBlank()) return matchedBand
     if (startMinutes != null) {
         return when {
+            startMinutes < 8 * 60 -> "早读"
             startMinutes < 12 * 60 + 30 -> "上午"
             startMinutes < 18 * 60 + 30 -> "下午"
             else -> "晚上"
         }
     }
-    val first = period.substringBefore("-").toIntOrNull() ?: return ""
+    val first = span?.start ?: return ""
     return when {
+        first == 0 -> "早读"
         first <= 4 -> "上午"
         first <= 12 -> "下午"
         else -> "晚上"

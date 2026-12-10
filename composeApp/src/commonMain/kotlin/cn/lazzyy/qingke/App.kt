@@ -109,6 +109,7 @@ import cn.lazzyy.qingke.ui.components.QingkeWideFrame
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
+import cn.lazzyy.qingke.ui.campusnet.CampusNetScreen
 import cn.lazzyy.qingke.ui.detail.CourseDetailScreen
 import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.hub.EmptyRoomScreen
@@ -605,6 +606,9 @@ fun App() {
                         SyncPull(pullEnabled, busy, padding, onRefresh = pullSync) {
                             JwxtScreen(snapshot, nav, padding)
                         }
+                        }
+                        TabDest.CampusNet -> QingkeWideFrame {
+                            CampusNetScreen(contentPadding = padding, onToast = ::toast)
                         }
                         TabDest.Mine -> QingkeWideFrame {
                         MineScreen(

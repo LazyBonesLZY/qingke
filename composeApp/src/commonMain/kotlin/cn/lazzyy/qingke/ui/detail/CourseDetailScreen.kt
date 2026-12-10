@@ -48,6 +48,7 @@ import cn.lazzyy.qingke.data.courseColorFor
 import cn.lazzyy.qingke.data.courseNoteFor
 import cn.lazzyy.qingke.data.formatGpa
 import cn.lazzyy.qingke.data.numericScore
+import cn.lazzyy.qingke.data.periodSortKey
 import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolvedGpa
 import cn.lazzyy.qingke.data.shiftNoteFor
@@ -120,9 +121,7 @@ fun CourseDetailScreen(
         val distinctRooms = detail.slots.map { it.room.trim() }.filter { it.isNotBlank() }.distinct()
         // 按星期、节次排好：教务给的顺序常常是乱的。调课说明先算出来，头部要标「有调课」。
         val slots = detail.slots
-            .sortedWith(
-                compareBy<LessonSlot>({ it.weekday }, { it.period.substringBefore("-").trim().toIntOrNull() ?: Int.MAX_VALUE }),
-            )
+            .sortedWith(compareBy<LessonSlot>({ it.weekday }, { periodSortKey(it.period) }))
             .map { slot -> slot.toLine(teachers, campuses, hasClock, blocks, today?.let { settings.shiftNoteFor(slot, it, adjust) }.orEmpty()) }
         val shifts = slots.filter { it.note.isNotBlank() }.distinctBy { it.title to it.note }
 

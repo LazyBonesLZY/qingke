@@ -204,7 +204,7 @@ data class AppSettings(
     val wallpaperDim: Float = 0.20f,
     val blurEnabled: Boolean = true,
     val floatingBottomBar: Boolean = true,
-    /** 底栏/侧栏展示的标签顺序（存 TabDest.name）；空列表表示默认全部 5 项。 */
+    /** 底栏/侧栏展示的标签顺序（存 TabDest.name）；空列表表示默认全部 6 项。 */
     val visibleTabs: List<String> = emptyList(),
     /** 启动时默认落地的标签页（TabDest.name）。 */
     val defaultTab: String = "Today",

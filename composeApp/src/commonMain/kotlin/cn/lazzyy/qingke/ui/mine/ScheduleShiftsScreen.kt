@@ -144,7 +144,9 @@ fun ScheduleShiftsScreen(
     var singleCancelled by remember { mutableStateOf(false) }
     var singleToDate by remember { mutableStateOf<LocalDate?>(null) }
     val targetPeriodOptions = remember(school.periodBlocks) {
-        school.periodBlocks.map { it.label }.ifEmpty { listOf("1-2", "3-4", "5-6", "7-8", "9-10", "11-12") }
+        val base = school.periodBlocks.map { it.label }
+            .ifEmpty { listOf("1-2", "3-4", "5-6", "7-8", "9-10", "11-12", "13-14", "15-16") }
+        (listOf("0") + base).distinct()
     }
     var targetPeriodIdx by remember(targetPeriodOptions) { mutableIntStateOf(0) }
     val roomState = remember { TextFieldState() }

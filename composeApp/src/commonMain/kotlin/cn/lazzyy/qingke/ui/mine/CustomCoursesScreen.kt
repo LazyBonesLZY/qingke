@@ -39,6 +39,8 @@ import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.WeekdayFull
 import cn.lazzyy.qingke.data.WeekdayNames
+import cn.lazzyy.qingke.data.canonicalPeriodLabel
+import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.data.parseWeekSet
 import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolved
@@ -73,7 +75,7 @@ internal fun createCustomLessonSlot(
     weeks: String,
 ): LessonSlot {
     val cleanDay = weekday.coerceIn(1, 7)
-    val cleanPeriod = periodLabel.trim().ifBlank { "1-2" }
+    val cleanPeriod = canonicalPeriodLabel(periodLabel).ifBlank { "1-2" }
     val cleanWeeks = weeks.trim().ifBlank { "1-16" }
     return LessonSlot(
         courseId = id,
@@ -84,7 +86,7 @@ internal fun createCustomLessonSlot(
         weekday = cleanDay,
         weekdayName = WeekdayFull[cleanDay - 1],
         period = cleanPeriod,
-        periodLabel = cleanPeriod,
+        periodLabel = periodText(cleanPeriod),
         weeks = cleanWeeks,
         category = "自定义课程",
     )
@@ -100,7 +102,10 @@ fun CustomCoursesScreen(
 ) {
     val school = snapshot.resolved()
     val blocks = school.periodBlocks
-    val defaultPeriod = blocks.firstOrNull()?.label ?: "1-2"
+    val defaultPeriod = blocks.firstOrNull { parsePeriodSpan(it.label)?.start != 0 }?.label
+        ?: blocks.firstOrNull()?.label
+        ?: "1-2"
+    val defaultSpan = parsePeriodSpan(defaultPeriod)
     val customSlots = snapshot.settings.customSlots
 
     var editingId by remember { mutableStateOf<String?>(null) }
@@ -108,9 +113,21 @@ fun CustomCoursesScreen(
     val roomState = remember { TextFieldState("") }
     val teacherState = remember { TextFieldState("") }
     val weeksState = remember { TextFieldState("1-16") }
+    val startPeriodState = remember { TextFieldState((defaultSpan?.start ?: 1).toString()) }
+    val endPeriodState = remember { TextFieldState((defaultSpan?.end ?: 2).toString()) }
     var weekday by remember { mutableIntStateOf(1) }
     var period by remember { mutableStateOf(defaultPeriod) }
     var deletingSlot by remember { mutableStateOf<LessonSlot?>(null) }
+
+    fun selectPeriod(rawLabel: String) {
+        val canonical = canonicalPeriodLabel(rawLabel).ifBlank { defaultPeriod }
+        period = canonical
+        val span = parsePeriodSpan(canonical)
+        if (span != null) {
+            startPeriodState.setTextAndPlaceCursorAtEnd(span.start.toString())
+            endPeriodState.setTextAndPlaceCursorAtEnd(span.end.toString())
+        }
+    }
 
     fun resetForm() {
         editingId = null
@@ -119,7 +136,7 @@ fun CustomCoursesScreen(
         teacherState.setTextAndPlaceCursorAtEnd("")
         weeksState.setTextAndPlaceCursorAtEnd("1-16")
         weekday = 1
-        period = defaultPeriod
+        selectPeriod(defaultPeriod)
     }
 
     fun startEdit(slot: LessonSlot) {
@@ -129,7 +146,7 @@ fun CustomCoursesScreen(
         teacherState.setTextAndPlaceCursorAtEnd(slot.teacher)
         weeksState.setTextAndPlaceCursorAtEnd(slot.weeks)
         weekday = slot.weekday.coerceIn(1, 7)
-        period = slot.period.ifBlank { defaultPeriod }
+        selectPeriod(slot.period.ifBlank { defaultPeriod })
     }
 
     LaunchedEffect(initialEditCourseId) {
@@ -137,10 +154,23 @@ fun CustomCoursesScreen(
         customSlots.firstOrNull { it.courseId == targetId }?.let(::startEdit)
     }
 
+    val startInput = startPeriodState.text.toString().trim()
+    val endInput = endPeriodState.text.toString().trim()
+    val customStart = startInput.toIntOrNull()?.takeIf { it in 0..99 }
+    val customEnd = (if (endInput.isBlank()) customStart else endInput.toIntOrNull())?.takeIf { it in 0..99 }
+    val namedPeriodSelected = parsePeriodSpan(period) == null && period.isNotBlank()
+    val periodValid = namedPeriodSelected || (customStart != null && customEnd != null && customEnd >= customStart)
+    val effectivePeriod = when {
+        namedPeriodSelected -> period.trim()
+        customStart != null && customEnd != null && customEnd >= customStart ->
+            if (customStart == customEnd) "$customStart" else "$customStart-$customEnd"
+        else -> ""
+    }
+
     val name = nameState.text.toString().trim()
     val weeksText = weeksState.text.toString().trim()
     val parsedWeeks = remember(weeksText) { parseWeekSet(weeksText) }
-    val canSubmit = name.isNotBlank() && parsedWeeks.isNotEmpty()
+    val canSubmit = name.isNotBlank() && parsedWeeks.isNotEmpty() && periodValid && effectivePeriod.isNotBlank()
 
     Column(
         modifier = Modifier
@@ -200,10 +230,12 @@ fun CustomCoursesScreen(
                 }
             }
             Spacer(Modifier.height(Space.m))
-            Text("节次", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+            Text("节次（支持第 0 节早读及任意起止节次）", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
             Spacer(Modifier.height(Space.xs))
             val periodOptions = remember(blocks) {
-                blocks.map { it.label }.ifEmpty { listOf("1-2", "3-4", "5-6", "7-8", "9-10", "11-12", "13-14", "15-16") }
+                val base = blocks.map { canonicalPeriodLabel(it.label) }
+                    .ifEmpty { listOf("1-2", "3-4", "5-6", "7-8", "9-10", "11-12", "13-14", "15-16") }
+                (listOf("0") + base).distinct()
             }
             periodOptions.chunked(4).forEach { row ->
                 Row(
@@ -213,14 +245,61 @@ fun CustomCoursesScreen(
                     row.forEach { label ->
                         SelectChip(
                             label = periodText(label),
-                            selected = period == label,
+                            selected = effectivePeriod == label,
                             modifier = Modifier.weight(1f),
-                            onClick = { period = label },
+                            onClick = { selectPeriod(label) },
                         )
                     }
                     repeat((4 - row.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            Spacer(Modifier.height(Space.s))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassTextField(
+                    state = startPeriodState,
+                    label = "开始节（0=早读）",
+                    inputTransformation = InputTransformation.maxLengthTrim(2),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
+                GlassTextField(
+                    state = endPeriodState,
+                    label = "结束节（可超16）",
+                    inputTransformation = InputTransformation.maxLengthTrim(2),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            // 用户手动键入起止数字后，清除非数字命名块锁定，实时以输入框为准。
+            LaunchedEffect(startInput, endInput) {
+                val s = startInput.toIntOrNull()
+                val e = (if (endInput.isBlank()) s else endInput.toIntOrNull())
+                if (s != null && e != null && s in 0..99 && e in s..99) {
+                    val typed = if (s == e) "$s" else "$s-$e"
+                    if (period != typed) period = typed
+                }
+            }
+            Spacer(Modifier.height(Space.xs))
+            val presetMax = remember(blocks) {
+                blocks.mapNotNull { parsePeriodSpan(it.label)?.end }.maxOrNull() ?: 16
+            }
+            val periodHint = when {
+                !periodValid -> "请输入合法节次（开始 ≥ 0，结束 ≥ 开始，如 0、1-2、17-18）"
+                effectivePeriod == "0" -> "当前：早读（第 0 节），课表顶部将自动显示早读行"
+                customEnd != null && customEnd > presetMax ->
+                    "当前：${periodText(effectivePeriod)}（超出当前第 $presetMax 节，课表将自动扩展行）"
+                else -> "当前：${periodText(effectivePeriod)}"
+            }
+            Text(
+                periodHint,
+                style = MiuixTheme.textStyles.footnote1,
+                color = if (periodValid) Tone.muted() else Tone.danger(),
+            )
             Spacer(Modifier.height(Space.m))
             GlassTextField(
                 state = weeksState,
@@ -257,7 +336,7 @@ fun CustomCoursesScreen(
                             room = roomState.text.toString(),
                             teacher = teacherState.text.toString(),
                             weekday = weekday,
-                            periodLabel = period,
+                            periodLabel = effectivePeriod,
                             weeks = weeksText,
                         )
                         val wasEdit = editingId != null

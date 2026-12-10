@@ -298,7 +298,7 @@ fun TodayScreen(
                     val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
                     val isHero = hero != null && slotKey == heroKey && slot.period == hero.period
                     val room = snapshot.settings.roomAliases[slot.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: slot.room
-                    val band = lessonTimeBand(startMinutes, slot.period)
+                    val band = lessonTimeBand(startMinutes, slot.period, school.periodBlocks)
                     TimelineRow(
                         title = slot.courseName,
                         detail = listOf(

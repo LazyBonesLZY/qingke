@@ -51,8 +51,10 @@ class BottomBarRenderTest {
     @Test
     fun tapSwitchesTab() = onUiThread {
         val state = renderInteractive(Color(0xFF3482FF))
-        state.click(270f, barY)
+        state.click(230f, barY)
         assertEquals(TabDest.Jwxt, state.selected.value, "单击第四个 tab 应切换到服务页")
+        state.click(290f, barY)
+        assertEquals(TabDest.CampusNet, state.selected.value, "单击第五个 tab 应切换到校园网页")
     }
 
     @Test
@@ -221,11 +223,12 @@ class BottomBarRenderTest {
             sheetOut.writeBytes(sheetBytes)
             assertTrue(sheetOut.length() > 0)
             // 隐藏一个可选标签并验证状态更新
+            val totalTabs = TabDest.entries.size
             tapNode("隐藏")
-            assertEquals(4, settingsState.value.resolvedVisibleTabs().size, "点击隐藏后可见标签应变为 4 个")
+            assertEquals(totalTabs - 1, settingsState.value.resolvedVisibleTabs().size, "点击隐藏后可见标签应减少 1 个")
             // 恢复默认并自动关闭弹窗
             tapNode("恢复默认")
-            assertEquals(5, settingsState.value.resolvedVisibleTabs().size, "恢复默认后应回到全部 5 个标签")
+            assertEquals(totalTabs, settingsState.value.resolvedVisibleTabs().size, "恢复默认后应回到全部 $totalTabs 个标签")
             // 深色模式渲染冒烟
             settingsState.value = settingsState.value.copy(themeMode = THEME_DARK)
             pump(16)

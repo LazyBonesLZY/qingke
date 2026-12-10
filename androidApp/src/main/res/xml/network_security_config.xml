@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!-- 理工门户 CAS 的 service 必须是 http://jw.gzist.edu.cn/sso/lyiotlogin -->
+    <!-- 广东天翼校园网探测与认证端点均为 HTTP 明文接口 -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">jw.gzist.edu.cn</domain>
+        <domain includeSubdomains="false">enet.10000.gd.cn</domain>
+        <domain includeSubdomains="false">connect.rom.miui.com</domain>
+        <domain includeSubdomains="false">connectivitycheck.platform.hicloud.com</domain>
+        <domain includeSubdomains="false">14.146.227.141</domain>
+        <domain includeSubdomains="false">121.8.177.212</domain>
     </domain-config>
 </network-security-config>

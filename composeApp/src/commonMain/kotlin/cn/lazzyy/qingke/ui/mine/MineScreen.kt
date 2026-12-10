@@ -1293,7 +1293,7 @@ private fun DeveloperBlock(
         }
         SwitchPreference(
             title = "有节次时间",
-            summary = if (clock) "按正方常见 16 节作息提醒，非学校官方" else "学校未公布作息时保持关闭",
+            summary = if (clock) "套用默认作息（可在节次时间页自定义早读与任意节次）" else "学校未公布作息时保持关闭",
             checked = clock,
             onCheckedChange = { clock = it },
         )

@@ -342,8 +342,13 @@ fun exportScheduleIcs(
         daySlots.forEachIndexed { index, slot ->
             val range = school.clockRangeOf(slot.period).takeIf { it.contains("-") }
                 ?: periodClockRange(slot.period)
-            val startClock = normalizeClock(range.substringBefore("-")) ?: periodStart(slot.period)
-            val endClock = normalizeClock(range.substringAfter("-", "")) ?: periodEnd(slot.period)
+            val fallbackSpan = parsePeriodSpan(slot.period)
+            val defaultStart = if (fallbackSpan?.start == 0) "07:30" else "09:00"
+            val defaultEnd = if (fallbackSpan?.start == 0 && fallbackSpan.end == 0) "08:15" else "10:20"
+            val startClock = normalizeClock(range.substringBefore("-"))
+                ?: periodStart(slot.period).ifBlank { defaultStart }
+            val endClock = normalizeClock(range.substringAfter("-", ""))
+                ?: periodEnd(slot.period).ifBlank { defaultEnd }
             val location = when {
                 slot.room.isBlank() -> slot.building
                 slot.building.isBlank() || slot.building in slot.room -> slot.room

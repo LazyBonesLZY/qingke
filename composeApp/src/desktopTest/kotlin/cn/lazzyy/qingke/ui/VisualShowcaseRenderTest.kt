@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeOpaqueSurface
 import cn.lazzyy.qingke.LocalQingkeWallpaperSpec
 import cn.lazzyy.qingke.QingkeBackgroundLayer
@@ -34,10 +36,23 @@ import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
+import cn.lazzyy.qingke.data.esurfing.CampusNetConfig
+import cn.lazzyy.qingke.data.esurfing.CampusNetLogLine
+import cn.lazzyy.qingke.data.esurfing.CampusNetManager
+import cn.lazzyy.qingke.data.esurfing.CampusNetPhase
+import cn.lazzyy.qingke.data.esurfing.CampusNetUiState
+import cn.lazzyy.qingke.data.esurfing.ESurfingChannel
+import cn.lazzyy.qingke.data.esurfing.ESurfingClient
+import cn.lazzyy.qingke.data.esurfing.ESurfingHttpResponse
+import cn.lazzyy.qingke.data.esurfing.ESurfingSession
+import cn.lazzyy.qingke.data.esurfing.ESurfingTransport
+import cn.lazzyy.qingke.data.esurfing.ESurfingWifiInfo
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.campusnet.CampusNetScreen
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
+import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.grades.GradesScreen
@@ -375,6 +390,163 @@ class VisualShowcaseRenderTest {
                         settings = rawWallpaperFrosted.settings,
                         contentPadding = PaddingValues(),
                         onUpdate = {},
+                    )
+                }
+            }
+        }
+
+        // 新增能力回归：1) 第 0 节（早读）+ 超 16 节（17-18、19）弹性课表
+        val flexPeriodsDark = softGlassDark.copy(
+            settings = softGlassDark.settings.copy(
+                periodTimeOverrides = mapOf(
+                    "0" to "07:30-08:15",
+                    "17-18" to "22:00-23:10",
+                ),
+                customSlots = listOf(
+                    LessonSlot(
+                        courseId = "custom-early",
+                        courseName = "大学英语早读",
+                        credit = "0",
+                        teacher = "周敏",
+                        room = "图书馆南门",
+                        weekday = 1,
+                        weekdayName = "",
+                        period = "0",
+                        periodLabel = "0",
+                        weeks = "1-20",
+                    ),
+                    LessonSlot(
+                        courseId = "custom-early-3",
+                        courseName = "晨读口语练习",
+                        credit = "0",
+                        teacher = "周敏",
+                        room = "H2-101",
+                        weekday = 3,
+                        weekdayName = "",
+                        period = "0",
+                        periodLabel = "0",
+                        weeks = "1-20",
+                    ),
+                    LessonSlot(
+                        courseId = "custom-1718",
+                        courseName = "ACM 算法集训",
+                        credit = "2",
+                        teacher = "赵刚",
+                        room = "S-502",
+                        weekday = 4,
+                        weekdayName = "",
+                        period = "17-18",
+                        periodLabel = "17-18",
+                        weeks = "1-20",
+                    ),
+                    LessonSlot(
+                        courseId = "custom-19",
+                        courseName = "自由研讨",
+                        credit = "0",
+                        teacher = "张伟",
+                        room = "创客空间",
+                        weekday = 5,
+                        weekdayName = "",
+                        period = "19",
+                        periodLabel = "19",
+                        weeks = "1-20",
+                    ),
+                ),
+            ),
+        )
+        renderPreview("showcase-timetable-flex-periods-dark", flexPeriodsDark) {
+            TimetableScreen(flexPeriodsDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+
+        // 2) 天翼校园网认证页（深色待认证 + 浅色在线保活 + 360dp 6 标签窄屏底栏）
+        val previewWifi = ESurfingWifiInfo(
+            connected = true,
+            label = "已连校园 Wi-Fi",
+            ipv4 = "10.66.18.42",
+            gatewayIp = "10.66.0.1",
+        )
+        val previewTransport = object : ESurfingTransport {
+            override suspend fun probeTcpLatencyMs(host: String, port: Int, timeoutMs: Int): Long? = 20L
+            override suspend fun get(url: String, headers: Map<String, String>, connectIpOverride: String?, timeoutMs: Int) = ESurfingHttpResponse(204)
+            override suspend fun post(url: String, headers: Map<String, String>, body: ByteArray, connectIpOverride: String?, timeoutMs: Int) = ESurfingHttpResponse(200)
+            override fun wifiInfo() = previewWifi
+        }
+        val idleManager = CampusNetManager(
+            client = ESurfingClient(previewTransport),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(account = "2640153101", channelId = ESurfingChannel.Android.id),
+                savedPassword = "••••••••",
+                phase = CampusNetPhase.Idle,
+                statusTitle = "等待认证",
+                statusDetail = "已接入校园 Wi-Fi，可一键发起天翼认证",
+                wifi = previewWifi,
+                logs = listOf(
+                    CampusNetLogLine("21:46:12", "固定 IP 探测：检测到校园网门户重定向"),
+                    CampusNetLogLine("21:46:12", "等待用户点击一键认证（Android 通道）"),
+                ),
+            ),
+            persistToDisk = false,
+        )
+        renderPreview("showcase-campusnet-idle-dark", softGlassDark) {
+            CampusNetScreen(contentPadding = PaddingValues(), manager = idleManager)
+        }
+
+        val nowMs = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        val onlineManager = CampusNetManager(
+            client = ESurfingClient(previewTransport),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(account = "2640153101", channelId = ESurfingChannel.Android.id),
+                savedPassword = "••••••••",
+                phase = CampusNetPhase.Online,
+                statusTitle = "校园网已认证",
+                statusDetail = "IP 10.66.18.42 · 已保活 12 次",
+                wifi = previewWifi,
+                session = ESurfingSession(
+                    account = "2640153101",
+                    channelId = ESurfingChannel.Android.id,
+                    server = "http://121.8.177.212:7001",
+                    ticket = "TICKET-DEMO",
+                    algoId = "45661533-5399-41B9-9F60-7150257B13E7",
+                    clientId = "demo-client",
+                    clientIp = "10.66.18.42",
+                    acIp = "10.0.0.1",
+                    gwIp = "10.66.0.1",
+                    schoolId = "10599",
+                    domain = "gzus.gd",
+                    area = "020",
+                    keepRetrySec = 60,
+                    authedAtMillis = nowMs - 3_720_000L,
+                ),
+                heartbeatCount = 12,
+                lastHeartbeatMillis = nowMs - 15_000L,
+                nextHeartbeatMillis = nowMs + 45_000L,
+                logs = listOf(
+                    CampusNetLogLine("20:44:01", "认证节点测速完成：121.8.177.212:7001（18ms）"),
+                    CampusNetLogLine("20:44:01", "ZSM 协商成功 · 算法 45661533"),
+                    CampusNetLogLine("20:44:02", "认证成功！开始每 60 秒自动保活"),
+                ),
+            ),
+            persistToDisk = false,
+        )
+        renderPreview("showcase-campusnet-online-light", softGlassLight) {
+            CampusNetScreen(contentPadding = PaddingValues(), manager = onlineManager)
+        }
+
+        renderPreview("showcase-bottombar-6tabs-narrow-dark", softGlassDark, width = 360, height = 780) {
+            val barBackdrop = rememberQingkeBackdrop()
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(barBackdrop)) {
+                    CampusNetScreen(contentPadding = PaddingValues(bottom = 88.dp), manager = idleManager)
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.CampusNet,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
                     )
                 }
             }

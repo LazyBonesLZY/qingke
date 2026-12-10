@@ -102,6 +102,7 @@ import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Weeks
+import top.yukonga.miuix.kmp.icon.symbol.Wlan
 import top.yukonga.miuix.kmp.material.EdgeLightSource
 import top.yukonga.miuix.kmp.material.EdgePeak
 import top.yukonga.miuix.kmp.material.EdgeStroke
@@ -129,6 +130,7 @@ private val QingkeTabItems = listOf(
     TabDest.Timetable to (MiuixIcons.Symbol.Weeks to "课表"),
     TabDest.Grades to (MiuixIcons.Symbol.ListView to "成绩"),
     TabDest.Jwxt to (MiuixIcons.Symbol.GridView to "服务"),
+    TabDest.CampusNet to (MiuixIcons.Symbol.Wlan to "校园网"),
     TabDest.Mine to (MiuixIcons.Symbol.Contacts to "我的"),
 )
 
@@ -461,7 +463,11 @@ fun QingkeBottomBar(
             else -> if (navBarBottomPadding != 0.dp) 8.dp + navBarBottomPadding else 36.dp
         }
     }
-    val barHorizontalPadding = if (floating) 24.dp else 0.dp
+    val barHorizontalPadding = when {
+        !floating -> 0.dp
+        tabsCount >= 6 -> 12.dp
+        else -> 24.dp
+    }
     val dockedShape = if (floating) pillShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val dockedContainer = MiuixTheme.colorScheme.surfaceContainer
 

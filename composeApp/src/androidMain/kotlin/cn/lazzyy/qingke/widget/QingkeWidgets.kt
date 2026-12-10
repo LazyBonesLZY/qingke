@@ -40,6 +40,7 @@ import cn.lazzyy.qingke.data.nextLiveLesson
 import cn.lazzyy.qingke.data.nextWidgetBoundaryMillis
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.occupiesBlock
+import cn.lazzyy.qingke.data.periodAxisLabel
 import cn.lazzyy.qingke.data.periodEndOf
 import cn.lazzyy.qingke.data.periodStartOf
 import cn.lazzyy.qingke.data.readSnapshotStore
@@ -1054,10 +1055,11 @@ object QingkeWidgets {
             )
 
             val room = compactRoomName(slot.room, snap.settings.roomAliases)
+            val periodLabel = periodText(slot)
             val detailParts = if (showTimeCol) {
-                listOf("第${slot.period}节", room, slot.teacher.takeIf { !useGrid && it.isNotBlank() }.orEmpty())
+                listOf(periodLabel, room, slot.teacher.takeIf { !useGrid && it.isNotBlank() }.orEmpty())
             } else {
-                listOf(startTime.ifBlank { "第${slot.period}节" }, room)
+                listOf(startTime.ifBlank { periodLabel }, room)
             }.filter { it.isNotBlank() }
             canvas.drawText(
                 fitText(metaPaint, detailParts.joinToString(" · "), textW),
@@ -1165,11 +1167,12 @@ object QingkeWidgets {
             byDay.any { day -> day.any { it.occupiesBlock(block) } }
         }.ifEmpty { periodBlocks.take(6) }
 
-        val periodColW = dp(context, 24f)
+        val wideAxis = blocks.any { periodAxisLabel(it).length >= 4 || periodAxisLabel(it) == "早读" }
+        val periodColW = dp(context, if (wideAxis) 28f else 24f)
         val dayCount = visibleDays.count().coerceAtLeast(1)
         val cw = (box.width() - periodColW) / dayCount
         val headH = dp(context, 28f)
-        val rh = ((box.height() - headH) / blocks.size.coerceAtLeast(1)).coerceAtLeast(dp(context, 20f))
+        val rh = ((box.height() - headH) / blocks.size.coerceAtLeast(1)).coerceAtLeast(dp(context, 12f))
 
         val headPaint = paint(context, muted(dark), 9.5f, true)
         val dayPaint = paint(context, muted(dark), 9f, false)
@@ -1220,7 +1223,7 @@ object QingkeWidgets {
                 canvas.drawRoundRect(pill, dp(context, 6f), dp(context, 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent })
             }
             labelPaint.color = if (activeNow) Color.WHITE else muted(dark)
-            drawCentered(canvas, fitText(labelPaint, block.label, periodColW - dp(context, 4f)), box.left + periodColW / 2f, cy, labelPaint)
+            drawCentered(canvas, fitText(labelPaint, periodAxisLabel(block), periodColW - dp(context, 4f)), box.left + periodColW / 2f, cy, labelPaint)
         }
 
         val inset = dp(context, 1.8f)

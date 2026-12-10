@@ -1,0 +1,588 @@
+package cn.lazzyy.qingke.ui.campusnet
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCardStyle
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.copyToClipboard
+import cn.lazzyy.qingke.data.esurfing.CampusNetManager
+import cn.lazzyy.qingke.data.esurfing.CampusNetPhase
+import cn.lazzyy.qingke.data.esurfing.CampusNetUiState
+import cn.lazzyy.qingke.data.esurfing.ESurfingChannel
+import cn.lazzyy.qingke.ui.components.HairlineDivider
+import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.QingkeCard
+import cn.lazzyy.qingke.ui.components.QingkeMotion
+import cn.lazzyy.qingke.ui.components.Radius
+import cn.lazzyy.qingke.ui.components.Space
+import cn.lazzyy.qingke.ui.components.StatusTag
+import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.tabPagePadding
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.datetime.Clock
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.NoNetwork1
+import top.yukonga.miuix.kmp.icon.symbol.Show
+import top.yukonga.miuix.kmp.icon.symbol.Wlan
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val CampusGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
+
+@Composable
+fun CampusNetScreen(
+    contentPadding: PaddingValues,
+    manager: CampusNetManager = CampusNetManager.shared,
+    onToast: (String) -> Unit = {},
+) {
+    val state by manager.state.collectAsState()
+    val accountState = remember { TextFieldState(state.config.account) }
+    val passwordState = remember { TextFieldState(state.savedPassword) }
+    var showPassword by remember { mutableStateOf(false) }
+
+    // 首次进入刷新 Wi-Fi 链路摘要，并同步历史已保存凭据（不覆盖用户正在编辑的内容）
+    LaunchedEffect(Unit) {
+        manager.refreshWifi()
+        if (accountState.text.isEmpty() && state.config.account.isNotBlank()) {
+            accountState.setTextAndPlaceCursorAtEnd(state.config.account)
+        }
+        if (passwordState.text.isEmpty() && state.savedPassword.isNotBlank()) {
+            passwordState.setTextAndPlaceCursorAtEnd(state.savedPassword)
+        }
+    }
+
+    var nowMs by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+    LaunchedEffect(state.phase, state.session?.authedAtMillis) {
+        if (state.phase != CampusNetPhase.Online || state.session == null) return@LaunchedEffect
+        while (isActive) {
+            nowMs = Clock.System.now().toEpochMilliseconds()
+            delay(1_000L)
+        }
+    }
+
+    val busy = state.phase == CampusNetPhase.Probing ||
+        state.phase == CampusNetPhase.Authenticating ||
+        state.phase == CampusNetPhase.Disconnecting
+    val online = state.phase == CampusNetPhase.Online && state.session != null
+    val channels = ESurfingChannel.entries
+    val selectedChannelIdx = channels.indexOfFirst { it.id == state.config.channelId }.coerceAtLeast(0)
+    val glassBackdrop = LocalQingkeGlassBackdrop.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(tabPagePadding(contentPadding)),
+    ) {
+        CampusNetHeader(state = state)
+        Spacer(Modifier.height(Space.m))
+
+        // 1. 状态与一键认证主卡
+        CampusNetHeroCard(
+            state = state,
+            nowMs = nowMs,
+            busy = busy,
+            online = online,
+            onConnect = {
+                val acc = accountState.text.toString().trim()
+                val pwd = passwordState.text.toString()
+                if (acc.isBlank() || pwd.isEmpty()) {
+                    onToast("请先输入天翼校园网账号和密码")
+                } else {
+                    manager.connect(acc, pwd)
+                }
+            },
+            onProbe = { manager.probeNetwork() },
+            onHeartbeat = { manager.sendManualHeartbeat() },
+            onDisconnect = { manager.disconnect() },
+        )
+
+        // 2. 账号与通道配置
+        val submitConnect = {
+            val acc = accountState.text.toString().trim()
+            val pwd = passwordState.text.toString()
+            if (acc.isBlank() || pwd.isEmpty()) {
+                onToast("请先输入天翼校园网账号和密码")
+            } else {
+                manager.connect(acc, pwd)
+            }
+        }
+        SmallTitle(text = "账号与认证通道")
+        QingkeCard(
+            modifier = CampusGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+            insideMargin = Inset.card,
+        ) {
+            GlassTextField(
+                state = accountState,
+                label = "天翼校园网账号（无需 @ 后缀）",
+                inputTransformation = InputTransformation.maxLengthTrim(48),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Next,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Space.s))
+            GlassTextField(
+                state = passwordState,
+                label = "密码",
+                inputTransformation = InputTransformation.maxLengthTrim(64),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                outputTransformation = if (showPassword) null else CampusPasswordMaskTransformation,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done,
+                ),
+                onKeyboardAction = KeyboardActionHandler { if (!busy) submitConnect() },
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.padding(end = Space.s)) {
+                        Icon(
+                            painter = rememberSymbolPainter(if (showPassword) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
+                            contentDescription = if (showPassword) "隐藏密码" else "显示密码",
+                            tint = Tone.muted(),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(Space.s))
+        QingkeCard(
+            modifier = CampusGroupModifier,
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            GlassDropdownPreference(
+                title = "认证通道",
+                items = channels.map { it.label },
+                selectedIndex = selectedChannelIdx,
+                backdrop = glassBackdrop,
+                onSelectedIndexChange = { idx ->
+                    channels.getOrNull(idx)?.let { ch ->
+                        manager.updateSettings(channelId = ch.id)
+                    }
+                },
+            )
+            HairlineDivider(startIndent = Inset.page)
+            SwitchPreference(
+                title = "记住密码",
+                summary = "本地加密保存凭据，不包含在 JSON 备份中",
+                checked = state.config.rememberPassword,
+                onCheckedChange = { checked ->
+                    manager.updateSettings(rememberPassword = checked)
+                    if (!checked) passwordState.setTextAndPlaceCursorAtEnd("")
+                },
+            )
+            HairlineDivider(startIndent = Inset.page)
+            SwitchPreference(
+                title = "自动心跳保活",
+                summary = "认证成功后按服务端周期发送 keep.cgi，防止掉线",
+                checked = state.config.autoKeepAlive,
+                onCheckedChange = { checked -> manager.updateSettings(autoKeepAlive = checked) },
+            )
+        }
+
+        // 3. 当前会话详情
+        val session = state.session
+        if (session != null && session.valid) {
+            SmallTitle(text = "当前会话详情")
+            QingkeCard(
+                modifier = CampusGroupModifier,
+                insideMargin = Inset.card,
+            ) {
+                SessionFactRow("账号", session.account.ifBlank { "—" })
+                SessionFactRow("本机 IP", session.clientIp.ifBlank { "—" })
+                SessionFactRow("AC 网关", session.acIp.ifBlank { "—" })
+                SessionFactRow("认证节点", session.server.removePrefix("http://"))
+                SessionFactRow("通道 / 算法", "${ESurfingChannel.fromId(session.channelId).label} · ${session.algoId.take(8)}")
+                if (session.schoolId.isNotBlank() || session.domain.isNotBlank()) {
+                    SessionFactRow(
+                        "校园标识",
+                        listOf(session.schoolId, session.domain, session.area)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                    )
+                }
+                SessionFactRow(
+                    "保活心跳",
+                    "已保活 ${state.heartbeatCount} 次 · 间隔 ${session.keepRetrySec} 秒",
+                )
+                SessionFactRow(
+                    "上次 / 下次心跳",
+                    "${CampusNetManager.formatTimeShort(state.lastHeartbeatMillis)} / ${CampusNetManager.formatTimeShort(state.nextHeartbeatMillis)}",
+                )
+            }
+        }
+
+        // 4. 实时日志
+        SmallTitle(text = if (state.logs.isEmpty()) "诊断日志" else "诊断日志 · ${state.logs.size} 条")
+        QingkeCard(
+            modifier = CampusGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+            insideMargin = Inset.card,
+        ) {
+            if (state.logs.isEmpty()) {
+                Text(
+                    "连接校园 Wi-Fi 后点击「一键认证」或「检测网络」，此处将实时显示探测、ZSM 算法协商与认证回执。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = Tone.muted(),
+                )
+            } else {
+                state.logs.takeLast(14).reversed().forEachIndexed { idx, entry ->
+                    if (idx > 0) Spacer(Modifier.height(Space.xs))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        Text(
+                            entry.time,
+                            fontSize = Type.tiny,
+                            color = Tone.muted(),
+                            maxLines = 1,
+                        )
+                        Text(
+                            entry.text,
+                            modifier = Modifier.weight(1f),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = if (entry.isError) Tone.danger() else MiuixTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Space.m))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    TextButton(
+                        text = "复制日志",
+                        onClick = {
+                            val dump = state.logs.joinToString("\n") { "[${it.time}] ${it.text}" }
+                            copyToClipboard(dump)
+                            onToast("已复制 ${state.logs.size} 条日志")
+                        },
+                        modifier = Modifier.weight(1f),
+                        minHeight = 36.dp,
+                    )
+                    TextButton(
+                        text = "清空",
+                        onClick = { manager.clearLogs() },
+                        modifier = Modifier.weight(1f),
+                        minHeight = 36.dp,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.m))
+        Text(
+            "协议参考 ESurfingClient-CVersion（广东天翼校园网）：固定 IP 并发探测不依赖校园网 DNS；Android 端定向绑定 Wi-Fi 网卡发包，开启移动数据时亦可直接一键认证。",
+            modifier = Modifier.padding(horizontal = Inset.page),
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+        )
+        Spacer(Modifier.height(Space.xl))
+    }
+}
+
+@Composable
+private fun CampusNetHeader(state: CampusNetUiState) {
+    val (tagText, tagColor) = when (state.phase) {
+        CampusNetPhase.Online -> "在线保活" to Tone.success()
+        CampusNetPhase.AlreadyOnline -> "已联网" to Tone.success()
+        CampusNetPhase.Authenticating -> "认证中" to MiuixTheme.colorScheme.primary
+        CampusNetPhase.Probing -> "探测中" to MiuixTheme.colorScheme.primary
+        CampusNetPhase.Disconnecting -> "下线中" to Tone.warning()
+        CampusNetPhase.Error -> "需处理" to Tone.danger()
+        CampusNetPhase.Idle -> "待认证" to Tone.muted()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Inset.page)
+            .padding(top = Space.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "校园网",
+                style = MiuixTheme.textStyles.title1,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onBackground,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "广东天翼校园网 · 快捷认证",
+                style = MiuixTheme.textStyles.footnote1,
+                color = Tone.muted(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        StatusTag(tagText, color = tagColor)
+    }
+}
+
+@Composable
+private fun CampusNetHeroCard(
+    state: CampusNetUiState,
+    nowMs: Long,
+    busy: Boolean,
+    online: Boolean,
+    onConnect: () -> Unit,
+    onProbe: () -> Unit,
+    onHeartbeat: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val dark = LocalQingkeDark.current
+    val customBg = LocalQingkeCustomBackground.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val primary = MiuixTheme.colorScheme.primary
+    val accentBg = when {
+        online -> if (dark) Color(0xFF1F7A52) else Color(0xFF189B62)
+        state.phase == CampusNetPhase.Error -> null
+        else -> null
+    }
+    val useColoredHero = accentBg != null
+    val heroTint = accentBg?.copy(
+        alpha = if (cardStyle == COURSE_STYLE_SOFT_GLASS || customBg) {
+            if (dark) 0.64f else 0.78f
+        } else {
+            1f
+        },
+    )
+    val ink = if (useColoredHero) Color(0xFFF6FAFF) else MiuixTheme.colorScheme.onBackground
+    val subInk = if (useColoredHero) Color(0xFFF6FAFF).copy(alpha = 0.84f) else Tone.muted()
+
+    QingkeCard(
+        modifier = CampusGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+        insideMargin = Inset.card,
+        color = heroTint,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(Radius.medium)
+                    .background(
+                        if (useColoredHero) Color.White.copy(alpha = 0.18f)
+                        else primary.copy(alpha = if (dark) 0.22f else 0.12f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) {
+                    InfiniteProgressIndicator(color = if (useColoredHero) Color.White else primary)
+                } else {
+                    Icon(
+                        painter = rememberSymbolPainter(
+                            if (state.phase == CampusNetPhase.Error && !state.wifi.connected) {
+                                MiuixIcons.Symbol.NoNetwork1
+                            } else {
+                                MiuixIcons.Symbol.Wlan
+                            },
+                            weight = SymbolWeights.Medium,
+                        ),
+                        contentDescription = null,
+                        tint = if (useColoredHero) Color.White else primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(Space.m))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    state.statusTitle,
+                    style = MiuixTheme.textStyles.title3,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    state.statusDetail,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = subInk,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Wi-Fi 与在线计时概要
+        val metaItems = buildList {
+            if (state.wifi.label.isNotBlank()) add(state.wifi.label)
+            val ip = state.session?.clientIp?.takeIf { it.isNotBlank() } ?: state.wifi.ipv4
+            if (ip.isNotBlank()) add("IP $ip")
+            if (online && (state.session?.authedAtMillis ?: 0L) > 0L) {
+                val sec = ((nowMs - state.session!!.authedAtMillis) / 1000L).coerceAtLeast(0L)
+                add("在线 ${formatDuration(sec)}")
+            }
+        }
+        if (metaItems.isNotEmpty()) {
+            Spacer(Modifier.height(Space.m))
+            Text(
+                metaItems.joinToString(" · "),
+                style = MiuixTheme.textStyles.footnote1,
+                color = subInk,
+                maxLines = 2,
+            )
+        }
+
+        Spacer(Modifier.height(Space.m))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            if (online) {
+                Button(
+                    onClick = onDisconnect,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 44.dp,
+                    colors = ButtonDefaults.buttonColors(
+                        color = Color.White.copy(alpha = 0.92f),
+                        disabledColor = Color.White.copy(alpha = 0.45f),
+                    ),
+                ) {
+                    Text(
+                        "断开下线",
+                        color = Color(0xFFB3261E),
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Button(
+                    onClick = onHeartbeat,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 44.dp,
+                    colors = ButtonDefaults.buttonColors(
+                        color = Color.White.copy(alpha = 0.22f),
+                        disabledColor = Color.White.copy(alpha = 0.12f),
+                    ),
+                ) {
+                    Text(
+                        "手动心跳",
+                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            } else {
+                TextButton(
+                    text = if (busy) "正在处理..." else "一键认证",
+                    onClick = onConnect,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1.35f),
+                    minHeight = 44.dp,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "检测网络",
+                    onClick = onProbe,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 44.dp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionFactRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+            modifier = Modifier.width(88.dp),
+            maxLines = 1,
+        )
+        Text(
+            value,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private val CampusPasswordMaskTransformation = OutputTransformation {
+    for (i in 0 until length) replace(i, i + 1, "\u2022")
+}
+
+private fun formatDuration(totalSec: Long): String {
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return when {
+        h > 0 -> "${h}小时${m}分"
+        m > 0 -> "${m}分${s}秒"
+        else -> "${s}秒"
+    }
+}

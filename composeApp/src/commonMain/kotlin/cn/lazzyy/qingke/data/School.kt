@@ -258,28 +258,134 @@ private fun AppSettings.resolvedBase(): ResolvedSchool {
     )
 }
 
+private fun inferBandForPeriod(label: String, startClock: String): String {
+    val span = parsePeriodSpan(label)
+    if (span != null && span.start == 0 && span.end == 0) return "早读"
+    val startMin = normalizeClock(startClock)?.let {
+        it.substringBefore(":").toInt() * 60 + it.substringAfter(":").toInt()
+    }
+    if (startMin != null) {
+        return when {
+            startMin < 8 * 60 -> "早读"
+            startMin < 12 * 60 -> "上午"
+            startMin < 14 * 60 -> "中午"
+            startMin < 18 * 60 -> "下午"
+            else -> "晚上"
+        }
+    }
+    val start = span?.start ?: return if (label.contains("中午")) "中午" else "上午"
+    return when {
+        start == 0 -> "早读"
+        start <= 4 -> "上午"
+        start <= 12 -> "下午"
+        else -> "晚上"
+    }
+}
+
+private fun parseClockPair(raw: String?): Pair<String, String>? {
+    val parts = raw?.trim().orEmpty().split("-", limit = 2)
+    if (parts.size != 2) return null
+    val start = normalizeClock(parts[0]) ?: return null
+    val end = normalizeClock(parts[1]) ?: return null
+    return if (end > start) start to end else null
+}
+
+private fun lookupTimeForBlock(times: Map<String, String>, blockLabel: String): Pair<String, String>? {
+    parseClockPair(times[blockLabel])?.let { return it }
+    val blockCanonical = canonicalPeriodLabel(blockLabel)
+    for ((k, v) in times) {
+        if (canonicalPeriodLabel(k) == blockCanonical) {
+            parseClockPair(v)?.let { return it }
+        }
+    }
+    return null
+}
+
 /**
- * 把 "HH:mm-HH:mm" 形式的节次时间套到预设块上。返回是否真的改到了东西。
+ * 动态扩展节次块：
+ * 1. 先以学校预设节次块为底；
+ * 2. 若 [times] 中存在预设未覆盖的节次键（如 "0"/"早读"、"17-18"、"19"），自动补齐对应块；
+ * 3. 若 [extraPeriods]（实际课程或调课目标）中存在 0 节或超出当前最大节次的节次，
+ *    自动向前补「第 0 节（早读）」、向后按需连续补齐大节块（不限死 0–16）。
+ */
+private fun ResolvedSchool.expandBlocks(
+    times: Map<String, String> = emptyMap(),
+    extraPeriods: Iterable<String> = emptyList(),
+): ResolvedSchool {
+    val merged = periodBlocks.toMutableList()
+    fun coveredSections(): Set<Int> = merged.flatMap { b ->
+        val span = parsePeriodSpan(b.label)
+        if (span != null) (span.start..span.end).toList() else emptyList()
+    }.toSet()
+
+    // 1. 先按显式作息键补块（支持用户或教务自定义任意起止节次，如 "0"、"17"、"17-18"、"19-21"）
+    for ((rawKey, rawVal) in times) {
+        val canonical = canonicalPeriodLabel(rawKey)
+        val span = parsePeriodSpan(canonical) ?: continue
+        val covered = coveredSections()
+        val overlaps = (span.start..span.end).any { it in covered }
+        if (!overlaps) {
+            val pair = parseClockPair(rawVal)
+            merged += PeriodBlock(
+                index = 0,
+                label = canonical,
+                start = pair?.first.orEmpty(),
+                end = pair?.second.orEmpty(),
+                band = inferBandForPeriod(canonical, pair?.first.orEmpty()),
+            )
+        }
+    }
+
+    // 2. 再按实际课程与调课目标补足缺口（含第 0 节早读与任意超出上限的节次）
+    val neededSpans = extraPeriods.mapNotNull(::parsePeriodSpan)
+    if (neededSpans.isNotEmpty()) {
+        val covered = coveredSections()
+        if (neededSpans.any { it.start == 0 } && 0 !in covered) {
+            merged += PeriodBlock(index = 0, label = "0", start = "", end = "", band = "早读")
+        }
+        val maxCovered = covered.filter { it > 0 }.maxOrNull() ?: 0
+        val maxNeeded = neededSpans.maxOfOrNull { it.end } ?: 0
+        if (maxNeeded > maxCovered) {
+            var cur = maxCovered + 1
+            while (cur <= maxNeeded) {
+                val nextEnd = if (cur + 1 <= maxNeeded) cur + 1 else cur
+                val label = if (cur == nextEnd) "$cur" else "$cur-$nextEnd"
+                merged += PeriodBlock(
+                    index = 0,
+                    label = label,
+                    start = "",
+                    end = "",
+                    band = inferBandForPeriod(label, ""),
+                )
+                cur = nextEnd + 1
+            }
+        }
+    }
+
+    if (merged.size == periodBlocks.size) return this
+    val sorted = merged
+        .sortedBy { periodSortKey(it.label) }
+        .mapIndexed { idx, b -> b.copy(index = idx + 1) }
+    return copy(periodBlocks = sorted)
+}
+
+/**
+ * 把 "HH:mm-HH:mm" 形式的节次时间套到节次块上（同时自动吸纳预设之外的新增节次块）。返回是否真的改到了东西。
  */
 private fun ResolvedSchool.applyPeriodTimes(times: Map<String, String>): Pair<ResolvedSchool, Boolean> {
     if (times.isEmpty()) return this to false
-    var changed = false
-    val patched = periodBlocks.map { block ->
-        val parts = times[block.label]?.trim().orEmpty().split("-", limit = 2)
-        // 两侧都必须能解析成 HH:mm 才采纳。半截值（"14:10-"）会让
-        // periodEndOf 拿到真值、clockRangeOf 却整块跳过，两个 helper 互相打架。
-        val start = parts.getOrNull(0)?.trim().orEmpty().let(::normalizeClock)
-        val end = parts.getOrNull(1)?.trim().orEmpty().let(::normalizeClock)
-        if (parts.size != 2 || start == null || end == null || end <= start) {
-            // 和手动编辑入口同一套校验：倒置区间照抄会把块写坏，
-            // 通知被静默吞掉而首页还在按它显示。
+    val expanded = expandBlocks(times = times)
+    var appliedClock = false
+    val patched = expanded.periodBlocks.map { block ->
+        val pair = lookupTimeForBlock(times, block.label)
+        if (pair == null) {
             block
         } else {
-            changed = true
-            block.copy(start = start, end = end)
+            appliedClock = true
+            block.copy(start = pair.first, end = pair.second)
         }
     }
-    return copy(periodBlocks = patched) to changed
+    return expanded.copy(periodBlocks = patched) to appliedClock
 }
 
 /**
@@ -287,28 +393,41 @@ private fun ResolvedSchool.applyPeriodTimes(times: Map<String, String>): Pair<Re
  * 教务页里有时间就说明这所学校确实有作息，顺手把 hasPeriodClock 打开。
  */
 fun ResolvedSchool.withFetchedPeriodTimes(times: Map<String, String>): ResolvedSchool {
-    val (patched, changed) = applyPeriodTimes(times)
-    return if (changed) patched.copy(hasPeriodClock = true) else this
+    val (patched, appliedClock) = applyPeriodTimes(times)
+    return if (appliedClock) patched.copy(hasPeriodClock = true) else patched
 }
 
 /**
  * 在学校预设之上套用用户自定义的节次时间（键为节次块标签，值为 "HH:mm-HH:mm"）。
- * 只要用户改过任意一节，就认为他要看时间，把 hasPeriodClock 打开。
+ * 只要用户改过任意一节有效时间，就认为他要看时间，把 hasPeriodClock 打开。
  */
 fun ResolvedSchool.withPeriodTimeOverrides(overrides: Map<String, String>): ResolvedSchool {
-    val (patched, changed) = applyPeriodTimes(overrides)
-    return if (changed) patched.copy(hasPeriodClock = true) else this
+    val (patched, appliedClock) = applyPeriodTimes(overrides)
+    return if (appliedClock) patched.copy(hasPeriodClock = true) else patched
+}
+
+/** 根据实际课程与调课目标补齐第 0 节（早读）及任意超出预设上限的节次块。 */
+fun ResolvedSchool.withDynamicPeriods(
+    slots: List<LessonSlot>,
+    adjustments: List<CourseAdjustment> = emptyList(),
+): ResolvedSchool {
+    val extra = buildList {
+        slots.forEach { if (it.period.isNotBlank()) add(it.period) }
+        adjustments.forEach { if (it.toPeriod.isNotBlank()) add(it.toPeriod) }
+    }
+    return expandBlocks(extraPeriods = extra)
 }
 
 /** 只看学校预设，不叠加任何覆盖。 */
 fun AppSettings.resolved(): ResolvedSchool = resolvedBase()
 
 /**
- * 完整解析：学校预设 → 教务自动获取 → 用户手动覆盖。
+ * 完整解析：学校预设 → 教务自动获取 → 用户手动覆盖 → 按实际课程/调课弹性扩展节次。
  */
 fun AppSnapshot.resolved(): ResolvedSchool = settings.resolvedBase()
     .withFetchedPeriodTimes(profile.periodTimes)
     .withPeriodTimeOverrides(settings.periodTimeOverrides)
+    .withDynamicPeriods(allSlots(), settings.courseAdjustments)
 
 interface SchoolPortal {
     val supportsFreeRooms: Boolean

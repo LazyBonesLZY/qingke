@@ -87,6 +87,8 @@ import cn.lazzyy.qingke.data.mondayOfTeachingWeek
 import cn.lazzyy.qingke.data.nonCurrentWeekForBlock
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.occupiesBlock
+import cn.lazzyy.qingke.data.parsePeriodSpan
+import cn.lazzyy.qingke.data.periodAxisLabel
 import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
@@ -149,8 +151,8 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.pagerGestureOverride
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
-private val SlotCol = 30.dp
-private val SlotColCompact = 24.dp
+private val SlotCol = 34.dp
+private val SlotColCompact = 30.dp
 private val SlotColWithClock = 38.dp
 private val SlotColWithClockCompact = 34.dp
 private val WeekNumCol = 28.dp
@@ -1093,19 +1095,31 @@ private fun clockRangeContains(range: String, nowMinutes: Int): Boolean {
 }
 
 private fun periodBandIndex(block: PeriodBlock, clock: String): Int {
+    when (block.band.trim()) {
+        "早读" -> return 0
+        "上午" -> return 1
+        "中午" -> return 2
+        "下午" -> return 3
+        "晚上" -> return 4
+    }
+    val span = parsePeriodSpan(block.label)
+    if (span != null && span.start == 0) return 0
     val startHour = clock.substringBefore("-").substringBefore(":").trim().toIntOrNull()
     if (startHour != null) {
         return when {
-            startHour < 12 -> 0
-            startHour < 18 -> 1
-            else -> 2
+            startHour < 8 -> 0
+            startHour < 12 -> 1
+            startHour < 14 -> 2
+            startHour < 18 -> 3
+            else -> 4
         }
     }
-    val startSection = block.label.substringBefore("-").trim().toIntOrNull() ?: return 0
+    val startSection = span?.start ?: return 1
     return when {
-        startSection <= 4 -> 0
-        startSection <= 12 -> 1
-        else -> 2
+        startSection == 0 -> 0
+        startSection <= 4 -> 1
+        startSection <= 12 -> 3
+        else -> 4
     }
 }
 
@@ -1371,7 +1385,7 @@ private fun ColumnScope.WeekGrid(
                                     verticalArrangement = Arrangement.Center,
                                 ) {
                                     Text(
-                                        block.label,
+                                        periodAxisLabel(block),
                                         modifier = if (isActivePeriod) {
                                             Modifier
                                                 .clip(Radius.pill)

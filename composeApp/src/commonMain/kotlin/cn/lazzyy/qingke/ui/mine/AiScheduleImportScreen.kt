@@ -165,7 +165,7 @@ fun AiScheduleImportScreen(
             ) {
                 SwitchPreference(
                     title = "同时应用识别到的节次时间",
-                    summary = parsed.periodTimes.entries.take(3).joinToString(" · ") { "${it.key} ${it.value}" },
+                    summary = parsed.periodTimes.entries.take(3).joinToString(" · ") { "${periodText(it.key)} ${it.value}" },
                     checked = applyPeriodTimes,
                     onCheckedChange = { applyPeriodTimes = it },
                 )

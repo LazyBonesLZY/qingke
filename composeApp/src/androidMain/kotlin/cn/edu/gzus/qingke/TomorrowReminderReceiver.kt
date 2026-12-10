@@ -1,6 +1,7 @@
 package cn.edu.gzus.qingke
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,7 +9,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -22,6 +25,10 @@ internal fun restoreTomorrowReminder() = rescheduleTomorrowReminder()
 
 class TomorrowReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == TOMORROW_CANCEL_ACTION) {
+            context.getSystemService(NotificationManager::class.java)?.cancel(TOMORROW_ID)
+            return
+        }
         if (intent.action != TOMORROW_ACTION) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
@@ -55,15 +62,11 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
         val open = PendingIntent.getActivity(context, TOMORROW_ID,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_live)
-            .setContentTitle("青课 · ${hint.title}")
-            .setContentText(hint.detail)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(hint.detail))
-            .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build()
+        val cancelAction = PendingIntent.getBroadcast(context, TOMORROW_ID + 1,
+            Intent(context, TomorrowReminderReceiver::class.java).setAction(TOMORROW_CANCEL_ACTION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val courseCount = tomorrowCourseCount(snapshot, nowMs)
+        val notification = buildTomorrowNotification(context, manager, channel, hint, courseCount, open, cancelAction)
         val posted = postNotificationWhileEnabled(
             enabled = {
                 tomorrowReminderEnabled() && readSnapshotStore()?.let {
@@ -77,5 +80,66 @@ class TomorrowReminderReceiver : BroadcastReceiver() {
         if (posted && !prefs.edit().putString("last_date", requestedDate).commit()) {
             Log.w("QingkeTomorrow", "Evening reminder accepted but receipt could not be saved")
         }
+    }
+
+    private fun buildTomorrowNotification(
+        context: Context,
+        manager: NotificationManager,
+        channel: String,
+        hint: DailyCareHint,
+        courseCount: Int,
+        open: PendingIntent,
+        cancelAction: PendingIntent,
+    ): Notification {
+        if (Build.VERSION.SDK_INT >= 36 &&
+            runCatching { manager.canPostPromotedNotifications() }.getOrDefault(false)
+        ) {
+            val chip = tomorrowFluidChipText(courseCount)
+            val promoted = runCatching {
+                Notification.Builder(context, channel)
+                    .setSmallIcon(R.drawable.ic_stat_live)
+                    .setContentTitle("青课 · ${hint.title}")
+                    .setContentText(hint.detail)
+                    .setStyle(Notification.BigTextStyle().bigText(hint.detail))
+                    .setCategory(Notification.CATEGORY_EVENT)
+                    .setColor(Notification.COLOR_DEFAULT)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setTimeoutAfter(TOMORROW_PROMOTED_TTL_MILLIS)
+                    .setContentIntent(open)
+                    .setRequestPromotedOngoing(true)
+                    .setShortCriticalText(chip)
+                    .addExtras(Bundle().apply {
+                        putBoolean("android.requestPromotedOngoing", true)
+                        putCharSequence("android.shortCriticalText", chip)
+                    })
+                    .addAction(
+                        Notification.Action.Builder(
+                            Icon.createWithResource(context, R.drawable.ic_action_dismiss),
+                            "取消提醒",
+                            cancelAction,
+                        ).build(),
+                    )
+                    .build()
+            }.getOrNull()
+            if (promoted != null && runCatching { promoted.hasPromotableCharacteristics() }.getOrDefault(false)) {
+                return promoted
+            }
+        }
+        return NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_live)
+            .setContentTitle("青课 · ${hint.title}")
+            .setContentText(hint.detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(hint.detail))
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+    }
+
+    companion object {
+        // 晚间 20:30 挂起后 4 小时自动撤下，避免持续到次日清晨。
+        private const val TOMORROW_PROMOTED_TTL_MILLIS = 4 * 3_600_000L
     }
 }

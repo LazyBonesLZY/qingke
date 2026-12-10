@@ -128,6 +128,11 @@ data class TermCalendar(
 
 val RemindLeadMinutes = listOf(5, 10, 15, 20, 30, 45, 60)
 const val DefaultRemindLeadMinutes = 20
+const val LIVE_CHIP_COUNTDOWN = "countdown"
+const val LIVE_CHIP_COURSE = "course"
+const val LIVE_CHIP_ROOM = "room"
+const val QUIET_MODE_SILENT = "silent"
+const val QUIET_MODE_VIBRATE = "vibrate"
 const val GZUS_LOGIN_JWXT = "jwxt"
 const val GZUS_LOGIN_CAS = "cas"
 const val BACKGROUND_SYSTEM = "system"
@@ -153,6 +158,18 @@ data class AppSettings(
     val liveCountdownEnabled: Boolean = true,
     /** 一次性迁移标记，见 AppRepository.load()。落盘后就不再强制改用户的手动选择。 */
     val liveCountdownMigrated: Boolean = false,
+    /** 流体云/实况胶囊课前展示文案：countdown 倒计时、course 课程名、room 教室名。 */
+    val liveChipMode: String = LIVE_CHIP_COUNTDOWN,
+    /** 上课中继续保留流体云/实况进度卡片；关闭后仅课前提醒，上课后自动收起。 */
+    val liveDuringClass: Boolean = true,
+    /** 上课期间自动静音或仅振动，下课后自动恢复课前系统状态。 */
+    val classQuietEnabled: Boolean = false,
+    /** 上课自动静音模式：silent 静音、vibrate 仅振动。 */
+    val classQuietMode: String = QUIET_MODE_SILENT,
+    /** 已授勿扰权限时，上课期间同步切到优先勿扰并在下课后自动恢复。 */
+    val classQuietDnd: Boolean = false,
+    /** 上课期间将媒体音量调至 0，下课后按课前音量恢复（不覆盖用户手动调节）。 */
+    val classQuietMuteMedia: Boolean = false,
     val darkModeFollowSystem: Boolean = false,
     val backgroundMode: String = BACKGROUND_SYSTEM,
     val backgroundImageUri: String = "",
@@ -284,6 +301,14 @@ internal fun AppSnapshot.withLiveCountdownMigration(): AppSnapshot =
 
 fun AppSettings.resolvedRemindLead(): Int =
     if (remindLeadMinutes in RemindLeadMinutes) remindLeadMinutes else DefaultRemindLeadMinutes
+
+fun AppSettings.resolvedLiveChipMode(): String = when (liveChipMode) {
+    LIVE_CHIP_COURSE, LIVE_CHIP_ROOM -> liveChipMode
+    else -> LIVE_CHIP_COUNTDOWN
+}
+
+fun AppSettings.resolvedClassQuietMode(): String =
+    if (classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT
 
 @Serializable
 data class ScheduleShift(

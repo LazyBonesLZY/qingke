@@ -15,6 +15,8 @@ data class LiveNotice(
     val etaMinutes: Int,
     val startMillis: Long,
     val endMillis: Long,
+    val compactCourse: String = "",
+    val compactRoom: String = "",
 )
 
 /** Minute countdown updates share one timing rule across the app, service and alarm. */
@@ -100,6 +102,7 @@ fun AppSnapshot.liveNotice(now: LocalDateTime, nowMs: Long): LiveNotice? {
     val endMillis = combineMillis(now.date, school.periodEndOf(slot.period))
     if (startMillis <= 0L) return null
     val timing = liveTiming(nowMs, startMillis, endMillis) ?: return null
+    if (timing.inClass && !settings.liveDuringClass) return null
     if (!timing.inClass && timing.remainingMillis > settings.resolvedRemindLead() * LIVE_STEP_MILLIS) return null
     val progress = ((nowMs - startMillis).toFloat() / (endMillis - startMillis).toFloat()).coerceIn(0f, 1f)
     val period = periodText(slot.period, slot.periodLabel)
@@ -115,7 +118,23 @@ fun AppSnapshot.liveNotice(now: LocalDateTime, nowMs: Long): LiveNotice? {
         etaMinutes = eta,
         startMillis = startMillis,
         endMillis = endMillis,
+        compactCourse = compactCourseName(slot.courseName, settings.courseAliases, slot.courseId),
+        compactRoom = compactRoomName(slot.room, settings.roomAliases),
     )
+}
+
+/** 当前是否正在上课；用于上课自动静音/勿扰的状态判断（不受 liveDuringClass 影响）。 */
+internal fun AppSnapshot.activeClassSessionKey(now: LocalDateTime, nowMs: Long): String? {
+    val school = resolved()
+    if (!school.hasPeriodClock || slots.isEmpty()) return null
+    val next = nextLiveLesson(slots, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks)
+        ?: return null
+    val slot = next.slot
+    if (!school.clockKnown(slot.period)) return null
+    val startMillis = combineMillis(now.date, school.periodStartOf(slot.period))
+    val endMillis = combineMillis(now.date, school.periodEndOf(slot.period))
+    if (startMillis <= 0L || endMillis <= startMillis) return null
+    return if (nowMs in startMillis until endMillis) "${slot.courseName}:$startMillis" else null
 }
 
 /**
@@ -125,27 +144,73 @@ fun AppSnapshot.liveNotice(now: LocalDateTime, nowMs: Long): LiveNotice? {
  */
 fun AppSnapshot.nextLiveWake(now: LocalDateTime, nowMs: Long): Long? {
     val school = resolved()
-    if (!school.hasPeriodClock) return null
-    if (!settings.remindBeforeClass || !settings.liveCountdownEnabled || slots.isEmpty()) return null
-    val notice = liveNotice(now, nowMs)
-    if (notice != null) {
-        val timing = liveTiming(nowMs, notice.startMillis, notice.endMillis) ?: return fallbackWake(now, nowMs, school)
-        return timing.deadlineMillis
+    if (!school.hasPeriodClock || slots.isEmpty()) return null
+    val noticeEnabled = settings.remindBeforeClass && settings.liveCountdownEnabled
+    val quietEnabled = settings.classQuietEnabled
+    if (!noticeEnabled && !quietEnabled) return null
+    val candidates = mutableListOf<Long>()
+    if (noticeEnabled) {
+        val notice = liveNotice(now, nowMs)
+        val wake = if (notice != null) {
+            liveTiming(nowMs, notice.startMillis, notice.endMillis)?.deadlineMillis
+                ?: fallbackWake(now, nowMs, school)
+        } else {
+            fallbackWake(now, nowMs, school)
+        }
+        if (wake != null && wake > nowMs) candidates += wake
     }
-    return fallbackWake(now, nowMs, school)
+    if (quietEnabled) {
+        quietBoundaryWake(now, nowMs, school)?.takeIf { it > nowMs }?.let { candidates += it }
+    }
+    return candidates.minOrNull()
 }
 
 /**
- * 没挂通知时等下一节的提醒点；提醒点已过（作息未知等原因没挂上）就等上课点；
+ * 没挂通知时等下一节的提醒点；提醒点已过（作息未知或仅课前提醒时当前节已开课）就等本节结束或下一节提醒点；
  * 都过了也别断链，兜到明天 00:05。
  */
 private fun AppSnapshot.fallbackWake(now: LocalDateTime, nowMs: Long, school: ResolvedSchool): Long? {
+    val todaySlots = slots.forDate(now.date, settings, now.date, scheduleAdjust)
+    val leadMillis = settings.resolvedRemindLead() * LIVE_STEP_MILLIS
+    val upcoming = todaySlots.mapNotNull { slot ->
+        if (!school.clockKnown(slot.period)) return@mapNotNull null
+        val start = combineMillis(now.date, school.periodStartOf(slot.period))
+        val end = combineMillis(now.date, school.periodEndOf(slot.period))
+        if (start <= 0L || end <= start || end <= nowMs) return@mapNotNull null
+        val remindAt = start - leadMillis
+        when {
+            remindAt > nowMs -> remindAt
+            start > nowMs -> start
+            settings.liveDuringClass -> end
+            else -> null
+        }
+    }.minOrNull()
+    if (upcoming != null) return upcoming
     val next = nextLiveLesson(slots, now.date, settings, now.date, now.time, scheduleAdjust, school.periodBlocks)
     if (next != null) {
         val start = combineMillis(now.date, school.periodStartOf(next.slot.period))
-        val at = start - settings.resolvedRemindLead() * 60_000L
-        val wake = if (at > nowMs) at else start
+        val end = combineMillis(now.date, school.periodEndOf(next.slot.period))
+        val at = start - leadMillis
+        val wake = when {
+            at > nowMs -> at
+            start > nowMs -> start
+            end > nowMs -> end
+            else -> 0L
+        }
         if (wake > nowMs) return wake
     }
+    return combineMillis(now.date.plus(DatePeriod(days = 1)), "00:05").takeIf { it > nowMs }
+}
+
+private fun AppSnapshot.quietBoundaryWake(now: LocalDateTime, nowMs: Long, school: ResolvedSchool): Long? {
+    val todaySlots = slots.forDate(now.date, settings, now.date, scheduleAdjust)
+    val nextBoundary = todaySlots.flatMap { slot ->
+        if (!school.clockKnown(slot.period)) emptyList()
+        else listOf(
+            combineMillis(now.date, school.periodStartOf(slot.period)),
+            combineMillis(now.date, school.periodEndOf(slot.period)),
+        )
+    }.filter { it > nowMs }.minOrNull()
+    if (nextBoundary != null) return nextBoundary
     return combineMillis(now.date.plus(DatePeriod(days = 1)), "00:05").takeIf { it > nowMs }
 }

@@ -10,6 +10,7 @@ import cn.edu.gzus.qingke.QingkeApp
 import cn.edu.gzus.qingke.TomorrowReminderReceiver
 
 internal const val TOMORROW_ACTION = "cn.edu.gzus.qingke.TOMORROW_REMINDER"
+internal const val TOMORROW_CANCEL_ACTION = "cn.edu.gzus.qingke.TOMORROW_CANCEL"
 internal const val TOMORROW_DATE = "date"
 internal const val TOMORROW_ID = 20401
 internal val tomorrowReminderLock = Any()

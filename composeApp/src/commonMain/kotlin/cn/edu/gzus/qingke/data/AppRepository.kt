@@ -1132,14 +1132,25 @@ class AppRepository(
     fun refreshLive(): Boolean {
         val nowMs = nowMillis()
         liveRefreshAtMillis = null
-        if (!_state.value.settings.liveCountdownEnabled) {
+        val snap = _state.value
+        val now = dateTimeAt(nowMs)
+        syncCourseQuiet(
+            activeSessionKey = snap.activeClassSessionKey(now, nowMs),
+            enabled = snap.settings.classQuietEnabled,
+            mode = snap.settings.resolvedClassQuietMode(),
+            dnd = snap.settings.classQuietDnd,
+            muteMedia = snap.settings.classQuietMuteMedia,
+        )
+        if (!snap.settings.liveCountdownEnabled) {
             testStartMillis = 0L
             testEndMillis = 0L
             writeLiveTestWindow(0L, 0L)
             cancelLiveClass()
-            scheduleLiveWake(null)
+            liveRefreshAtMillis = snap.nextLiveWake(now, nowMs)
+            scheduleLiveWake(liveRefreshAtMillis)
             return false
         }
+        val chipMode = snap.settings.resolvedLiveChipMode()
         if (testEndMillis > nowMs) {
             val timing = liveTiming(nowMs, testStartMillis, testEndMillis) ?: return false
             val progress = when {
@@ -1155,8 +1166,11 @@ class AppRepository(
                 etaMinutes = remainEnd,
                 startMillis = testStartMillis,
                 endMillis = testEndMillis,
-                countdownEnabled = _state.value.settings.liveCountdownEnabled,
+                countdownEnabled = snap.settings.liveCountdownEnabled,
                 nowMillis = nowMs,
+                chipMode = chipMode,
+                compactCourse = "流体云测试",
+                compactRoom = "测试教室",
             )
             liveRefreshAtMillis = if (posted) nowMs + timing.refreshDelayMillis
                 else livePostFailureWake("课程提醒（测试）", testStartMillis, testEndMillis)
@@ -1170,8 +1184,6 @@ class AppRepository(
             writeLiveTestWindow(0L, 0L)
             _liveTick.update { it + 1 }
         }
-        val snap = _state.value
-        val now = dateTimeAt(nowMs)
         val notice = snap.liveNotice(now, nowMs)
         if (notice == null) {
             cancelLiveClass()
@@ -1198,6 +1210,9 @@ class AppRepository(
             endMillis = notice.endMillis,
             countdownEnabled = snap.settings.liveCountdownEnabled,
             nowMillis = nowMs,
+            chipMode = chipMode,
+            compactCourse = notice.compactCourse,
+            compactRoom = notice.compactRoom,
         )
         // 服务只在通知真的挂出来时跑：被划掉 / 没权限时 buildLiveNotification
         // 返回 null，这时起服务只会「冷启动→判 null→自停」空转。

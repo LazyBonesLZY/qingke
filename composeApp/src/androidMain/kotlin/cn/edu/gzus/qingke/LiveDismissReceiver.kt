@@ -3,21 +3,32 @@ package cn.edu.gzus.qingke
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
+import cn.edu.gzus.qingke.data.LIVE_CHIP_COUNTDOWN
+import cn.edu.gzus.qingke.data.activeClassSessionKey
 import cn.edu.gzus.qingke.data.cancelLiveClass
 import cn.edu.gzus.qingke.data.clearLivePostedFrameCache
+import cn.edu.gzus.qingke.data.dateTimeAt
+import cn.edu.gzus.qingke.data.isLiveStageTimeout
+import cn.edu.gzus.qingke.data.liveMasterEnabled
+import cn.edu.gzus.qingke.data.liveNotice
 import cn.edu.gzus.qingke.data.livePostFailureWake
 import cn.edu.gzus.qingke.data.liveTiming
-import cn.edu.gzus.qingke.data.isLiveStageTimeout
-import cn.edu.gzus.qingke.data.liveNotice
-import cn.edu.gzus.qingke.data.liveMasterEnabled
 import cn.edu.gzus.qingke.data.nextLiveWake
 import cn.edu.gzus.qingke.data.notifyLiveClass
-import cn.edu.gzus.qingke.data.dateTimeAt
 import cn.edu.gzus.qingke.data.readLiveTestWindow
 import cn.edu.gzus.qingke.data.readSnapshotStore
+import cn.edu.gzus.qingke.data.resolvedClassQuietMode
+import cn.edu.gzus.qingke.data.resolvedLiveChipMode
 import cn.edu.gzus.qingke.data.scheduleLiveWake
 import cn.edu.gzus.qingke.data.setLiveForeground
+import cn.edu.gzus.qingke.data.syncCourseQuiet
+import cn.edu.gzus.qingke.data.toggleQuickDnd
 import cn.edu.gzus.qingke.data.writeLiveTestWindow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val LIVE_PREFS = "qingke_live"
 internal const val LIVE_DISMISSED_KEY = "dismissed"
@@ -25,29 +36,73 @@ internal const val EXTRA_LIVE_DISMISS = "dismiss_key"
 internal const val EXTRA_LIVE_DEADLINE = "dismiss_deadline"
 
 internal const val ACTION_LIVE_TICK = "cn.edu.gzus.qingke.LIVE_TICK"
+internal const val ACTION_LIVE_DISMISS_SLOT_0 = "cn.edu.gzus.qingke.LIVE_DISMISS_0"
+internal const val ACTION_LIVE_DISMISS_SLOT_1 = "cn.edu.gzus.qingke.LIVE_DISMISS_1"
+internal const val ACTION_LIVE_CANCEL = "cn.edu.gzus.qingke.LIVE_CANCEL"
+internal const val ACTION_LIVE_TOGGLE_DND = "cn.edu.gzus.qingke.LIVE_TOGGLE_DND"
 
 class LiveDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val key = intent.getStringExtra(EXTRA_LIVE_DISMISS) ?: return
-        // setTimeoutAfter 到点撤通知时系统也会发 deleteIntent。那是上课/下课的阶段切换，
-        // 不是用户划掉；当成划掉记下来，会把同一节课的「上课中」整节吞掉。
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        val action = intent.action
+        val key = intent.getStringExtra(EXTRA_LIVE_DISMISS)
         val deadline = intent.getLongExtra(EXTRA_LIVE_DEADLINE, 0L)
-        val timedOut = isLiveStageTimeout(System.currentTimeMillis(), deadline)
-        if (!timedOut) {
-            clearLivePostedFrameCache()
-            context.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .putString(LIVE_DISMISSED_KEY, key)
-                .apply()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                withTimeoutOrNull(8_000L) {
+                    when (action) {
+                        ACTION_LIVE_TOGGLE_DND -> {
+                            toggleQuickDnd(appCtx)
+                            clearLivePostedFrameCache()
+                            runLiveTick()
+                        }
+                        ACTION_LIVE_CANCEL -> {
+                            if (key != null) {
+                                clearLivePostedFrameCache()
+                                appCtx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putString(LIVE_DISMISSED_KEY, key)
+                                    .apply()
+                            }
+                            runLiveTick()
+                        }
+                        else -> {
+                            if (key == null) return@withTimeoutOrNull
+                            // setTimeoutAfter 到点撤通知时系统也会发 deleteIntent。那是上课/下课的阶段切换，
+                            // 不是用户划掉；当成划掉记下来，会把同一节课的「上课中」整节吞掉。
+                            val timedOut = isLiveStageTimeout(System.currentTimeMillis(), deadline)
+                            if (!timedOut) {
+                                clearLivePostedFrameCache()
+                                appCtx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putString(LIVE_DISMISSED_KEY, key)
+                                    .apply()
+                            }
+                            runLiveTick()
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                Log.w("QingkeLive", "Live action $action failed", error)
+            } finally {
+                pending.finish()
+            }
         }
-        runLiveTick()
     }
 }
 
 /** 应用被划掉后，到点由系统叫醒这里更新或收起上课通知，再排下一次。 */
 class LiveTickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        runCatching { runLiveTick() }
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                withTimeoutOrNull(8_000L) { runCatching { runLiveTick() } }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
@@ -60,7 +115,23 @@ internal data class LiveParams(
     val startMillis: Long,
     val endMillis: Long,
     val countdownEnabled: Boolean,
+    val chipMode: String = LIVE_CHIP_COUNTDOWN,
+    val compactCourse: String = "",
+    val compactRoom: String = "",
 )
+
+internal fun syncQuietFromStore(nowMs: Long) {
+    val snap = readSnapshotStore() ?: return
+    val settings = snap.settings
+    val activeKey = snap.activeClassSessionKey(dateTimeAt(nowMs), nowMs)
+    syncCourseQuiet(
+        activeSessionKey = activeKey,
+        enabled = settings.classQuietEnabled,
+        mode = settings.resolvedClassQuietMode(),
+        dnd = settings.classQuietDnd,
+        muteMedia = settings.classQuietMuteMedia,
+    )
+}
 
 /**
  * 现在该挂什么通知。测试窗口优先（它和真实课次走同一条通知路，只是窗口落盘
@@ -77,6 +148,7 @@ internal fun currentLiveParams(nowMs: Long): LiveParams? {
         writeLiveTestWindow(0L, 0L)
         return null
     }
+    val chipMode = snapshot?.settings?.resolvedLiveChipMode() ?: LIVE_CHIP_COUNTDOWN
     val test = readLiveTestWindow()
     if (test != null && test.second > nowMs) {
         val (start, end) = test
@@ -90,6 +162,9 @@ internal fun currentLiveParams(nowMs: Long): LiveParams? {
             endMillis = end,
             // 读不到存档时按默认值 true 处理，和 AppSettings 的默认值保持一致。
             countdownEnabled = snapshot?.settings?.liveCountdownEnabled != false,
+            chipMode = chipMode,
+            compactCourse = "流体云测试",
+            compactRoom = "测试教室",
         )
     }
     if (test != null) {
@@ -106,11 +181,15 @@ internal fun currentLiveParams(nowMs: Long): LiveParams? {
         startMillis = notice.startMillis,
         endMillis = notice.endMillis,
         countdownEnabled = snap.settings.liveCountdownEnabled,
+        chipMode = chipMode,
+        compactCourse = notice.compactCourse,
+        compactRoom = notice.compactRoom,
     )
 }
 
 internal fun runLiveTick() {
     val nowMs = System.currentTimeMillis()
+    syncQuietFromStore(nowMs)
     val params = currentLiveParams(nowMs)
     if (params != null) {
         val posted = notifyLiveClass(
@@ -122,6 +201,9 @@ internal fun runLiveTick() {
             endMillis = params.endMillis,
             countdownEnabled = params.countdownEnabled,
             nowMillis = nowMs,
+            chipMode = params.chipMode,
+            compactCourse = params.compactCourse,
+            compactRoom = params.compactRoom,
         )
         if (posted) {
             // 冷启动、开机恢复和应用更新广播也要进入同一条前台服务链路。

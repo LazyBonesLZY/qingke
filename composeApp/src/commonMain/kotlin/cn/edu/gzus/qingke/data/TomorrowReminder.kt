@@ -38,3 +38,10 @@ internal fun tomorrowNotificationHint(
     if (snapshot.slots.forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust).isEmpty()) return null
     return tomorrowCareHint(snapshot, now.date)
 }
+
+internal fun tomorrowCourseCount(snapshot: AppSnapshot, nowMillis: Long): Int {
+    val now = dateTimeAt(nowMillis)
+    if (!snapshot.hasTimetable || !snapshot.settings.hasTermStart()) return 0
+    val tomorrow = now.date.plus(DatePeriod(days = 1))
+    return snapshot.slots.forDate(tomorrow, snapshot.settings, now.date, snapshot.scheduleAdjust).size
+}

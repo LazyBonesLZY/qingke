@@ -109,6 +109,7 @@ import cn.edu.gzus.qingke.ui.jwxt.JwxtScreen
 import cn.edu.gzus.qingke.ui.jwxt.LeaveScreen
 import cn.edu.gzus.qingke.ui.jwxt.UtilityScreen
 import cn.edu.gzus.qingke.ui.mine.CourseAliasesScreen
+import cn.edu.gzus.qingke.ui.mine.LiveSettingsScreen
 import cn.edu.gzus.qingke.ui.mine.MineScreen
 import cn.edu.gzus.qingke.ui.mine.PeriodTimeScreen
 import cn.edu.gzus.qingke.ui.mine.RoomAliasesScreen
@@ -401,9 +402,13 @@ fun App() {
 
         LaunchedEffect(
             snapshot.settings.remindBeforeClass, snapshot.settings.remindLeadMinutes,
-            snapshot.settings.liveCountdownEnabled, snapshot.slots, snapshot.settings.currentWeek,
+            snapshot.settings.liveCountdownEnabled, snapshot.settings.liveChipMode,
+            snapshot.settings.liveDuringClass, snapshot.settings.classQuietEnabled,
+            snapshot.settings.classQuietMode, snapshot.settings.classQuietDnd,
+            snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.currentWeek,
             snapshot.settings.termStart, snapshot.settings.periodTimeOverrides,
             snapshot.settings.schoolId, snapshot.settings.customJwxt,
+            snapshot.settings.courseAliases, snapshot.settings.roomAliases,
             snapshot.profile.periodTimes, snapshot.settings.scheduleShifts,
             snapshot.settings.autoPullScheduleAdjust, snapshot.scheduleAdjust, calendarDay, liveTick, liveResumeTick,
         ) {
@@ -413,14 +418,14 @@ fun App() {
             while (isActive) {
                 repo.refreshLive()
                 val testing = repo.hasLiveTest()
-                if (!snapshot.settings.liveCountdownEnabled ||
-                    (!snapshot.settings.remindBeforeClass && !testing)
-                ) {
+                val liveActive = snapshot.settings.liveCountdownEnabled &&
+                    (snapshot.settings.remindBeforeClass || testing)
+                val quietActive = snapshot.settings.classQuietEnabled
+                if (!liveActive && !quietActive) {
                     cancelLiveClass()
                     break
                 }
-                // 有通知按剩余分钟刷新；无通知也不越过下一节的提醒点。
-                // 发布耗时跨过上下课点时，保存的绝对刷新点会让下一跳立即校正。
+                // 有通知按剩余分钟刷新；无通知也不越过下一节的提醒点或上下课静音边界。
                 delay(repo.liveRefreshDelayMs())
             }
         }
@@ -1144,6 +1149,45 @@ fun App() {
                                 contentPadding = padding,
                                 onUpdate = { transform -> repo.updateSettings(transform) },
                             )
+                            is Route.LiveSettings -> LiveSettingsScreen(
+                                snapshot = snapshot,
+                                contentPadding = padding,
+                                liveTesting = remember(liveTick) { repo.hasLiveTest() },
+                                onToggleRemind = { on ->
+                                    repo.updateSettings { it.copy(remindBeforeClass = on) }
+                                    if (on) {
+                                        resetLiveDismiss()
+                                        requestLiveUpdatePermission(fromUser = true)
+                                    }
+                                    repo.refreshLive()
+                                },
+                                onToggleCountdown = { on ->
+                                    repo.updateSettings {
+                                        it.copy(liveCountdownEnabled = on, liveCountdownMigrated = true)
+                                    }
+                                    if (on) repo.refreshLive() else repo.stopLiveTest()
+                                },
+                                onPickRemindLead = { minutes ->
+                                    repo.updateSettings { it.copy(remindLeadMinutes = minutes) }
+                                    repo.refreshLive()
+                                },
+                                onUpdateSettings = { transform ->
+                                    repo.updateSettings(transform)
+                                    repo.refreshLive()
+                                },
+                                onToggleTomorrowReminder = { on ->
+                                    repo.updateSettings { it.copy(tomorrowReminderEnabled = on) }
+                                    if (on) requestLiveUpdatePermission(fromUser = true)
+                                },
+                                onToggleDailyCare = { on ->
+                                    repo.updateSettings { it.copy(dailyCareEnabled = on) }
+                                },
+                                onLiveTest = { toast(repo.startLiveTest()) },
+                                onStopLiveTest = {
+                                    repo.stopLiveTest()
+                                    toast("已停止通知测试")
+                                },
+                            )
                         }
                     }
                     }
@@ -1174,6 +1218,7 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.CoursePick -> "选课"
     is Route.ThemeSettings -> "主题设置"
     is Route.PeriodTime -> "节次时间"
+    is Route.LiveSettings -> "提醒与流体云"
     is Route.Tab -> "青课"
 }
 

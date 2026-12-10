@@ -53,7 +53,6 @@ import cn.edu.gzus.qingke.data.CustomJwxt
 import cn.edu.gzus.qingke.data.GZUS_LOGIN_CAS
 import cn.edu.gzus.qingke.data.GZUS_LOGIN_JWXT
 import cn.edu.gzus.qingke.data.LoginCaptcha
-import cn.edu.gzus.qingke.data.RemindLeadMinutes
 import cn.edu.gzus.qingke.data.ResolvedSchool
 import cn.edu.gzus.qingke.data.School
 import cn.edu.gzus.qingke.data.WeekdayNames
@@ -61,13 +60,9 @@ import cn.edu.gzus.qingke.data.decodeImageBytes
 import cn.edu.gzus.qingke.data.formatLongDate
 import cn.edu.gzus.qingke.data.formatSync
 import cn.edu.gzus.qingke.data.hasTermStart
-import cn.edu.gzus.qingke.data.liveKeepaliveStatus
-import cn.edu.gzus.qingke.data.liveUpdateStatus
 import cn.edu.gzus.qingke.data.mondayOf
 import cn.edu.gzus.qingke.data.normalizedKind
 import cn.edu.gzus.qingke.data.nowDateTime
-import cn.edu.gzus.qingke.data.openKeepaliveSettings
-import cn.edu.gzus.qingke.data.openLiveUpdateSettings
 import cn.edu.gzus.qingke.data.resolved
 import cn.edu.gzus.qingke.data.resolvedCurrentWeek
 import cn.edu.gzus.qingke.data.resolvedRemindLead
@@ -118,8 +113,6 @@ import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.Platform
-import top.yukonga.miuix.kmp.utils.platform
 
 /** 次要按钮（卡片内、表单内）的统一高度，和 ConfirmDialog 一致。 */
 private val ButtonHeight = 44.dp
@@ -188,7 +181,6 @@ fun MineScreen(
     }
     var pickingWeek by remember { mutableStateOf(false) }
     var pickingSchool by remember { mutableStateOf(false) }
-    var pickingLead by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmSchool by remember { mutableStateOf<School?>(null) }
     var confirmGzusLogin by remember { mutableStateOf<String?>(null) }
@@ -200,7 +192,6 @@ fun MineScreen(
         pickingSchool = false
         pickingDate = false
         pickingWeek = false
-        pickingLead = false
     }
     Column(
         modifier = Modifier
@@ -377,26 +368,12 @@ fun MineScreen(
                 onClick = { nav.open(Route.ScheduleShifts) },
             )
         }
-        RemindBlock(
+        RemindSummaryBlock(
             snapshot = snapshot,
             school = school,
-            pickingLead = pickingLead,
             liveTesting = liveTesting,
-            onToggleRemind = onToggleRemind,
-            onToggleLead = {
-                val open = !pickingLead
-                collapsePanels()
-                pickingLead = open
-            },
-            onPickLead = { minutes ->
-                pickingLead = false
-                onPickRemindLead(minutes)
-            },
-            onLiveTest = onLiveTest,
-            onStopLiveTest = onStopLiveTest,
-            onToggleCountdown = onToggleCountdown,
+            onOpenLiveSettings = { nav.open(Route.LiveSettings) },
             onToggleDailyCare = onToggleDailyCare,
-            onToggleTomorrowReminder = onToggleTomorrowReminder,
         )
         SmallTitle(text = "外观")
         Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
@@ -897,97 +874,41 @@ private fun TermStartPicker(
 }
 
 @Composable
-private fun RemindBlock(
+private fun RemindSummaryBlock(
     snapshot: AppSnapshot,
     school: ResolvedSchool,
-    pickingLead: Boolean,
     liveTesting: Boolean,
-    onToggleRemind: (Boolean) -> Unit,
-    onToggleLead: () -> Unit,
-    onPickLead: (Int) -> Unit,
-    onLiveTest: () -> Unit,
-    onStopLiveTest: () -> Unit,
-    onToggleCountdown: (Boolean) -> Unit = {},
+    onOpenLiveSettings: () -> Unit,
     onToggleDailyCare: (Boolean) -> Unit = {},
-    onToggleTomorrowReminder: (Boolean) -> Unit = {},
 ) {
-    val lead = snapshot.settings.resolvedRemindLead()
-    val liveStatus = liveUpdateStatus(lead)
+    val settings = snapshot.settings
+    val lead = settings.resolvedRemindLead()
+    val summary = when {
+        !school.hasPeriodClock -> "${school.jwxtName}未公布作息 · 点此查看提醒设置"
+        !settings.remindBeforeClass || !settings.liveCountdownEnabled ->
+            if (settings.classQuietEnabled) "上课自动静音已开 · 流体云已暂停" else "流体云、自动静音与明日提醒"
+        else -> buildList {
+            add("课前 ${lead} 分钟")
+            if (settings.classQuietEnabled) add("自动静音")
+            if (settings.tomorrowReminderEnabled) add("晚间提醒")
+        }.joinToString(" · ")
+    }
     SmallTitle(text = "提醒")
     Card(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        SwitchPreference(
-            title = "上课提醒",
-            summary = if (school.hasPeriodClock) liveStatus else "${school.jwxtName}未公布作息，无法按时提醒",
-            checked = school.hasPeriodClock && snapshot.settings.remindBeforeClass,
-            onCheckedChange = { if (school.hasPeriodClock) onToggleRemind(it) },
-            // 没作息时开关点了也没用，置灰而不是看着能点、点了没反应。
-            enabled = school.hasPeriodClock,
+        ArrowPreference(
+            title = "提醒与流体云",
+            summary = summary,
+            endActions = {
+                if (liveTesting) StatusTag("测试中", color = Tone.success())
+            },
+            onClick = onOpenLiveSettings,
         )
-        if (school.hasPeriodClock) {
-            SwitchPreference(
-                title = "上课胶囊与通知",
-                summary = if (snapshot.settings.liveCountdownEnabled) {
-                    "显示课程胶囊、课程通知和上下课倒计时"
-                } else {
-                    "已关闭，不显示胶囊和上课通知"
-                },
-                checked = snapshot.settings.liveCountdownEnabled,
-                onCheckedChange = onToggleCountdown,
-            )
-            ArrowPreference(
-                title = "提前提醒",
-                summary = if (snapshot.settings.remindBeforeClass) "上课前 $lead 分钟" else "上课前 $lead 分钟 · 提醒已关闭",
-                onClick = onToggleLead,
-            )
-            // 选项面板紧跟在它的那一行下面展开，之前夹在「后台保活」后面，看着像是保活的选项。
-            if (pickingLead) {
-                ChoiceChipPanel(title = "上课前多久弹出提醒") {
-                    RemindLeadMinutes.chunked(4).forEach { row ->
-                        ChoiceChipRow(
-                            items = row.map { item -> "$item 分钟" to (item == lead) },
-                            onPick = { index -> onPickLead(row[index]) },
-                        )
-                    }
-                }
-            }
-            if (platform() != Platform.Desktop) {
-                ReadableArrowPreference(
-                    title = "后台保活",
-                    summary = liveKeepaliveStatus(),
-                    onClick = { openKeepaliveSettings() },
-                )
-            }
-        }
         SwitchPreference(
             title = "今日贴士",
             summary = "显示换教室、考试和晚间明日课程等贴士",
-            checked = snapshot.settings.dailyCareEnabled,
+            checked = settings.dailyCareEnabled,
             onCheckedChange = onToggleDailyCare,
         )
-        if (platform() != Platform.Desktop) {
-            SwitchPreference(
-                title = "明日课程提醒",
-                summary = "每天北京时间 20:30 提醒明天的课程；没有课时不发送",
-                checked = snapshot.settings.tomorrowReminderEnabled,
-                onCheckedChange = onToggleTomorrowReminder,
-            )
-        }
-        if (school.hasPeriodClock || liveTesting) {
-            ArrowPreference(
-                title = if (liveTesting) "停止 Live 测试" else "测试 Live 通知",
-                summary = if (liveTesting) "测试进行中 · 课前 1 分钟、上课 2 分钟" else "预览胶囊、展开卡片和上下课切换",
-                endActions = { if (liveTesting) StatusTag("进行中", color = Tone.success()) },
-                onClick = { if (liveTesting) onStopLiveTest() else onLiveTest() },
-            )
-        }
-        if (school.hasPeriodClock && (liveStatus.contains("权限") || liveStatus.contains("还没开") || liveStatus.contains("已关闭"))) {
-            ArrowPreference(
-                title = "打开系统通知设置",
-                summary = liveStatus,
-                endActions = { StatusTag("待处理", color = Tone.warning()) },
-                onClick = { openLiveUpdateSettings() },
-            )
-        }
     }
 }
 

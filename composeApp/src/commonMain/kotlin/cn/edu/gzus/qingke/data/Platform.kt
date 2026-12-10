@@ -36,6 +36,9 @@ expect fun notifyLiveClass(
     endMillis: Long,
     countdownEnabled: Boolean,
     nowMillis: Long,
+    chipMode: String = LIVE_CHIP_COUNTDOWN,
+    compactCourse: String = "",
+    compactRoom: String = "",
 ): Boolean
 
 /** Bounded retry shared by app, alarm and service; denied/dismissed notices wait until class end. */
@@ -73,3 +76,18 @@ expect fun requestLiveUpdatePermission(fromUser: Boolean = false)
 expect fun liveKeepaliveStatus(): String
 
 expect fun openKeepaliveSettings()
+
+/** 系统勿扰权限是否已授予（上课自动静音/勿扰用）。 */
+expect fun hasDndPolicyAccess(): Boolean
+
+/** 跳转系统勿扰权限设置页。 */
+expect fun openDndPolicySettings()
+
+/** 根据当前是否正在上课，执行或恢复上课自动静音/勿扰状态。 */
+expect fun syncCourseQuiet(
+    activeSessionKey: String?,
+    enabled: Boolean,
+    mode: String,
+    dnd: Boolean,
+    muteMedia: Boolean,
+)

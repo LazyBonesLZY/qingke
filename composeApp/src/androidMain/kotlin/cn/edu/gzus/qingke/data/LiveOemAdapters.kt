@@ -132,11 +132,11 @@ internal fun attachHyperOsFocusExtras(
     }
 }
 
-internal fun oppoLiveStatus(context: Context): String? {
+internal fun oppoConfiguredLiveStatus(context: Context): String? {
     if (!isColorOsFamily()) return null
     return if (readOppoConfig(context) != null) {
         "已配置 ColorOS 本地流体云；授权与展示由系统决定，失败保留上课通知"
-    } else "ColorOS 本地流体云未配置；使用系统上课通知"
+    } else null
 }
 
 private fun systemProperty(name: String): String = runCatching {
@@ -188,8 +188,11 @@ internal fun publishOppoLive(
     runCatching {
         oemExecutor.execute {
             runCatching {
-                fun current(): Boolean = synchronized(deliveryLock) {
-                    lifecycle.isCurrent(ticket, System.currentTimeMillis()) && canShowLive(ctx, ticket.key)
+                fun current(): Boolean {
+                    val stillValid = synchronized(deliveryLock) {
+                        lifecycle.isCurrent(ticket, System.currentTimeMillis())
+                    }
+                    return stillValid && canShowLive(ctx, ticket.key)
                 }
                 if (!current()) return@execute
                 val prefs = ctx.getSharedPreferences(OEM_PREFS, Context.MODE_PRIVATE)
@@ -222,9 +225,10 @@ internal fun publishOppoLive(
                 }
                 // Retain recovery information even if cancellation races the provider reply.
                 prefs.edit().putString(OPPO_ACTIVE_INTENT, payload.toString()).apply()
+                val canShowNow = canShowLive(ctx, ticket.key)
                 val accepted = synchronized(deliveryLock) {
-                    if (lifecycle.isCurrent(ticket, System.currentTimeMillis()) && canShowLive(ctx, ticket.key)) {
-                        ctx.getSystemService(NotificationManager::class.java)?.cancel(LIVE_ID)
+                    if (canShowNow && lifecycle.isCurrent(ticket, System.currentTimeMillis())) {
+                        cancelAllLiveNotifications(ctx.getSystemService(NotificationManager::class.java))
                         true
                     } else false
                 }
@@ -254,16 +258,25 @@ internal fun endOppoFluidCloud(context: Context) {
 }
 
 private fun readOppoConfig(context: Context): OppoFluidCloudConfig? = runCatching {
-    val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+    val info = if (Build.VERSION.SDK_INT >= 33) {
+        context.packageManager.getApplicationInfo(
+            context.packageName,
+            PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+    }
     val metadata = info.metaData ?: return null
     val intentName = metadata.getString("cn.edu.gzus.qingke.OPPO_FLUID_CLOUD_INTENT_NAME").orEmpty().trim()
     val intentVersion = metadata.getString("cn.edu.gzus.qingke.OPPO_FLUID_CLOUD_INTENT_VERSION").orEmpty().trim()
     val serviceIds = metadata.getString("cn.edu.gzus.qingke.OPPO_FLUID_CLOUD_SERVICE_IDS")
         .orEmpty().split(',', ';').map { it.trim() }.filter { it.isNotBlank() }
-    fun readInt(name: String): Int = when (val value = metadata.get(name)) {
-        is Int -> value
-        is String -> value.toIntOrNull() ?: -1
-        else -> -1
+    fun readInt(name: String): Int {
+        if (!metadata.containsKey(name)) return -1
+        val intVal = metadata.getInt(name, Int.MIN_VALUE)
+        if (intVal != Int.MIN_VALUE) return intVal
+        return metadata.getString(name)?.trim()?.toIntOrNull() ?: -1
     }
     val upcoming = readInt("cn.edu.gzus.qingke.OPPO_MILESTONE_UPCOMING")
     val ongoing = readInt("cn.edu.gzus.qingke.OPPO_MILESTONE_ONGOING")

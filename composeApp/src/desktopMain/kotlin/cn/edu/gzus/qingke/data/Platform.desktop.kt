@@ -155,6 +155,18 @@ actual fun liveKeepaliveStatus(): String = "桌面端常驻运行，无需保活
 
 actual fun openKeepaliveSettings() = Unit
 
+actual fun hasDndPolicyAccess(): Boolean = false
+
+actual fun openDndPolicySettings() = Unit
+
+actual fun syncCourseQuiet(
+    activeSessionKey: String?,
+    enabled: Boolean,
+    mode: String,
+    dnd: Boolean,
+    muteMedia: Boolean,
+) = Unit
+
 actual fun notifyLiveClass(
     title: String,
     detail: String,
@@ -164,6 +176,9 @@ actual fun notifyLiveClass(
     endMillis: Long,
     countdownEnabled: Boolean,
     nowMillis: Long,
+    chipMode: String,
+    compactCourse: String,
+    compactRoom: String,
 ): Boolean = false
 
 actual fun refreshHomeWidgets() = Unit

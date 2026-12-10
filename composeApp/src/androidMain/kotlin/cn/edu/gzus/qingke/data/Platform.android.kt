@@ -16,12 +16,17 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.util.AtomicFile
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import cn.edu.gzus.qingke.ACTION_LIVE_CANCEL
+import cn.edu.gzus.qingke.ACTION_LIVE_DISMISS_SLOT_0
+import cn.edu.gzus.qingke.ACTION_LIVE_DISMISS_SLOT_1
+import cn.edu.gzus.qingke.ACTION_LIVE_TOGGLE_DND
 import cn.edu.gzus.qingke.EXTRA_LIVE_DEADLINE
 import cn.edu.gzus.qingke.EXTRA_LIVE_DISMISS
 import cn.edu.gzus.qingke.JwxtWebActivity
@@ -50,9 +55,38 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal const val LIVE_CHANNEL = "qingke_live_class"
 internal const val LIVE_ID = 1001
+// 1002 保留给 LiveForegroundService 的保活通知；1003 作为双槽流体云切换的交替槽位。
+internal const val LIVE_ID_ALT = LIVE_ID + 2
+private const val LIVE_ID_CANCEL_REQ = LIVE_ID + 10
+private const val LIVE_ID_DND_REQ = LIVE_ID + 11
+private const val LIVE_SLOT_KEY = "active_slot"
+private const val LIVE_IDENTITY_KEY = "active_identity"
 private val storeLock = Any()
+private val storeCache = HashMap<String, String>()
+private val liveSlotLock = Any()
 @Volatile private var lastPostedFrameKey: String = ""
 @Volatile private var lastPostedAtMillis: Long = 0L
+@Volatile private var cachedLiveSlot: Int? = null
+@Volatile private var cachedLiveIdentity: String? = null
+
+internal fun liveNotificationIdForSlot(slot: Int): Int = if (slot == 1) LIVE_ID_ALT else LIVE_ID
+
+internal fun cancelAllLiveNotifications(manager: NotificationManager?) {
+    manager?.cancel(LIVE_ID)
+    manager?.cancel(LIVE_ID_ALT)
+}
+
+internal fun resetLiveSlotState(context: Context) {
+    synchronized(liveSlotLock) {
+        cachedLiveSlot = 0
+        cachedLiveIdentity = ""
+        context.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(LIVE_SLOT_KEY)
+            .remove(LIVE_IDENTITY_KEY)
+            .apply()
+    }
+}
 
 internal fun clearLivePostedFrameCache() {
     lastPostedFrameKey = ""
@@ -191,12 +225,15 @@ actual fun rsaEncrypt(password: String, modulusB64: String, exponentB64: String)
 }
 
 actual fun readStore(name: String): String? = synchronized(storeLock) {
-    runCatching {
+    storeCache[name]?.let { return it }
+    val loaded = runCatching {
         AtomicFile(File(QingkeApp.app.filesDir, name))
             .openRead()
             .bufferedReader(Charsets.UTF_8)
             .use { it.readText() }
     }.getOrNull()
+    if (loaded != null) storeCache[name] = loaded
+    loaded
 }
 
 actual fun writeStore(name: String, value: String) = synchronized(storeLock) {
@@ -205,6 +242,7 @@ actual fun writeStore(name: String, value: String) = synchronized(storeLock) {
     try {
         output.write(value.toByteArray(Charsets.UTF_8))
         atomic.finishWrite(output)
+        storeCache[name] = value
     } catch (error: Throwable) {
         atomic.failWrite(output)
         throw error
@@ -350,7 +388,7 @@ actual fun liveUpdateStatus(leadMinutes: Int): String {
     ) {
         return "上课提醒通知已关闭，可到系统设置开启"
     }
-    return (oppoLiveStatus(ctx) ?: nm?.let { LiveAndroidBackend.status(ctx, it) } ?: "通知服务暂不可用") +
+    return (oppoConfiguredLiveStatus(ctx) ?: nm?.let { LiveAndroidBackend.status(ctx, it) } ?: "通知服务暂不可用") +
         " · 提前 $leadMinutes 分钟"
 }
 
@@ -375,6 +413,10 @@ internal fun buildLiveNotification(
     countdownEnabled: Boolean,
     nowMillis: Long = System.currentTimeMillis(),
     attempt: LiveDeliveryAttempt? = null,
+    slot: Int = 0,
+    chipMode: String = LIVE_CHIP_COUNTDOWN,
+    compactCourse: String = "",
+    compactRoom: String = "",
 ): Notification? {
     if (!liveMasterEnabled()) return null
     val ctx = QingkeApp.app
@@ -397,23 +439,63 @@ internal fun buildLiveNotification(
 
     val timing = liveTiming(nowMillis, startMillis, endMillis) ?: return null
     val status = timing.statusText
-    val chip = if (countdownEnabled) timing.countdownText else status
+    val fluidChip = liveFluidChipText(
+        inClass = timing.inClass,
+        remainingMinutes = timing.remainingMinutes,
+        countdownEnabled = countdownEnabled,
+        chipMode = chipMode,
+        courseName = compactCourse.ifBlank { title },
+        room = compactRoom,
+    )
+    val expandedBody = liveExpandedBodyText(
+        inClass = timing.inClass,
+        remainingMinutes = timing.remainingMinutes,
+        countdownEnabled = countdownEnabled,
+        detail = detail,
+    )
     val launch = PendingIntent.getActivity(ctx, 0,
         Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    val dismiss = PendingIntent.getBroadcast(ctx, LIVE_ID,
+    // 双槽固定 Action + 独立 requestCode：跨阶段轮换槽位时不会覆盖旧槽位的超时元数据，
+    // 且 PendingIntent 总数恒定为 2，不再随课次累积。
+    val slotId = liveNotificationIdForSlot(slot)
+    val dismissAction = if (slot == 1) ACTION_LIVE_DISMISS_SLOT_1 else ACTION_LIVE_DISMISS_SLOT_0
+    val dismiss = PendingIntent.getBroadcast(ctx, slotId,
         Intent(ctx, LiveDismissReceiver::class.java)
-            // extras 不参与 PendingIntent 身份：旧通知到期时必须仍携带旧阶段的 key/deadline。
-            .setAction(liveDismissIdentity(key, timing.deadlineMillis))
+            .setAction(dismissAction)
             .putExtra(EXTRA_LIVE_DISMISS, key)
             .putExtra(EXTRA_LIVE_DEADLINE, timing.deadlineMillis),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+    val cancelIntent = PendingIntent.getBroadcast(ctx, LIVE_ID_CANCEL_REQ,
+        Intent(ctx, LiveDismissReceiver::class.java)
+            .setAction(ACTION_LIVE_CANCEL)
+            .putExtra(EXTRA_LIVE_DISMISS, key),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val dndGranted = hasDndPolicyAccess()
+    val dndActive = dndGranted && isDndCurrentlyActive(ctx)
+    val dndLabel = when {
+        !dndGranted -> "开启勿扰"
+        dndActive -> "关闭勿扰"
+        else -> "开启勿扰"
+    }
+    val dndIntent = if (dndGranted) {
+        PendingIntent.getBroadcast(ctx, LIVE_ID_DND_REQ,
+            Intent(ctx, LiveDismissReceiver::class.java).setAction(ACTION_LIVE_TOGGLE_DND),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    } else {
+        PendingIntent.getActivity(ctx, LIVE_ID_DND_REQ,
+            Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     val night = ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
     val accent = if (night) 0xFF5B9DFF.toInt() else 0xFF3482FF.toInt()
-    val track = if (night) 0xFF2A3A55.toInt() else 0xFFD6E5FF.toInt()
     // A standard retry must not invoke vendor providers or attach private extras.
     val (mode, approvedBusiness) = if (attempt == LiveDeliveryAttempt.STANDARD) {
         LivePresentation.STANDARD to null
@@ -421,68 +503,90 @@ internal fun buildLiveNotification(
 
     // Always have a complete standard notification. If a vendor or API enhancement
     // fails, the student still receives a time and room in the regular shade.
-    fun standard(): Notification = NotificationCompat.Builder(ctx, LIVE_CHANNEL)
-        .setSmallIcon(R.drawable.ic_stat_live)
-        .setContentTitle(title)
-        .setContentText(detail)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-        .setSubText(status)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setContentIntent(launch)
-        .setDeleteIntent(dismiss)
-        .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-        .setSilent(true)
-        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        .setWhen(timing.deadlineMillis)
-        .setShowWhen(countdownEnabled)
-        .setUsesChronometer(countdownEnabled)
-        .setChronometerCountDown(countdownEnabled)
-        .setProgress(100, timing.progressPercent, false)
-        .setColor(accent)
-        .setTimeoutAfter(timing.remainingMillis)
-        .build()
+    fun standard(): Notification {
+        val compat = NotificationCompat.Builder(ctx, LIVE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_live)
+            .setContentTitle(title)
+            .setContentText(expandedBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
+            .setSubText(status)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(launch)
+            .setDeleteIntent(dismiss)
+            .setCategory(if (timing.inClass) NotificationCompat.CATEGORY_PROGRESS else NotificationCompat.CATEGORY_EVENT)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setShowWhen(false)
+            .setColor(accent)
+            .setTimeoutAfter(timing.remainingMillis)
+        if (timing.inClass) {
+            compat.setProgress(100, timing.progressPercent, false)
+        } else {
+            compat.addAction(R.drawable.ic_action_dismiss, "取消本次提醒", cancelIntent)
+            compat.addAction(R.drawable.ic_action_dnd, dndLabel, dndIntent)
+        }
+        return compat.build()
+    }
 
-    // AOSP 16 (API36) standard API is also the ColorOS16 native Fluid Cloud path.
-    // Never request a promoted chip when the user/ROM has disabled that permission.
+    // AOSP 16 (API 36) Promoted Ongoing / Live Updates 也是 ColorOS 16 原生流体云通道。
+    // ColorOS 流体云会吞掉原生 Chronometer，因此显式关闭 Chronometer，胶囊和展开卡片统一用分钟数文案；
+    // 课前走 BigTextStyle + 快捷按钮（取消/勿扰），课中走单段 ProgressStyle + 单追踪点，避免样式混叠。
     val notification = if (Build.VERSION.SDK_INT >= 36 && attempt != LiveDeliveryAttempt.STANDARD) {
         run {
-            val done = timing.progressPercent.coerceIn(0, 100)
-            val segments = buildList {
-                if (done > 0) add(Notification.ProgressStyle.Segment(done).setColor(accent))
-                if (done < 100) add(Notification.ProgressStyle.Segment(100 - done).setColor(track))
-            }
-            val style = Notification.ProgressStyle().setStyledByProgress(true)
-                .setProgress(done).setProgressSegments(segments)
-                .setProgressTrackerIcon(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_live_now))
-                .setProgressStartIcon(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_live_start))
-                .setProgressEndIcon(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_live_end))
             val builder = Notification.Builder(ctx, LIVE_CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_live)
                 .setContentTitle(title)
-                .setContentText(detail)
-                .setStyle(style)
+                .setContentText(expandedBody)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(launch)
                 .setDeleteIntent(dismiss)
-                .setCategory(Notification.CATEGORY_PROGRESS)
-                .setColor(accent)
+                .setColor(Notification.COLOR_DEFAULT)
                 .setColorized(false)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setWhen(timing.deadlineMillis)
-                .setShowWhen(countdownEnabled)
-                .setUsesChronometer(countdownEnabled)
-                .setChronometerCountDown(countdownEnabled)
+                .setShowWhen(false)
+                .setUsesChronometer(false)
+                .setChronometerCountDown(false)
                 .setSubText(status)
-                // Compact chip uses the minute label; expanded content retains its chronometer.
-                .setShortCriticalText(chip)
+                .setShortCriticalText(fluidChip)
                 .setTimeoutAfter(timing.remainingMillis)
+            if (timing.inClass) {
+                val done = timing.progressPercent.coerceIn(0, 100)
+                val style = Notification.ProgressStyle()
+                    .setProgress(done)
+                    .setProgressSegments(listOf(Notification.ProgressStyle.Segment(100)))
+                    .setProgressTrackerIcon(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_live_now))
+                builder
+                    .setCategory(Notification.CATEGORY_PROGRESS)
+                    .setStyle(style)
+            } else {
+                builder
+                    .setCategory(Notification.CATEGORY_EVENT)
+                    .setStyle(Notification.BigTextStyle().bigText(expandedBody))
+                    .addAction(
+                        Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_action_dismiss),
+                            "取消本次提醒",
+                            cancelIntent,
+                        ).build(),
+                    )
+                    .addAction(
+                        Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_action_dnd),
+                            dndLabel,
+                            dndIntent,
+                        ).build(),
+                    )
+            }
             if (mode != LivePresentation.STANDARD &&
                 runCatching { nm.canPostPromotedNotifications() }.getOrDefault(false)
             ) {
-                // Even on approved HyperOS, request the AOSP live chip as a fallback.
-                builder.addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+                builder.setRequestPromotedOngoing(true)
+                builder.addExtras(Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", true)
+                    putCharSequence("android.shortCriticalText", fluidChip)
+                })
             }
             builder.build()
         }
@@ -490,7 +594,7 @@ internal fun buildLiveNotification(
     if (mode in setOf(LivePresentation.HYPEROS_ISLAND, LivePresentation.HYPEROS_FOCUS) && approvedBusiness != null &&
         attempt != LiveDeliveryAttempt.AOSP_NATIVE && attempt != LiveDeliveryAttempt.STANDARD) {
         // Let the shared engine rebuild the native candidate if the vendor payload fails.
-        attachHyperOsFocusExtras(ctx, notification, title, detail, chip, progress, startMillis,
+        attachHyperOsFocusExtras(ctx, notification, title, detail, fluidChip, progress, startMillis,
             endMillis, nowMillis, approvedBusiness, mode == LivePresentation.HYPEROS_ISLAND, countdownEnabled)
     }
     return notification
@@ -506,6 +610,9 @@ actual fun notifyLiveClass(
     endMillis: Long,
     countdownEnabled: Boolean,
     nowMillis: Long,
+    chipMode: String,
+    compactCourse: String,
+    compactRoom: String,
 ): Boolean {
     if (!liveMasterEnabled()) {
         clearLivePostedFrameCache()
@@ -517,8 +624,9 @@ actual fun notifyLiveClass(
     val ctx = QingkeApp.app
     val manager = ctx.getSystemService(NotificationManager::class.java) ?: return false
     val timingNow = liveTiming(nowMillis, startMillis, endMillis)
+    val dndFlag = isDndCurrentlyActive(ctx)
     val frameKey = if (timingNow != null) {
-        "$title|$detail|$startMillis|$endMillis|$countdownEnabled|${timingNow.inClass}|${timingNow.remainingMinutes}|${timingNow.progressPercent}"
+        "$title|$detail|$startMillis|$endMillis|$countdownEnabled|$chipMode|$compactCourse|$compactRoom|$dndFlag|${timingNow.inClass}|${timingNow.remainingMinutes}|${timingNow.progressPercent}"
     } else ""
     val dismissKey = "$title:$startMillis"
     val prefs = ctx.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
@@ -534,20 +642,42 @@ actual fun notifyLiveClass(
     ) {
         return true
     }
+    val deadline = timingNow?.deadlineMillis ?: endMillis
+    val phaseIdentity = livePhaseIdentity(dismissKey, timingNow?.inClass == true, deadline)
+    val slotDecision = synchronized(liveSlotLock) {
+        val prevSlot = cachedLiveSlot ?: prefs.getInt(LIVE_SLOT_KEY, 0).also { cachedLiveSlot = it }
+        val prevIdentity = cachedLiveIdentity ?: prefs.getString(LIVE_IDENTITY_KEY, "").orEmpty().also { cachedLiveIdentity = it }
+        chooseLiveNotificationSlot(prevIdentity, prevSlot, phaseIdentity)
+    }
+    val targetId = liveNotificationIdForSlot(slotDecision.slot)
+    val previousId = liveNotificationIdForSlot(1 - slotDecision.slot)
+
     // SystemUI owns promotion, so successful notify() only proves the base
     // notification was accepted. A rejected vendor/native build uses the next
-    // attempt with the SAME notification id, never a second concurrent alert.
+    // attempt with the SAME slot id, never a second concurrent alert.
     val presentation = runCatching { LiveAndroidBackend.detect(ctx, manager).first }
         .getOrDefault(LivePresentation.STANDARD)
-    val deadline = timingNow?.deadlineMillis ?: endMillis
     val oppoTicket = beginOppoLive(ctx, title, startMillis, deadline)
     var deliveryFailed = false
     val posted = deliverLiveWithFallback(
         attempts = liveFallbackChain(presentation, Build.VERSION.SDK_INT),
         build = { attempt ->
             runCatching {
-                buildLiveNotification(title, detail, progress, etaMinutes, startMillis, endMillis,
-                    countdownEnabled, nowMillis, attempt)
+                buildLiveNotification(
+                    title = title,
+                    detail = detail,
+                    progress = progress,
+                    etaMinutes = etaMinutes,
+                    startMillis = startMillis,
+                    endMillis = endMillis,
+                    countdownEnabled = countdownEnabled,
+                    nowMillis = nowMillis,
+                    attempt = attempt,
+                    slot = slotDecision.slot,
+                    chipMode = chipMode,
+                    compactCourse = compactCourse,
+                    compactRoom = compactRoom,
+                )
             }.onFailure {
                 deliveryFailed = true
                 Log.w("QingkeLive", "Live build $attempt failed; trying fallback", it)
@@ -563,8 +693,11 @@ actual fun notifyLiveClass(
         post = { attempt, candidate ->
             runCatching {
                 postNotificationWhileEnabled(::liveMasterEnabled,
-                    post = { manager.notify(LIVE_ID, candidate) },
-                    cancel = { manager.cancel(LIVE_ID) },
+                    post = {
+                        manager.notify(targetId, candidate)
+                        if (slotDecision.rotated) manager.cancel(previousId)
+                    },
+                    cancel = { cancelAllLiveNotifications(manager) },
                 )
             }
                 .onFailure {
@@ -575,9 +708,19 @@ actual fun notifyLiveClass(
         },
     )
     if (posted) {
+        synchronized(liveSlotLock) {
+            cachedLiveSlot = slotDecision.slot
+            cachedLiveIdentity = slotDecision.identity
+            prefs.edit()
+                .putInt(LIVE_SLOT_KEY, slotDecision.slot)
+                .putString(LIVE_IDENTITY_KEY, slotDecision.identity)
+                .remove("post_fail_key")
+                .remove("post_fail_count")
+                .remove("post_retry_at")
+                .apply()
+        }
         lastPostedFrameKey = frameKey
         lastPostedAtMillis = nowMillis
-        prefs.edit().remove("post_fail_key").remove("post_fail_count").remove("post_retry_at").apply()
     } else if (deliveryFailed) {
         clearLivePostedFrameCache()
         val key = "$title:$startMillis"
@@ -605,9 +748,12 @@ actual fun cancelLiveClass() {
     // 撤通知的同时把常驻服务也停掉：退出登录 / 会话过期 / 换登录通道这些路径
     // 只调 cancelLiveClass，不停服务的话下一分钟服务会把通知推回来。
     clearLivePostedFrameCache()
-    endOppoFluidCloud(QingkeApp.app)
-    setLiveForeground(false)
-    QingkeApp.app.getSystemService(NotificationManager::class.java)?.cancel(LIVE_ID)
+    if (QingkeApp.ready()) {
+        resetLiveSlotState(QingkeApp.app)
+        endOppoFluidCloud(QingkeApp.app)
+        setLiveForeground(false)
+        cancelAllLiveNotifications(QingkeApp.app.getSystemService(NotificationManager::class.java))
+    }
 }
 
 // Only one alarm per stage boundary, not once per minute and NEVER setAlarmClock().
@@ -621,8 +767,10 @@ actual fun scheduleLiveWake(atMillis: Long?) {
         Intent(ctx, LiveTickReceiver::class.java).setAction(ACTION_LIVE_TICK),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    if (atMillis == null || !liveMasterEnabled() || (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
+    val quietOn = readSnapshotStore()?.settings?.classQuietEnabled == true
+    val liveAllowed = liveMasterEnabled() && (Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+    if (atMillis == null || (!liveAllowed && !quietOn)) {
         alarms.cancel(pending)
         return
     }

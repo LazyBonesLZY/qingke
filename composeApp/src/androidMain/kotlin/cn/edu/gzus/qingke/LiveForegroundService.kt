@@ -8,21 +8,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import cn.edu.gzus.qingke.data.LIVE_ID
 import cn.edu.gzus.qingke.data.LIVE_STEP_MILLIS
-import cn.edu.gzus.qingke.data.notifyLiveClass
+import cn.edu.gzus.qingke.data.cancelAllLiveNotifications
+import cn.edu.gzus.qingke.data.dateTimeAt
 import cn.edu.gzus.qingke.data.endOppoFluidCloud
 import cn.edu.gzus.qingke.data.livePostFailureWake
-import cn.edu.gzus.qingke.data.liveTiming
 import cn.edu.gzus.qingke.data.liveRefreshDelayMillis
+import cn.edu.gzus.qingke.data.liveTiming
 import cn.edu.gzus.qingke.data.nextLiveWake
-import cn.edu.gzus.qingke.data.dateTimeAt
+import cn.edu.gzus.qingke.data.notifyLiveClass
 import cn.edu.gzus.qingke.data.readSnapshotStore
+import cn.edu.gzus.qingke.data.resetLiveSlotState
 import cn.edu.gzus.qingke.data.scheduleLiveWake
 import cn.edu.gzus.qingke.shared.R
 import kotlinx.coroutines.CancellationException
@@ -40,6 +45,7 @@ class LiveForegroundService : Service() {
     // Service callbacks and loop cleanup share Main: an old loop cannot remove a newer notification.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var generation = 0L
+    private var lastStartId = 0
     private var loopJob: Job? = null
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java)?.newWakeLock(
@@ -47,16 +53,19 @@ class LiveForegroundService : Service() {
         )?.apply { setReferenceCounted(false) }
     }
 
-    // 灭屏后 CPU 会睡，主线程 delay 按 uptime 计也跟着停。亮屏立刻重推一次，
-    // 胶囊和卡片上的分钟数不会在用户看的时候慢一拍。
+    // 灭屏后 CPU 会睡，主线程 delay 按 uptime 计也跟着停。亮屏直接唤醒内部刷新循环，
+    // 不再重复调用 startForegroundService，胶囊和卡片上的分钟数不会慢一拍。
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            sync(context, active = true, alreadyPosted = false)
+            if (isRunning && lastStartId > 0) {
+                restartLoop(lastStartId, skipFirstPost = false)
+            }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         runCatching {
             ContextCompat.registerReceiver(
                 this,
@@ -70,27 +79,47 @@ class LiveForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val runGeneration = ++generation
-        loopJob?.cancel()
+        lastStartId = startId
         // 前台服务挂自己那条静默保活通知，上课通知单独发：系统不会按 setTimeoutAfter
         // 撤下前台服务的通知，进程一旦被厂商冻结（ColorOS 的 Hans 会冻结前台服务），
         // 过了上下课点通知就一直挂着、倒数走成负数。普通通知到点由系统自己撤，不依赖进程活着。
-        if (runCatching { startForeground(KEEPALIVE_ID, keepaliveNotification()) }
-                .onFailure { Log.w(TAG, "Start foreground failed", it) }.isFailure
+        val fgsType = if (Build.VERSION.SDK_INT >= 34) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else 0
+        if (runCatching {
+                ServiceCompat.startForeground(this, KEEPALIVE_ID, keepaliveNotification(), fgsType)
+            }.onFailure { Log.w(TAG, "Start foreground failed", it) }.isFailure
         ) {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
         // 调用方刚发过当帧通知时跳过首帧重发，只接管后续分钟刷新，避免同帧双发。
         val alreadyPosted = intent?.getBooleanExtra(EXTRA_ALREADY_POSTED, false) == true
-        loopJob = scope.launch { refreshLoop(runGeneration, startId, skipFirstPost = alreadyPosted) }
-        return START_STICKY
+        restartLoop(startId, skipFirstPost = alreadyPosted)
+        return START_NOT_STICKY
+    }
+
+    private fun restartLoop(startId: Int, skipFirstPost: Boolean) {
+        val runGeneration = ++generation
+        loopJob?.cancel()
+        loopJob = scope.launch { refreshLoop(runGeneration, startId, skipFirstPost = skipFirstPost) }
     }
 
     /** Publish the parameters and timing captured for this loop frame. */
     private fun postCurrent(nowMs: Long, params: LiveParams): Boolean =
-        notifyLiveClass(params.title, params.detail, params.progress, params.etaMinutes,
-            params.startMillis, params.endMillis, params.countdownEnabled, nowMs)
+        notifyLiveClass(
+            title = params.title,
+            detail = params.detail,
+            progress = params.progress,
+            etaMinutes = params.etaMinutes,
+            startMillis = params.startMillis,
+            endMillis = params.endMillis,
+            countdownEnabled = params.countdownEnabled,
+            nowMillis = nowMs,
+            chipMode = params.chipMode,
+            compactCourse = params.compactCourse,
+            compactRoom = params.compactRoom,
+        )
 
     /** 最低重要性：不进状态栏、折叠在静默区，只为满足前台服务必须挂一条通知。 */
     private fun keepaliveNotification(): Notification {
@@ -119,6 +148,7 @@ class LiveForegroundService : Service() {
         try {
             while (scope.isActive && generation == runGeneration) {
                 val nowMs = System.currentTimeMillis()
+                syncQuietFromStore(nowMs)
                 val params = currentLiveParams(nowMs) ?: return
                 val timing = liveTiming(nowMs, params.startMillis, params.endMillis) ?: return
                 // 判课、通知和下一次刷新共用同一帧。先发布再睡，跨过边界时不会
@@ -130,14 +160,9 @@ class LiveForegroundService : Service() {
                     return
                 }
                 // 系统闹钟只在上课/下课那一刻叫醒（灭屏睡着、服务被杀时的兜底）。
-                // 平时的分钟文案由这个循环推，秒级倒数是系统计时器自己走，都不用一直占着 CPU；
-                // 以前整节课持锁加每分钟一次闹钟，是上课期间最耗电的地方。
+                // 平时的分钟文案由这个循环推，不再每分钟闹钟唤醒耗电。
                 scheduleLiveWake(timing.deadlineMillis)
                 // 只在离上下课不到两分钟时拿 CPU：保证正好在边沿换阶段，倒数不会走成负数。
-                // 判断的是「这次 delay 醒来时」离边沿多远，而不是现在：剩 3 分钟时那一跳
-                // 不拿锁的话，灭屏 CPU 一睡 delay 就停住，根本走不到「剩 2 分钟」去拿锁。
-                // 真错过了边沿，上课通知也会被系统按 setTimeoutAfter 撤掉，不会挂着负数；
-                // 这里是尽量让连堂时下课点无缝换成下一节的「距上课」。
                 if (timing.remainingMillis - timing.refreshDelayMillis < EDGE_HOLD_MILLIS) {
                     wakeLock?.acquire(timing.remainingMillis + 10_000L)
                 } else {
@@ -157,6 +182,7 @@ class LiveForegroundService : Service() {
 
     private fun finishLive(startId: Int, failureWake: Long? = null) {
         val nowMs = System.currentTimeMillis()
+        runCatching { syncQuietFromStore(nowMs) }
         val params = runCatching { currentLiveParams(nowMs) }.getOrNull()
         val nextWake = if (failureWake != null) {
             failureWake
@@ -169,8 +195,9 @@ class LiveForegroundService : Service() {
         try {
             // 上课通知不再随前台服务一起撤：没课可挂了就显式撤掉（被划掉的那条本来就没了）。
             if (params == null) {
+                resetLiveSlotState(this)
                 endOppoFluidCloud(this)
-                getSystemService(NotificationManager::class.java)?.cancel(LIVE_ID)
+                cancelAllLiveNotifications(getSystemService(NotificationManager::class.java))
             }
             scheduleLiveWake(nextWake)
         } finally {
@@ -185,6 +212,7 @@ class LiveForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         runCatching { unregisterReceiver(screenOn) }
         ++generation
         loopJob?.cancel()
@@ -199,8 +227,13 @@ class LiveForegroundService : Service() {
         private const val KEEPALIVE_ID = LIVE_ID + 1
         private const val KEEPALIVE_CHANNEL = "qingke_live_keepalive"
         private const val EXTRA_ALREADY_POSTED = "already_posted"
+        @Volatile
+        private var isRunning = false
 
         fun sync(context: Context, active: Boolean, alreadyPosted: Boolean = true) {
+            // 服务已在运行且当帧刚由前台发过时，不重复调 startForegroundService。
+            if (active && isRunning && alreadyPosted) return
+            if (!active && !isRunning) return
             val intent = Intent(context, LiveForegroundService::class.java)
                 .putExtra(EXTRA_ALREADY_POSTED, alreadyPosted)
             runCatching {

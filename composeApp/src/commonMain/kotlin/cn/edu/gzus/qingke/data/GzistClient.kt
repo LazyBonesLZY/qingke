@@ -53,9 +53,10 @@ class GzistClient(
         password: String,
         captcha: String,
         captchaId: String,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = requestResult {
         if (captcha.isBlank() || captchaId.isBlank()) error("这个教务要从门户进，先填验证码")
         val encrypted = lyuapEncrypt(password, LYUAP_MOD, LYUAP_EXP)
+        val casOriginHeader = CAS.substringBefore("/lyuapServer").ifBlank { CAS }
         val raw = client.submitForm(
             url = "$CAS/v1/tickets",
             formParameters = Parameters.build {
@@ -69,10 +70,27 @@ class GzistClient(
         ) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$CAS/login?service=$service")
-            header(HttpHeaders.Origin, CAS.substringBefore("/lyuapServer").ifBlank { CAS })
+            header(HttpHeaders.Origin, casOriginHeader)
         }.bodyAsText()
+        if (isCasFirstLogin(raw)) throw JwxtNeedFirstLogin()
         val tickets = parseCasTickets(raw, json)
-        val ticket = tickets.serviceTicket
+        val ticket = tickets.serviceTicket.ifBlank {
+            val tgt = tickets.ticketGrantingTicket
+            if (!tgt.startsWith("TGT-")) error("门户没有返回票据")
+            val stRaw = client.submitForm(
+                url = "$CAS/v1/tickets/$tgt",
+                formParameters = Parameters.build {
+                    append("service", service)
+                    append("loginToken", "loginToken")
+                },
+            ) {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                header(HttpHeaders.Referrer, "$CAS/login")
+                header(HttpHeaders.Origin, casOriginHeader)
+            }.bodyAsText()
+            if (isCasFirstLogin(stRaw)) throw JwxtNeedFirstLogin()
+            parseCasTickets(stRaw, json).serviceTicket
+        }
         if (!ticket.startsWith("ST-")) error("门户没有返回票据")
         val jump = client.get(service) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
@@ -97,8 +115,8 @@ class GzistClient(
     }
 
     override suspend fun logout() {
-        runCatching { jwxt.logout() }
-        runCatching {
+        ignoreRequestFailure { jwxt.logout() }
+        ignoreRequestFailure {
             client.get("$CAS/logout") {
                 header(HttpHeaders.UserAgent, QINGKE_UA)
             }

@@ -332,7 +332,7 @@ class JwxtClient(
     }
 
     override suspend fun logout() {
-        runCatching {
+        ignoreRequestFailure {
             client.post(api("logout", "xtgl/login_logout.html")) {
                 header(HttpHeaders.UserAgent, QINGKE_UA)
             }

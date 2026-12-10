@@ -89,7 +89,7 @@ private fun desktopReloginKey(): SecretKeySpec {
 internal actual fun saveReloginSecret(studentId: String, password: String) {
     val id = studentId.trim()
     if (id.isBlank() || password.isEmpty()) return
-    runCatching {
+    ignoreRequestFailure {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, desktopReloginKey())
         File(storeDir(), RELOGIN_FILE).writeBytes(cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8)))
@@ -141,8 +141,18 @@ actual fun clearCookieStore() {
 actual fun currentCookies(): List<Pair<String, String>> = cookiePairs()
 
 actual fun openUrl(url: String) {
-    runCatching { Desktop.getDesktop().browse(URI(url)) }
+    ignoreRequestFailure {
+        val uri = URI(url.trim())
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme == "http" || scheme == "https") Desktop.getDesktop().browse(uri)
+    }
 }
+
+internal actual fun <T> platformSynchronized(lock: Any, block: () -> T): T =
+    kotlin.synchronized(lock, block)
+
+internal actual fun decodeGb18030(bytes: ByteArray): String =
+    String(bytes, java.nio.charset.Charset.forName("GB18030"))
 
 actual fun copyToClipboard(text: String) {
     val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard

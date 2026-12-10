@@ -111,16 +111,16 @@ class GdstyClient(
     private suspend fun enterJwxt(attempts: Int = 3): Boolean {
         for (attempt in 0 until attempts) {
             if (attempt > 0) delay(300L * attempt)
-            val ticket = runCatching { fetchTicket() }.getOrDefault("")
+            val ticket = requestResult { fetchTicket() }.getOrDefault("")
             if (ticket.isBlank()) continue
-            runCatching {
+            ignoreRequestFailure {
                 client.get(ticket) {
                     header(HttpHeaders.UserAgent, QINGKE_UA)
                     header(HttpHeaders.Referrer, "$AIC/")
                 }
             }
             keepJwCookie()
-            val home = runCatching { fetchHome() }.getOrDefault("")
+            val home = requestResult { fetchHome() }.getOrDefault("")
             if (home.isNotBlank() && !isGdstyLoginPage(home)) return true
         }
         return false
@@ -262,7 +262,7 @@ class GdstyClient(
     }
 
     override suspend fun logout() {
-        runCatching {
+        ignoreRequestFailure {
             client.submitForm(
                 url = "$JW/Logon.do?method=logoutFromJsxsd",
                 formParameters = Parameters.build { append("useraccount", lastStudentId) },

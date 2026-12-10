@@ -91,3 +91,9 @@ expect fun syncCourseQuiet(
     dnd: Boolean,
     muteMedia: Boolean,
 )
+
+/** 跨 JVM/Android 平台的轻量互斥锁，避免非挂起清理路径自旋等待协程 Mutex。 */
+internal expect fun <T> platformSynchronized(lock: Any, block: () -> T): T
+
+/** 按 GB18030 解码字节（用于 UTF-8 解码失败时的强智老系统回退）。 */
+internal expect fun decodeGb18030(bytes: ByteArray): String

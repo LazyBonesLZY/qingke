@@ -216,7 +216,7 @@ private fun readRoomCache(): RoomCache? {
 }
 
 private fun writeRoomCache(rows: List<EcardRoomRow>) {
-    runCatching {
+    ignoreRequestFailure {
         writeStore(
             ROOM_CACHE_FILE,
             ecardJson.encodeToString(

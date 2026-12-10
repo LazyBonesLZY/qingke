@@ -257,22 +257,30 @@ actual fun currentCookies(): List<Pair<String, String>> = cookiePairs()
 
 actual fun openUrl(url: String) {
     val ctx = QingkeApp.app
-    val parsed = Uri.parse(url)
+    val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return
+    val scheme = parsed.scheme?.lowercase().orEmpty()
+    if (scheme != "http" && scheme != "https") return
     val allowedHosts = setOf(
         "jwxt.gzus.edu.cn", "ecarduser.gzus.edu.cn", "ehall.gzus.edu.cn",
         "cas.gzus.edu.cn", "sso.gzus.edu.cn",
     )
-    val inApp = parsed.scheme.equals("https", ignoreCase = true) &&
-        parsed.host?.lowercase() in allowedHosts
+    val inApp = scheme == "https" && parsed.host?.lowercase() in allowedHosts
     val intent = if (inApp) {
         Intent(ctx, JwxtWebActivity::class.java)
-            .putExtra(JwxtWebActivity.EXTRA_URL, url)
+            .putExtra(JwxtWebActivity.EXTRA_URL, parsed.toString())
     } else {
-        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        Intent(Intent.ACTION_VIEW, parsed)
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    ctx.startActivity(intent)
+    runCatching { ctx.startActivity(intent) }
+        .onFailure { Log.w("QingkeNav", "Open url failed: ${parsed.host}", it) }
 }
+
+internal actual fun <T> platformSynchronized(lock: Any, block: () -> T): T =
+    kotlin.synchronized(lock, block)
+
+internal actual fun decodeGb18030(bytes: ByteArray): String =
+    String(bytes, java.nio.charset.Charset.forName("GB18030"))
 
 actual fun copyToClipboard(text: String) {
     val cm = QingkeApp.app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

@@ -3,8 +3,6 @@ package cn.edu.gzus.qingke.data
 import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.http.Cookie
 import io.ktor.http.Url
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -24,12 +22,10 @@ internal data class CookieRow(
 )
 
 class PersistCookieStorage : CookiesStorage {
-    private val mutex = Mutex()
+    private val lock = Any()
     private val json = Json { ignoreUnknownKeys = true }
-    // 写时复制：读（snapshot/records/wipe/get 快照）直接读引用，
-    // 写（addCookie/retainLatest/load）在锁里整体替换引用。
-    // 这样非 suspend 的 snapshot/records/wipe 不会和并发写入撞出 CME，
-    // 最多读到稍旧的一份，而持久化文件保证重启后一致。
+    // 写时复制：读（snapshot/records）直接读引用，
+    // 写（addCookie/retainLatest/wipe/load）统一在平台互斥锁里原子更新并落盘，避免自旋忙等与复活旧 Cookie。
     @Volatile
     private var cookies: List<CookieRow> = emptyList()
 
@@ -39,9 +35,11 @@ class PersistCookieStorage : CookiesStorage {
 
     private fun load() {
         val raw = readStore(COOKIE_FILE) ?: return
-        runCatching {
+        ignoreRequestFailure {
             val now = Clock.System.now().toEpochMilliseconds()
-            cookies = json.decodeFromString<List<CookieRow>>(raw).filter { it.expiresAt == null || it.expiresAt > now }
+            platformSynchronized(lock) {
+                cookies = json.decodeFromString<List<CookieRow>>(raw).filter { it.expiresAt == null || it.expiresAt > now }
+            }
         }
     }
 
@@ -49,7 +47,7 @@ class PersistCookieStorage : CookiesStorage {
         writeStore(COOKIE_FILE, json.encodeToString(rows))
     }
 
-    override suspend fun get(requestUrl: Url): List<Cookie> = mutex.withLock {
+    override suspend fun get(requestUrl: Url): List<Cookie> = platformSynchronized(lock) {
         selectCookies(cookies, requestUrl, Clock.System.now().toEpochMilliseconds()).map {
             Cookie(name = it.name, value = it.value,
                 domain = if (it.hostOnly) null else it.domain, path = it.path,
@@ -58,9 +56,9 @@ class PersistCookieStorage : CookiesStorage {
     }
 
     override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
-        mutex.withLock {
+        platformSynchronized(lock) {
             val domain = (cookie.domain ?: requestUrl.host).trimStart('.').lowercase()
-            if (!matches(requestUrl.host.lowercase(), domain)) return@withLock
+            if (!matches(requestUrl.host.lowercase(), domain)) return@platformSynchronized
             val path = cookie.path ?: "/"
             val rest = cookies.filterNot {
                 it.name == cookie.name && it.domain == domain && it.path == path
@@ -74,7 +72,7 @@ class PersistCookieStorage : CookiesStorage {
                 cookie.secure, cookie.httpOnly, cookie.domain == null,
             )
             // 跳转链里同一个 cookie 常被原样重发；结果没变就别整份重写文件。
-            if (next == cookies) return@withLock
+            if (next == cookies) return@platformSynchronized
             cookies = next
             persist(next)
         }
@@ -87,27 +85,20 @@ class PersistCookieStorage : CookiesStorage {
     fun records(): List<CookieRecord> = currentRows(cookies).map { CookieRecord(it.name, it.value, it.domain, it.path) }
 
     fun wipe() {
-        // 自旋拿锁：addCookie 的 persist 在做文件 IO，窗口虽小但撞上时
-        // 无锁清空会被随后落盘的旧引用复活。登出路径低频，自旋可接受。
-        while (!mutex.tryLock()) {
-            // busy wait
-        }
-        try {
+        platformSynchronized(lock) {
             cookies = emptyList()
             persist(emptyList())
-        } finally {
-            mutex.unlock()
         }
     }
 
-    suspend fun retainLatest(host: String, name: String) = mutex.withLock {
+    suspend fun retainLatest(host: String, name: String) = platformSynchronized(lock) {
         val rows = cookies
         val keepAt = rows.indexOfLast { it.name == name && matches(host, it.domain) }
-        if (keepAt < 0) return@withLock
+        if (keepAt < 0) return@platformSynchronized
         val next = rows.filterIndexed { index, row ->
             row.name != name || !matches(host, row.domain) || index == keepAt
         }
-        if (next.size == rows.size) return@withLock
+        if (next.size == rows.size) return@platformSynchronized
         cookies = next
         persist(next)
     }
@@ -140,8 +131,8 @@ internal fun selectCookies(rows: List<CookieRow>, requestUrl: Url, now: Long): L
     ).distinctBy { it.name }
 
 private fun matches(host: String, domain: String): Boolean {
-    if (domain.isBlank()) return true
     val d = domain.trimStart('.')
+    if (d.isBlank() || host.isBlank()) return false
     return host == d || host.endsWith(".$d")
 }
 

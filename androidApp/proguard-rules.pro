@@ -1,4 +1,4 @@
--keepattributes *Annotation*, InnerClasses, Signature, Exception
+-keepattributes *Annotation*, InnerClasses, Signature, Exceptions
 -keep class cn.edu.gzus.qingke.data.** { *; }
 -keepclassmembers class cn.edu.gzus.qingke.data.** { *; }
 -dontwarn kotlinx.serialization.**

@@ -62,8 +62,6 @@ kotlin {
                 implementation(libs.miuix.material)
                 implementation(libs.miuix.squircle)
                 implementation(libs.ktor.client.core)
-                implementation(libs.ktor.client.content)
-                implementation(libs.ktor.serialization.json)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.2")

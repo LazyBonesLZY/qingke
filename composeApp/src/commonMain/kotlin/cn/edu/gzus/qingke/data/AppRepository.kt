@@ -134,11 +134,12 @@ class AppRepository(
         return cleaned
     }
 
+    private val commitLock = Any()
     private var widgetSignature = 0
     private val syncLock = Mutex()
 
-    // 落盘放到后台：编码整份快照再加 AtomicFile 的 fsync，以前每次 commit 都在主线程做，
-    // 一次同步四五回。CONFLATED：连着几次 commit 只写最后一份。
+    // 落盘放到后台 IO 线程：编码整份快照再加 AtomicFile 的 fsync，避免阻塞主线程或计算线程池。
+    // CONFLATED：连着几次 commit 只写最后一份。
     private val pendingWrites = Channel<AppSnapshot>(Channel.CONFLATED)
 
     init {
@@ -146,15 +147,15 @@ class AppRepository(
         writeLiveMasterEnabled(_state.value.settings.liveCountdownEnabled)
         writeTomorrowReminderEnabled(_state.value.settings.tomorrowReminderEnabled)
         scheduleTomorrowReminder(_state.value.settings.tomorrowReminderEnabled)
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             for (snapshot in pendingWrites) {
-                runCatching { writeStore(STORE, json.encodeToString(AppSnapshot.serializer(), snapshot)) }
+                ignoreRequestFailure { writeStore(STORE, json.encodeToString(AppSnapshot.serializer(), snapshot)) }
                 // 一次同步会 commit 四五回，但小组件只看课表那几样。
                 // 没变就别重画，不然每次都是几张整屏位图。
                 val signature = snapshot.widgetSignature()
                 if (signature != widgetSignature) {
                     widgetSignature = signature
-                    runCatching { refreshHomeWidgets() }
+                    ignoreRequestFailure { refreshHomeWidgets() }
                 }
             }
         }
@@ -174,10 +175,14 @@ class AppRepository(
     }
 
     private fun commit(transform: (AppSnapshot) -> AppSnapshot) {
-        val before = _state.value
-        _state.update(transform)
-        val after = _state.value
-        if (after != before) persist(after)
+        platformSynchronized(commitLock) {
+            val before = _state.value
+            val after = transform(before)
+            if (after != before) {
+                _state.value = after
+                persist(after)
+            }
+        }
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
@@ -319,21 +324,26 @@ class AppRepository(
         if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
         _captcha.value = null
         markLoggedIn(studentId)
-        if (_state.value.settings.school() == School.Gzus && _state.value.settings.gzusUsesCas()) {
-            saveReloginSecret(studentId, password)
-        } else {
-            clearReloginSecret()
-        }
+        val canSaveSecret = _state.value.settings.school() == School.Gzus && _state.value.settings.gzusUsesCas()
+        if (!canSaveSecret) clearReloginSecret()
         activeRequest { pullRemote(studentId = studentId, keepGradesIfFail = false) }
             .onFailure { error ->
-                if (error is JwxtNeedFirstLogin) throw error
                 val message = error.message.orEmpty()
-                if (isFirstLoginSignal(message)) throw JwxtNeedFirstLogin()
+                if (error is JwxtNeedFirstLogin || isFirstLoginSignal(message)) {
+                    // 首次登录需改密时立即回滚登录态与会话，绝不落盘密码或留下假登录态。
+                    clearReloginSecret()
+                    clearCookieStore()
+                    commit { it.copy(session = SessionState(studentId = studentId.trim())) }
+                    throw if (error is JwxtNeedFirstLogin) error else JwxtNeedFirstLogin()
+                }
                 if (isCaptchaTip(message)) {
                     activeRequest { refreshCaptcha() }
                 }
                 throw error
             }
+        if (canSaveSecret && _state.value.session.loggedIn) {
+            saveReloginSecret(studentId, password)
+        }
         activeRequest { syncHolidays(force = true) }
         resetLiveDismiss()
         refreshLive()
@@ -406,7 +416,7 @@ class AppRepository(
             return
         }
         if (snap.settings.school() == School.Gdsty || snap.settings.school() == School.Zsc) {
-            activeRequest { portal().keepAlive() }.getOrElse { failed ->
+            activeRequest { portal().keepAlive() }.onFailure { failed ->
                 if (failed is JwxtNeedFirstLogin) throw failed
                 if (isTransientNetwork(failed)) return
                 if (isSessionLost(failed.message.orEmpty())) {
@@ -753,7 +763,9 @@ class AppRepository(
                 }
                 throw failed
             }
-            if (isSessionLost(message) && shouldExpireWholeSession()) {
+            // 非广软 CAS 渠道（如正方直登、广理工、自定义教务）不得探测广软 CAS 票据，
+            // 直接按当前学校会话失效处理，避免跨校探测误判。
+            if (isSessionLost(message)) {
                 markSessionExpired()
                 error(SESSION_LOST_HINT)
             }

@@ -20,4 +20,10 @@ class CookieSelectionTest {
         assertEquals(1, selectCookies(listOf(cookie), Url("https://school.edu.cn/"), 1000).size)
         assertEquals(0, selectCookies(listOf(cookie), Url("https://sub.school.edu.cn/"), 1000).size)
     }
+
+    @Test fun blankDomainCookieNeverMatchesAnyHost() {
+        val leaked = CookieRow("sid", "secret", "", "/", hostOnly = false)
+        assertEquals(emptyList(), selectCookies(listOf(leaked), Url("https://api.github.com/"), 1000))
+        assertEquals(emptyList(), selectCookies(listOf(leaked), Url("https://school.edu.cn/"), 1000))
+    }
 }

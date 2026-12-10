@@ -68,7 +68,7 @@ class GzusCasClient(
         password: String,
         captcha: String,
         captchaId: String,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = requestResult {
         cachedTgt = ""
         if (captcha.isBlank() || captchaId.isBlank()) error("统一身份认证要先填验证码")
         val encrypted = lyuapEncrypt(password, LYUAP_MOD, LYUAP_EXP)
@@ -101,7 +101,7 @@ class GzusCasClient(
 
     suspend fun loginSilent(studentId: String, password: String): Result<Unit> {
         repeat(3) {
-            val image = runCatching { fetchCaptcha() }.getOrNull() ?: return@repeat
+            val image = requestResult { fetchCaptcha() }.getOrNull() ?: return@repeat
             val code = solveLyuapCaptcha(image.bytes) ?: return@repeat
             val result = login(studentId, password, code, image.id)
             if (result.isSuccess) return result
@@ -115,35 +115,35 @@ class GzusCasClient(
     override suspend fun keepAlive(): Boolean = refreshTickets(force = false)
 
     override suspend fun fetchHall(): HallSnapshot {
-        runCatching { ensureEhall() }.onFailure { failed ->
+        requestResult { ensureEhall() }.onFailure { failed ->
             if (failed is JwxtNeedFirstLogin) throw failed
             if (isTransientNetwork(failed)) throw failed
             return HallSnapshot(error = failed.message?.ifBlank { HALL_SESSION_HINT } ?: HALL_SESSION_HINT)
         }
-        runCatching { tryLoginEhall() }
-        var nameRoot = runCatching { hallGet("api/authc/users/name") }.getOrNull()
+        ignoreRequestFailure { tryLoginEhall() }
+        var nameRoot = requestResult { hallGet("api/authc/users/name") }.getOrNull()
         if (nameRoot != null && hallDenied(nameRoot) && hasTgt()) {
-            runCatching { openEhall(currentTgt()) }
-            nameRoot = runCatching { hallGet("api/authc/users/name") }.getOrNull()
+            ignoreRequestFailure { openEhall(currentTgt()) }
+            nameRoot = requestResult { hallGet("api/authc/users/name") }.getOrNull()
         }
         if (nameRoot != null && hallDenied(nameRoot)) {
             return HallSnapshot(error = HALL_SESSION_HINT)
         }
-        val userName = runCatching { hallUserName(nameRoot) }.getOrDefault("")
-        val pending = runCatching { hallTodos("api/bpm/processes/tasks/pending", "待办") }.getOrDefault(emptyList())
-        val apply = runCatching { hallTodos("api/bpm/processes/tasks/apply", "申请") }.getOrDefault(emptyList())
-        val messages = runCatching { hallMessages() }.getOrDefault(emptyList())
-        val news = runCatching { hallNews("api/global/user/news") }.getOrDefault(emptyList())
-        val announcement = runCatching { hallNews("api/global/user/announcement") }.getOrDefault(emptyList())
-        val often = runCatching { hallAffairs("api/affair/uis/affairs/often") }.getOrDefault(emptyList())
-        val all = runCatching { hallAffairs("api/affair/uis/affairs") }.getOrDefault(emptyList())
-        val events = runCatching { hallEvents() }.getOrDefault(emptyList())
+        val userName = requestResult { hallUserName(nameRoot) }.getOrDefault("")
+        val pending = requestResult { hallTodos("api/bpm/processes/tasks/pending", "待办") }.getOrDefault(emptyList())
+        val apply = requestResult { hallTodos("api/bpm/processes/tasks/apply", "申请") }.getOrDefault(emptyList())
+        val messages = requestResult { hallMessages() }.getOrDefault(emptyList())
+        val news = requestResult { hallNews("api/global/user/news") }.getOrDefault(emptyList())
+        val announcement = requestResult { hallNews("api/global/user/announcement") }.getOrDefault(emptyList())
+        val often = requestResult { hallAffairs("api/affair/uis/affairs/often") }.getOrDefault(emptyList())
+        val all = requestResult { hallAffairs("api/affair/uis/affairs") }.getOrDefault(emptyList())
+        val events = requestResult { hallEvents() }.getOrDefault(emptyList())
         val todos = (pending + apply).distinctBy { it.id }
         val mail = (messages + news + announcement).distinctBy { it.id }
         val apps = (often + all).distinctBy { it.id }.sortedByDescending { it.isLeave() }
-        val applyLeaves = runCatching { hallLeaves("api/bpm/processes/tasks/apply", "申请中") }.getOrDefault(emptyList())
-        val draftLeaves = runCatching { hallLeaves("api/bpm/processes/tasks/draft", "草稿") }.getOrDefault(emptyList())
-        val doneLeaves = runCatching { hallLeaves("api/bpm/processes/tasks/done", "已结束") }.getOrDefault(emptyList())
+        val applyLeaves = requestResult { hallLeaves("api/bpm/processes/tasks/apply", "申请中") }.getOrDefault(emptyList())
+        val draftLeaves = requestResult { hallLeaves("api/bpm/processes/tasks/draft", "草稿") }.getOrDefault(emptyList())
+        val doneLeaves = requestResult { hallLeaves("api/bpm/processes/tasks/done", "已结束") }.getOrDefault(emptyList())
         val pendingLeaves = pending.filter { it.isLeave() }.map { it.toLeaveApplication("待办") }
         val leaves = (applyLeaves + draftLeaves + doneLeaves + pendingLeaves).distinctBy { it.id }
         val ready = userName.isNotBlank() || todos.isNotEmpty() || mail.isNotEmpty() || apps.isNotEmpty() || events.isNotEmpty() || leaves.isNotEmpty()
@@ -161,9 +161,9 @@ class GzusCasClient(
 
     override suspend fun fetchLeaveForm(affairId: String): LeaveForm {
         ensureEhall()
-        runCatching { tryLoginEhall() }
-        val affairs = runCatching { hallAffairs("api/affair/uis/affairs") }.getOrDefault(emptyList()) +
-            runCatching { hallAffairs("api/affair/uis/affairs/often") }.getOrDefault(emptyList())
+        ignoreRequestFailure { tryLoginEhall() }
+        val affairs = requestResult { hallAffairs("api/affair/uis/affairs") }.getOrDefault(emptyList()) +
+            requestResult { hallAffairs("api/affair/uis/affairs/often") }.getOrDefault(emptyList())
         val leave = affairs.firstOrNull { it.id == affairId && affairId.isNotBlank() }
             ?: affairs.firstOrNull { it.isLeave() }
         val id = leave?.id?.ifBlank { affairId }.orEmpty().ifBlank { affairId }
@@ -186,7 +186,7 @@ class GzusCasClient(
             if (fields.isEmpty()) {
                 fields = parseLeaveFields(hallGet("api/pas/fields", mapOf("cardId" to cardId, "id" to cardId)))
             }
-            val defaults = runCatching {
+            val defaults = requestResult {
                 hallGet("api/pas/defaultFields/getFields", mapOf("cardId" to cardId, "id" to cardId))
             }.getOrNull()
             if (defaults != null) fields = mergeLeaveDefaults(fields, defaults)
@@ -203,7 +203,7 @@ class GzusCasClient(
 
     override suspend fun submitLeave(form: LeaveForm, values: Map<String, String>): String {
         ensureEhall()
-        runCatching { tryLoginEhall() }
+        ignoreRequestFailure { tryLoginEhall() }
         val filled = values.filterValues { it.isNotBlank() }
         if (filled.isEmpty()) error("先填请假时间和事由")
         val root = hallPost("api/bpm/processes/tasks/run", leaveRunBody(form, filled))
@@ -220,7 +220,7 @@ class GzusCasClient(
         val id = instanceId.trim()
         if (id.isBlank()) return emptyList()
         ensureEhall()
-        runCatching { tryLoginEhall() }
+        ignoreRequestFailure { tryLoginEhall() }
         val root = hallGet("api/bpm/processes/tasks/trace/axis", mapOf("docUnid" to id, "id" to id))
         if (hallDenied(root)) error(HALL_SESSION_HINT)
         return firstObjectArray(root).mapNotNull { item ->
@@ -248,7 +248,7 @@ class GzusCasClient(
 
     override suspend fun fetchUtility(bind: UtilityBind, sno: String): UtilitySnapshot {
         // 余额接口是公开的，先按绑定直接查；门户会话只用来认出本人宿舍。
-        val member = runCatching {
+        val member = requestResult {
             ensureEcard()
             ecardMemberRoot()
         }.getOrNull()?.ecardMemberBag()
@@ -276,15 +276,15 @@ class GzusCasClient(
         }
         val tgt = currentTgt()
         if (!tgt.startsWith("TGT-")) return false
-        val jwxt = runCatching {
+        val jwxt = requestResult {
             consumeJwxtTicket(requestServiceTicket(tgt, GZUS_JWXT_SSO_SERVICE))
         }
         jwxt.exceptionOrNull()?.let { failed ->
             if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed)) throw failed
             if (isSessionLost(failed.message.orEmpty())) return false
         }
-        runCatching { refreshEhall() }
-        runCatching { refreshEcard() }
+        ignoreRequestFailure { refreshEhall() }
+        ignoreRequestFailure { refreshEcard() }
         lastKeepAliveAt = now
         rememberTgt(currentTgt())
         true
@@ -307,14 +307,14 @@ class GzusCasClient(
     }
 
     private suspend fun probeEhall(): Boolean {
-        runCatching { tryLoginEhall() }
-        val name = runCatching { hallGet("api/authc/users/name") }.getOrNull() ?: return false
+        ignoreRequestFailure { tryLoginEhall() }
+        val name = requestResult { hallGet("api/authc/users/name") }.getOrNull() ?: return false
         return !hallDenied(name)
     }
 
-    suspend fun probeEcard(): Boolean = runCatching { ecardMemberRoot() != null }.getOrDefault(false)
+    suspend fun probeEcard(): Boolean = requestResult { ecardMemberRoot() != null }.getOrDefault(false)
 
-    suspend fun probeJwxt(): Boolean = runCatching {
+    suspend fun probeJwxt(): Boolean = requestResult {
         val home = client.get("$JWXT_ORIGIN/jwglxt/xtgl/index_initMenu.html") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             parameter("jsdm", "xs")
@@ -328,7 +328,7 @@ class GzusCasClient(
         if (probeEcard()) return
         val tgt = currentTgt()
         if (tgt.startsWith("TGT-")) {
-            runCatching { openEcard(tgt) }
+            ignoreRequestFailure { openEcard(tgt) }
             if (probeEcard()) return
         }
         error(ECARD_SESSION_HINT)
@@ -355,11 +355,11 @@ class GzusCasClient(
 
     override suspend fun logout() {
         forgetTickets()
-        runCatching { jwxt.logout() }
-        runCatching {
+        ignoreRequestFailure { jwxt.logout() }
+        ignoreRequestFailure {
             client.get("$ehall/logout") { header(HttpHeaders.UserAgent, QINGKE_UA) }
         }
-        runCatching {
+        ignoreRequestFailure {
             client.get("$cas/logout") { header(HttpHeaders.UserAgent, QINGKE_UA) }
         }
     }
@@ -431,7 +431,7 @@ class GzusCasClient(
     }
 
     private suspend fun requestServiceTicket(tgt: String, service: String): String {
-        val raw = try {
+        val resp = try {
             client.submitForm(
                 url = "$cas/v1/tickets/$tgt",
                 formParameters = Parameters.build {
@@ -442,11 +442,16 @@ class GzusCasClient(
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 header(HttpHeaders.Referrer, "$cas/login")
                 header(HttpHeaders.Origin, casOrigin)
-            }.bodyAsText()
+            }
         } catch (failed: ResponseException) {
-            if (failed.response.status.value in 400..499) error(SESSION_LOST_HINT)
-            throw failed
+            val code = failed.response.status.value
+            if (code in 400..499) error(SESSION_LOST_HINT)
+            error("门户服务器暂时不可用（HTTP $code），请稍后再试")
         }
+        val status = resp.status.value
+        if (status >= 500) error("门户服务器暂时不可用（HTTP $status），请稍后再试")
+        if (status in 400..499) error(SESSION_LOST_HINT)
+        val raw = resp.bodyAsText()
         if (isCasFirstLogin(raw)) throw JwxtNeedFirstLogin()
         return parseServiceTicket(raw)
     }
@@ -533,7 +538,7 @@ class GzusCasClient(
 
     private suspend fun hallGetFirst(requests: List<Pair<String, Map<String, String>>>): JsonObject? {
         for ((path, extra) in requests) {
-            val root = runCatching { hallGet(path, extra) }.getOrNull() ?: continue
+            val root = requestResult { hallGet(path, extra) }.getOrNull() ?: continue
             if (hallDenied(root) || hallFailMessage(root) != null) continue
             val bag = root.hallBag()
             if (bag.isNotEmpty() || root.hallObjects().isNotEmpty()) return root
@@ -875,12 +880,13 @@ private fun JsonObject.hallObjects(): List<JsonObject> {
     return arrays.flatMap { arr -> arr.mapNotNull { it as? JsonObject } }.distinct()
 }
 
-private fun resolveRedirect(from: String, location: String): String {
+internal fun resolveRedirect(from: String, location: String): String {
     val loc = location.trim()
     if (loc.startsWith("http://") || loc.startsWith("https://")) return loc
     val base = Url(from)
     if (loc.startsWith("//")) return "${base.protocol.name}:$loc"
-    if (loc.startsWith("/")) return "${base.protocol.name}://${base.host}$loc"
+    val hostPort = if (base.port == base.protocol.defaultPort) base.host else "${base.host}:${base.port}"
+    if (loc.startsWith("/")) return "${base.protocol.name}://$hostPort$loc"
     return from.substringBeforeLast('/') + "/" + loc
 }
 

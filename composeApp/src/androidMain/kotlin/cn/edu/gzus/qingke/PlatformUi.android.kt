@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -129,7 +131,30 @@ private fun decodeSampled(context: android.content.Context, uri: Uri): Bitmap? {
     var sample = 1
     while (haveShort / (sample * 2) >= needShort && haveLong / (sample * 2) >= needLong) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: return null
+    val orientation = runCatching {
+        resolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }
+    }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+    val matrix = Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { postRotate(90f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { postRotate(270f); postScale(-1f, 1f) }
+            else -> return decoded
+        }
+    }
+    return runCatching {
+        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (rotated !== decoded) decoded.recycle()
+        rotated
+    }.getOrDefault(decoded)
 }
 
 private fun wallpaperId(context: android.content.Context): Int =
@@ -145,14 +170,14 @@ private fun wallpaperBitmap(context: android.content.Context): Bitmap? {
     // 1) 常规 drawable（静态壁纸走这里最快）。
     // 2) live wallpaper 的 drawable 往往取不到或画出来是空的，退到 peekDrawable / fastDrawable。
     // 3) 再不行用 getBitmap() —— WallpaperService 会把当前帧缓存下来。
-    val candidates = listOf(
-        runCatching { manager.drawable }.getOrNull(),
-        runCatching { manager.peekDrawable() }.getOrNull(),
-        runCatching { manager.fastDrawable }.getOrNull(),
-        runCatching { manager.builtInDrawable }.getOrNull(),
+    val candidates = sequenceOf(
+        { runCatching { manager.drawable }.getOrNull() },
+        { runCatching { manager.peekDrawable() }.getOrNull() },
+        { runCatching { manager.fastDrawable }.getOrNull() },
+        { runCatching { manager.builtInDrawable }.getOrNull() },
     )
-    for (drawable in candidates) {
-        if (drawable == null) continue
+    for (fetch in candidates) {
+        val drawable = fetch() ?: continue
         val bitmap = runCatching { drawableToBitmap(drawable) }.getOrNull() ?: continue
         if (bitmapHasPixels(bitmap)) return bitmap
     }

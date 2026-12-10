@@ -4,7 +4,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
 import kotlinx.datetime.DatePeriod
@@ -42,12 +43,12 @@ class ZscClient(
         password: String,
         captcha: String,
         captchaId: String,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = requestResult {
         // 先开登录页拿 JSESSIONID。省掉这步也能登进去，但后面 xskb_list.do 会没有菜单权限
         // 上下文，容易被「非法访问」拦截页顶回来。
         client.get("$BASE/") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
-        }.bodyAsText()
+        }.zscText()
         val result = client.submitForm(
             url = "$BASE/xk/LoginToXk",
             formParameters = Parameters.build {
@@ -59,7 +60,7 @@ class ZscClient(
             header(HttpHeaders.Origin, HOST)
         }
         keepCookie()
-        val body = result.bodyAsText()
+        val body = result.zscText()
         // 登录结果判定，两步都不能省：
         //
         // 1. 成功是 **302 + 空 body**，Location 指向 framework/xsMain.jsp；密码错是 200
@@ -94,7 +95,7 @@ class ZscClient(
         val body = client.get("$BASE/framework/blankPage.jsp") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-        }.bodyAsText()
+        }.zscText()
         if (isZscLoginPage(body)) error(SESSION_LOST_HINT)
         return true
     }
@@ -143,7 +144,7 @@ class ZscClient(
         val slots = parseZscTimetable(html)
         val practices = parseZhkuPractices(html, emptyList(), slots)
         val profile = parseZhkuProfile(
-            html = runCatching { get("$BASE/grxx/xsxx") }.getOrDefault(""),
+            html = requestResult { get("$BASE/grxx/xsxx") }.getOrDefault(""),
             xnxq = htmlSelectedValue(html, "xnxq01id").ifBlank { termId },
             slots = slots,
         ).copy(periodTimes = parseZscPeriodTimes(html))
@@ -183,7 +184,7 @@ class ZscClient(
         requireSession(inbox)
         val fromInbox = parseZhkuNotices(inbox)
         if (fromInbox.isNotEmpty()) return fromInbox
-        val home = runCatching { get("$BASE/framework/main_index_loadtzgg.jsp") }.getOrDefault("")
+        val home = requestResult { get("$BASE/framework/main_index_loadtzgg.jsp") }.getOrDefault("")
         return parseZhkuHomeNotices(home)
     }
 
@@ -195,11 +196,11 @@ class ZscClient(
 
     override suspend fun logout() {
         // 强智的退出就是回登录页；打 logout.do 再回一次，两处都试，失败也不吵用户。
-        runCatching {
+        ignoreRequestFailure {
             client.get("$BASE/logout.do") {
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-            }.bodyAsText()
+            }.zscText()
         }
     }
 
@@ -208,7 +209,7 @@ class ZscClient(
         return client.get("$BASE/framework/xsMain.jsp") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$HOST/")
-        }.bodyAsText()
+        }.zscText()
     }
 
     private suspend fun hasSession(): Boolean {
@@ -226,7 +227,7 @@ class ZscClient(
         return client.get(url) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-        }.bodyAsText()
+        }.zscText()
     }
 
     private suspend fun post(url: String, fields: Map<String, String>): String {
@@ -240,9 +241,22 @@ class ZscClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
             header(HttpHeaders.Origin, HOST)
-        }.bodyAsText()
+        }.zscText()
     }
+
+    private suspend fun HttpResponse.zscText(): String = decodeUtf8OrGb18030(readRawBytes())
 }
+
+/**
+ * 中山学院教务 Content-Type 常误报 GBK，实际字节多为 UTF-8；
+ * 按 UTF-8 严格解码，非法字节序列时回退 GB18030。
+ */
+internal fun decodeUtf8OrGb18030(bytes: ByteArray): String =
+    try {
+        bytes.decodeToString(throwOnInvalidSequence = true)
+    } catch (_: CharacterCodingException) {
+        decodeGb18030(bytes)
+    }
 
 /** 登录页特征：表单里只有 encoded，没有验证码。 */
 internal fun isZscLoginPage(text: String): Boolean {

@@ -265,7 +265,7 @@ class ZhkuClient(
     }
 
     override suspend fun logout() {
-        runCatching {
+        ignoreRequestFailure {
             client.get("$BASE/xk/LoginToXk") {
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 parameter("method", "exit")

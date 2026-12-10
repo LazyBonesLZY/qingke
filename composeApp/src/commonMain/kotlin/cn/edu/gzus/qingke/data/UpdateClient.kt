@@ -8,7 +8,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 class UpdateClient(
-    private val client: io.ktor.client.HttpClient = createHttpClient(),
+    // GitHub API 请求走裸客户端，禁止附带校内教务 Cookie。
+    private val client: io.ktor.client.HttpClient = createBareHttpClient(),
 ) {
     suspend fun checkGithub(): AppUpdate {
         val text = client.get("https://api.github.com/repos/$GITHUB_REPO/releases/latest") {

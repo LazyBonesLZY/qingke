@@ -9,7 +9,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 class HolidayClient(
-    private val client: HttpClient = createHttpClient(),
+    // 外部 CDN 请求必须走无 Cookie 的裸客户端，避免泄露学校会话 Cookie。
+    private val client: HttpClient = createBareHttpClient(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -21,7 +22,7 @@ class HolidayClient(
         )
         var last: Throwable? = null
         for (url in urls) {
-            val text = runCatching {
+            val text = requestResult {
                 client.get(url) { header(HttpHeaders.UserAgent, QINGKE_UA) }.bodyAsText()
             }.onFailure { last = it }.getOrNull() ?: continue
             val parsed = runCatching { parseYear(text, year) }.getOrNull()

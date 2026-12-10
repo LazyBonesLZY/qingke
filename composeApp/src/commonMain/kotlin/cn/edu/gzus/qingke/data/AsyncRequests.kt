@@ -22,25 +22,44 @@ internal inline fun <T> requestResult(block: () -> T): Result<T> = try {
     Result.failure(error)
 }
 
+/** 执行尽力而为的清理/探测调用：不吞 CancellationException，且无冗余 Result 返回值警告。 */
+internal inline fun ignoreRequestFailure(block: () -> Unit) {
+    try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        // best-effort
+    }
+}
+
 /** UI-owned requests: only the newest search for each key may publish a result. */
 internal class LatestRequests(private val scope: CoroutineScope) {
+    private val lock = Any()
     private val jobs = mutableMapOf<String, Job>()
 
     fun launch(key: String, block: suspend () -> Unit) {
-        cancel(key)
+        val previous = platformSynchronized(lock) { jobs.remove(key) }
+        previous?.cancel()
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { block() }
-        jobs[key] = job
-        job.invokeOnCompletion { if (jobs[key] === job) jobs.remove(key) }
+        platformSynchronized(lock) { jobs[key] = job }
+        job.invokeOnCompletion {
+            platformSynchronized(lock) { if (jobs[key] === job) jobs.remove(key) }
+        }
         job.start()
     }
 
     fun cancel(key: String) {
-        jobs.remove(key)?.cancel()
+        val target = platformSynchronized(lock) { jobs.remove(key) }
+        target?.cancel()
     }
 
     fun cancelAll() {
-        val pending = jobs.values.toList()
-        jobs.clear()
+        val pending = platformSynchronized(lock) {
+            val copy = jobs.values.toList()
+            jobs.clear()
+            copy
+        }
         pending.forEach { it.cancel() }
     }
 }

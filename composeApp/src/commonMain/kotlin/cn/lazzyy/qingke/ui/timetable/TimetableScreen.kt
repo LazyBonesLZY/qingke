@@ -305,7 +305,11 @@ fun TimetableScreen(
             Spacer(Modifier.height(Space.m))
             EmptyState(
                 title = "还没有课表",
-                detail = if (snapshot.session.loggedIn) "点下面立即同步，也可以下拉刷新" else "先去「我的」登录${school.jwxtName}",
+                detail = when {
+                    !snapshot.session.loggedIn -> "先去「我的」登录${school.jwxtName}"
+                    settings.pullToRefreshEnabled -> "点下面立即同步，也可以下拉刷新"
+                    else -> "点下面立即同步课表"
+                },
                 actionText = if (snapshot.session.loggedIn) "立即同步" else "去登录",
                 onAction = { if (snapshot.session.loggedIn) onSync() else nav.goTab(TabDest.Mine) },
             )

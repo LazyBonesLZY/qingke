@@ -6,7 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -32,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,7 +43,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +65,8 @@ import cn.lazzyy.qingke.data.LeaveStep
 import cn.lazzyy.qingke.data.UtilityOption
 import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
+import cn.lazzyy.qingke.data.CARE_TONE_FUN
+import cn.lazzyy.qingke.data.CARE_TONE_MESUGAKI
 import cn.lazzyy.qingke.data.GITHUB_RELEASES_URL
 import cn.lazzyy.qingke.data.GZUS_LOGIN_CAS
 import cn.lazzyy.qingke.data.JwxtNeedFirstLogin
@@ -479,13 +483,14 @@ fun App() {
                 LocalQingkeWide provides wide,
                 LocalQingkeFloatingBar provides snapshot.settings.floatingBottomBar,
             ) {
+            val onSelectTab: (TabDest) -> Unit = remember(nav) { { nav.goTab(it) } }
             Row(Modifier.fillMaxSize()) {
             if (wide) {
                 QingkeSideRail(
                     selected = nav.tab,
                     tabs = visibleTabs,
                     showLabels = snapshot.settings.bottomBarShowLabels,
-                    onSelect = { nav.goTab(it) },
+                    onSelect = onSelectTab,
                 )
             }
             Box(
@@ -514,7 +519,7 @@ fun App() {
                             blurEnabled = snapshot.settings.blurEnabled,
                             tabs = visibleTabs,
                             showLabels = snapshot.settings.bottomBarShowLabels,
-                            onSelect = { nav.goTab(it) },
+                            onSelect = onSelectTab,
                         )
                     }
                 }
@@ -538,55 +543,56 @@ fun App() {
             ) {
                 // 按钮触发的同步：所有页面同一句结果提示；同步中各 tab 顶部的下拉指示器会自动撑开，
                 // 不用每页再自己画转圈。
-                val syncNow: () -> Unit = {
-                    runJob {
-                        repo.sync()
-                        toast("已同步")
+                val syncNow: () -> Unit = remember(repo) {
+                    {
+                        runJob {
+                            repo.sync()
+                            toast("已同步")
+                        }
                     }
                 }
                 // 下拉触发的同步：正在同步时不重复排队，也不弹「请稍候」——指示器本身就在转。
-                val pullSync: () -> Unit = {
-                    if (!busy) syncNow()
+                val pullSync: () -> Unit = remember(busy, syncNow) {
+                    {
+                        if (!busy) syncNow()
+                    }
                 }
-                // OS4 风格轻缩放淡入切换：旧页快退，新页顺滑浮入，不叠字。
-                AnimatedContent(
-                    targetState = nav.tab,
-                    transitionSpec = {
-                        (fadeIn(tween(durationMillis = 200, delayMillis = 45)) +
-                            scaleIn(initialScale = 0.985f, animationSpec = tween(durationMillis = 220, delayMillis = 45))) togetherWith
-                            fadeOut(tween(durationMillis = 100))
-                    },
-                    label = "qingke-tab",
+                val pullEnabled = snapshot.session.loggedIn && snapshot.settings.pullToRefreshEnabled
+                val onShowWeekendChange: (Boolean) -> Unit = remember(repo) {
+                    { show -> repo.updateSettings { it.copy(showWeekend = show) } }
+                }
+                // 懒挂载保活切页：首次访问才挂载，切走后保留组合与滚动/分页状态，切回零冷构建卡顿。
+                KeepAliveTabHost(
+                    activeTab = nav.tab,
+                    visibleTabs = visibleTabs,
                 ) { tab ->
                 tabStates.SaveableStateProvider(tab.name) {
                     when (tab) {
                         TabDest.Today -> QingkeWideFrame {
-                        SyncPull(snapshot.session.loggedIn, busy, padding, onRefresh = pullSync) {
+                        SyncPull(pullEnabled, busy, padding, onRefresh = pullSync) {
                             key(calendarDay) {
                                 TodayScreen(snapshot, nav, padding, onSync = syncNow)
                             }
                         }
                         }
                         TabDest.Timetable -> QingkeWideFrame(fill = true) {
-                        SyncPull(snapshot.session.loggedIn, busy, padding, onRefresh = pullSync) {
+                        SyncPull(pullEnabled, busy, padding, onRefresh = pullSync) {
                             key(calendarDay) {
                                 TimetableScreen(
                                     snapshot, nav, padding,
                                     onSync = syncNow,
-                                    onShowWeekendChange = { show ->
-                                        repo.updateSettings { it.copy(showWeekend = show) }
-                                    },
+                                    onShowWeekendChange = onShowWeekendChange,
                                 )
                             }
                         }
                         }
                         TabDest.Grades -> QingkeWideFrame {
-                        SyncPull(snapshot.session.loggedIn, busy, padding, onRefresh = pullSync) {
+                        SyncPull(pullEnabled, busy, padding, onRefresh = pullSync) {
                             GradesScreen(snapshot, nav, padding)
                         }
                         }
                         TabDest.Jwxt -> QingkeWideFrame {
-                        SyncPull(snapshot.session.loggedIn, busy, padding, onRefresh = pullSync) {
+                        SyncPull(pullEnabled, busy, padding, onRefresh = pullSync) {
                             JwxtScreen(snapshot, nav, padding)
                         }
                         }
@@ -666,6 +672,14 @@ fun App() {
                             onToggleAutoSync = { on ->
                                 repo.updateSettings { it.copy(autoSyncOnStart = on) }
                                 toast(if (on) "已打开启动自动同步" else "已关闭启动自动同步")
+                            },
+                            onTogglePullToRefresh = { on ->
+                                repo.updateSettings { it.copy(pullToRefreshEnabled = on) }
+                                toast(if (on) "已开启下拉刷新同步" else "已关闭下拉刷新同步")
+                            },
+                            onUpdateAvatar = { uri ->
+                                repo.updateSettings { it.copy(avatarUri = uri) }
+                                toast(if (uri.isNotBlank()) "已更新头像" else "已恢复默认头像")
                             },
                             onToggleScheduleAdjust = { on ->
                                 repo.updateSettings { it.copy(autoPullScheduleAdjust = on) }
@@ -788,7 +802,13 @@ fun App() {
                             },
                             onPickCareTone = { tone ->
                                 repo.updateSettings { it.copy(careToneMode = tone) }
-                                toast(if (tone == cn.lazzyy.qingke.data.CARE_TONE_FUN) "已切为趣味整活贴士" else "已切为简洁正经贴士")
+                                toast(
+                                    when (tone) {
+                                        CARE_TONE_MESUGAKI -> "已切为毒舌杂鱼贴士"
+                                        CARE_TONE_FUN -> "已切为趣味整活贴士"
+                                        else -> "已切为简洁正经贴士"
+                                    },
+                                )
                             },
                         )
                         }
@@ -1321,6 +1341,69 @@ private fun routeTitle(route: Route): String = when (route) {
     is Route.Backup -> "备份与导出"
     is Route.CourseSearch -> "搜索课程"
     is Route.Tab -> "青课"
+}
+
+/**
+ * 懒挂载保活切页容器：
+ * - 首次访问某个 tab 时才挂载，不拖慢冷启动；
+ * - 切走后保留 Composition 与滚动/分页状态，再次切回零冷构建卡顿；
+ * - 自定义 Layout 仅测量与放置当前活跃 tab，隐藏页不参与测量、绘制、触摸与语义树；
+ * - 活跃页用纯 GPU 轻量透明度过渡（90ms），顺滑且不触发双页叠画。
+ */
+@Composable
+private fun KeepAliveTabHost(
+    activeTab: TabDest,
+    visibleTabs: List<TabDest>,
+    content: @Composable (TabDest) -> Unit,
+) {
+    val mounted = remember { mutableStateListOf<TabDest>() }
+    val effectiveTabs = if (activeTab in mounted) mounted else mounted + activeTab
+    SideEffect {
+        if (activeTab !in mounted) mounted.add(activeTab)
+    }
+    LaunchedEffect(visibleTabs, activeTab) {
+        mounted.removeAll { it != activeTab && it !in visibleTabs }
+    }
+    val fade = remember { Animatable(1f) }
+    var lastTab by remember { mutableStateOf(activeTab) }
+    LaunchedEffect(activeTab) {
+        if (activeTab != lastTab) {
+            lastTab = activeTab
+            fade.snapTo(0.88f)
+            fade.animateTo(1f, tween(durationMillis = 90))
+        }
+    }
+    val activeIndex = effectiveTabs.indexOf(activeTab)
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            for (tab in effectiveTabs) {
+                key(tab) {
+                    val isActive = tab == activeTab
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (isActive) {
+                                    Modifier.graphicsLayer { alpha = fade.value }
+                                } else {
+                                    Modifier.clearAndSetSemantics {}
+                                },
+                            ),
+                    ) {
+                        content(tab)
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val placeable = measurables.getOrNull(activeIndex)?.measure(constraints)
+        val width = placeable?.width ?: constraints.minWidth
+        val height = placeable?.height ?: constraints.minHeight
+        layout(width, height) {
+            placeable?.placeRelative(0, 0)
+        }
+    }
 }
 
 private val PullTexts = listOf("下拉同步", "松手同步", "正在同步", "同步好了")

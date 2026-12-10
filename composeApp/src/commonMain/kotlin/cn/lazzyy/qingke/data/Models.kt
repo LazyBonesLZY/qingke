@@ -265,6 +265,10 @@ data class AppSettings(
     val autoPullScheduleAdjust: Boolean = true,
     val autoCheckUpdate: Boolean = true,
     val autoSyncOnStart: Boolean = false,
+    /** 下拉手势同步开关：默认关闭，避免浏览列表时误触刷新。 */
+    val pullToRefreshEnabled: Boolean = false,
+    /** 「我的」页自定义头像路径（Android 存应用私有裁剪图路径，桌面端存文件路径）。 */
+    val avatarUri: String = "",
     val coursePickQueue: List<CoursePickTask> = emptyList(),
     /** 将定时选课与学校/登录通道/学号/学期绑定，绝不跨账号提交。 */
     val coursePickOwner: String = "",

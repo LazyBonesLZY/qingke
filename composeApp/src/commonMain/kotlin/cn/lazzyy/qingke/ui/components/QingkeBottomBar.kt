@@ -43,6 +43,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -341,7 +342,14 @@ fun QingkeBottomBar(
             .coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
     }
 
-    val dampedDrag = remember(animationScope, tabsCount, density, isLtr) {
+    // 常态与点击切页只跑 1 层背景模糊，不挂载离屏 tabsBackdrop 与放大镜折射着色器；
+    // 仅在用户按住并横向拖动切 tab 时激活液态放大镜，松手归位后立刻卸载。
+    val dragSlopPx = with(density) { 6.dp.toPx() }
+    var dragDistancePx by remember { mutableFloatStateOf(0f) }
+    var draggingLens by remember { mutableStateOf(false) }
+    var lensTail by remember { mutableStateOf(false) }
+
+    val dampedDrag = remember(animationScope, tabsCount, density, isLtr, dragSlopPx) {
         DampedDragAnimation(
             animationScope = animationScope,
             initialValue = selectedIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat(),
@@ -353,9 +361,13 @@ fun QingkeBottomBar(
                 position.x in 0f..totalWidthPx
             },
             onDragStarted = { position ->
+                dragDistancePx = 0f
+                draggingLens = false
                 updateValue(indexAt(position.x).toFloat())
             },
             onDragStopped = {
+                if (draggingLens) lensTail = true
+                draggingLens = false
                 val targetIndex = targetValue.roundToInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
                 val targetDest = itemsUpdated.getOrNull(targetIndex)?.first
                 if (currentIndex != targetIndex || targetDest != selectedUpdated) {
@@ -368,6 +380,8 @@ fun QingkeBottomBar(
                 }
             },
             onDragCancelled = {
+                if (draggingLens) lensTail = true
+                draggingLens = false
                 updateValue(currentIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat())
                 animationScope.launch {
                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
@@ -376,6 +390,11 @@ fun QingkeBottomBar(
             onDrag = { _, dragAmount ->
                 val w = tabWidthPxState.value
                 if (w > 0f && dragAmount.x != 0f) {
+                    dragDistancePx += abs(dragAmount.x)
+                    if (!draggingLens && dragDistancePx >= dragSlopPx) {
+                        draggingLens = true
+                        lensTail = true
+                    }
                     updateValue(
                         (targetValue + dragAmount.x / w * if (isLtr) 1f else -1f)
                             .coerceIn(0f, (tabsCount - 1).coerceAtLeast(0).toFloat()),
@@ -386,6 +405,15 @@ fun QingkeBottomBar(
                 }
             },
         )
+    }
+
+    val lensActive by remember(dampedDrag, floating, blurEnabled) {
+        derivedStateOf {
+            floating && blurEnabled && (draggingLens || (lensTail && dampedDrag.pressProgress > 0.005f))
+        }
+    }
+    LaunchedEffect(lensActive, draggingLens) {
+        if (!draggingLens && !lensActive) lensTail = false
     }
 
     LaunchedEffect(selectedIndex, tabsCount, items) {
@@ -437,13 +465,19 @@ fun QingkeBottomBar(
     val dockedShape = if (floating) pillShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val dockedContainer = MiuixTheme.colorScheme.surfaceContainer
 
-    val tabsContent: @Composable RowScope.() -> Unit = {
+    val renderTabs: @Composable RowScope.(highlightSelected: Boolean) -> Unit = { highlightSelected ->
         val tabScale = LocalIosTabScale.current
         items.forEachIndexed { index, item ->
+            val isSelected = hasSelected && index == currentIndex
+            val itemTint by animateColorAsState(
+                targetValue = if (highlightSelected && isSelected) accentColor else LocalContentColor.current,
+                animationSpec = QingkeMotion.colorSpring(),
+                label = "bar-tab-tint",
+            )
             Column(
                 modifier = Modifier
                     .semantics(mergeDescendants = true) {
-                        this.selected = index == currentIndex
+                        this.selected = isSelected
                         this.role = Role.Tab
                         onClick {
                             activateTab(index)
@@ -476,15 +510,17 @@ fun QingkeBottomBar(
                     modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
                     painter = rememberSymbolPainter(
                         item.second.first,
-                        weight = if (index == currentIndex) SymbolWeights.Medium else SymbolWeights.Regular,
+                        weight = if (isSelected) SymbolWeights.Medium else SymbolWeights.Regular,
                     ),
                     contentDescription = if (showLabels) null else item.second.second,
+                    tint = itemTint,
                 )
                 if (showLabels) {
                     Text(
                         text = item.second.second,
                         fontSize = Type.tiny,
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = if (highlightSelected && isSelected) FontWeight.Medium else FontWeight.Normal,
+                        color = itemTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -504,82 +540,120 @@ fun QingkeBottomBar(
             modifier = Modifier
                 .padding(bottom = bottomPaddingValue, start = barHorizontalPadding, end = barHorizontalPadding)
                 .then(if (floating) Modifier else Modifier.padding(top = 6.dp, bottom = 4.dp))
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .height(if (floating) 64.dp else 60.dp)
+                .onSizeChanged { coords ->
+                    totalWidthPx = coords.width.toFloat()
+                },
             contentAlignment = Alignment.CenterStart,
         ) {
+            // Layer 1：胶囊底层背景（常态与点击切页全栏仅 1 次 backdrop 模糊采样）
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { translationX = panelOffset }
+                    .then(
+                        if (floating) {
+                            Modifier.dropShadow(
+                                shape = pillShape,
+                                shadow = Shadow(
+                                    radius = 16.dp,
+                                    color = Color.Black,
+                                    alpha = if (dark) 0.28f else 0.05f,
+                                ),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(
+                        when {
+                            floating && blurEnabled -> Modifier
+                                .drawBackdrop(
+                                    backdrop = backdrop,
+                                    shape = { pillShape },
+                                    effects = {
+                                        padding = maxOf(padding, 28.dp.toPx())
+                                        vibrancy()
+                                        blur(4.dp.toPx(), 4.dp.toPx())
+                                        lens(
+                                            refractionHeight = 20.dp.toPx(),
+                                            refractionAmount = 20.dp.toPx(),
+                                        )
+                                    },
+                                    layerBlock = {
+                                        val width = size.width.coerceAtLeast(1f)
+                                        val s = lerp(1f, 1f + 16.dp.toPx() / width, dampedDrag.pressProgress)
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                                    onDrawSurface = { drawRect(containerColor) },
+                                )
+                                .edgeStroke(
+                                    shape = pillShape,
+                                    stroke = iosIndicatorEdgeStroke,
+                                    alpha = 0.75f,
+                                )
+                            floating -> Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (dark) Color(0xFF2C2C2C).copy(alpha = 0.92f)
+                                    else Color.White.copy(alpha = 0.92f),
+                                )
+                            else -> Modifier.clip(dockedShape)
+                        },
+                    )
+                    .then(interactiveHighlight.modifier),
+            )
+
+            // Layer 2：常态与点击切换指示胶囊（垫在图标下层，零着色器纯 GPU 位移与微弹）
+            if (!lensActive && tabWidthPx > 0f) {
+                val tabWidthDp = with(density) { tabWidthPx.toDp() }
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val progressOffset = dampedDrag.value * tabWidthPx
+                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
+                            val tapScale = lerp(1f, 1.04f, dampedDrag.pressProgress)
+                            scaleX = tapScale
+                            scaleY = tapScale
+                            alpha = indicatorVisibility
+                        }
+                        .clip(pillShape)
+                        .background(
+                            when {
+                                floating && blurEnabled ->
+                                    if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.56f)
+                                else -> accentColor.copy(alpha = if (dark) 0.22f else 0.14f)
+                            },
+                        )
+                        .height(if (floating) 56.dp else 52.dp)
+                        .width(tabWidthDp),
+                )
+            }
+
+            // Layer 3：前景标签行（直接显示在静态指示胶囊之上，图标文字锐利不泛白）
             CompositionLocalProvider(LocalContentColor provides tabContentColor) {
                 Row(
                     modifier = Modifier
+                        .matchParentSize()
                         .selectableGroup()
-                        .onSizeChanged { coords ->
-                            totalWidthPx = coords.width.toFloat()
-                        }
                         .graphicsLayer { translationX = panelOffset }
-                        .then(
-                            if (floating) {
-                                Modifier.dropShadow(
-                                    shape = pillShape,
-                                    shadow = Shadow(
-                                        radius = 16.dp,
-                                        color = Color.Black,
-                                        alpha = if (dark) 0.28f else 0.05f,
-                                    ),
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .then(
-                            when {
-                                floating && blurEnabled -> Modifier
-                                    .drawBackdrop(
-                                        backdrop = backdrop,
-                                        shape = { pillShape },
-                                        effects = {
-                                            padding = maxOf(padding, 28.dp.toPx())
-                                            vibrancy()
-                                            blur(4.dp.toPx(), 4.dp.toPx())
-                                            lens(
-                                                refractionHeight = 20.dp.toPx(),
-                                                refractionAmount = 20.dp.toPx(),
-                                            )
-                                        },
-                                        layerBlock = {
-                                            val width = size.width.coerceAtLeast(1f)
-                                            val s = lerp(1f, 1f + 16.dp.toPx() / width, dampedDrag.pressProgress)
-                                            scaleX = s
-                                            scaleY = s
-                                        },
-                                        onDrawSurface = { drawRect(containerColor) },
-                                    )
-                                    .edgeStroke(
-                                        shape = pillShape,
-                                        stroke = iosIndicatorEdgeStroke,
-                                        alpha = 0.75f,
-                                    )
-                                floating -> Modifier
-                                    .clip(pillShape)
-                                    .background(
-                                        if (dark) Color(0xFF2C2C2C).copy(alpha = 0.92f)
-                                        else Color.White.copy(alpha = 0.92f),
-                                    )
-                                else -> Modifier.clip(dockedShape)
-                            },
-                        )
-                        .then(interactiveHighlight.modifier)
                         .then(interactiveHighlight.gestureModifier)
                         .then(dampedDrag.modifier)
-                        .height(if (floating) 64.dp else 60.dp)
                         .then(
                             if (floating) Modifier.padding(4.dp)
                             else Modifier.padding(horizontal = 4.dp),
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    content = tabsContent,
-                )
+                ) {
+                    renderTabs(!lensActive)
+                }
             }
 
-            if (floating && blurEnabled) {
+            // Layer 4：横向拖动期间临时启用液态折射放大镜（常态与点击切换完全跳过）
+            if (lensActive && tabWidthPx > 0f) {
                 CompositionLocalProvider(
                     LocalIosTabScale provides { lerp(1f, 1.2f, dampedDrag.pressProgress) },
                     LocalContentColor provides accentColor,
@@ -604,18 +678,24 @@ fun QingkeBottomBar(
                                 onDrawSurface = { drawRect(containerColor) },
                             )
                             .then(interactiveHighlight.modifier)
+                            .fillMaxWidth()
                             .height(56.dp)
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        content = tabsContent,
-                    )
+                    ) {
+                        renderTabs(false)
+                    }
                 }
-            }
 
-            if (tabWidthPx > 0f) {
                 val tabWidthDp = with(density) { tabWidthPx.toDp() }
-                val indicatorBg = if (floating && blurEnabled) {
-                    Modifier
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val progressOffset = dampedDrag.value * tabWidthPx
+                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
+                            alpha = indicatorVisibility
+                        }
                         .drawBackdrop(
                             backdrop = combinedBackdrop,
                             shape = { pillShape },
@@ -647,40 +727,19 @@ fun QingkeBottomBar(
                             stroke = { iosIndicatorEdgeStroke },
                             alpha = { dampedDrag.pressProgress },
                         )
-                } else {
-                    // docked 或关闭模糊：轻量 accent 胶囊，不做 backdrop 采样
-                    Modifier
-                        .clip(pillShape)
-                        .background(accentColor.copy(alpha = if (dark) 0.22f else 0.14f))
-                }
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            val progressOffset = dampedDrag.value * tabWidthPx
-                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                            alpha = indicatorVisibility
-                        }
-                        .then(indicatorBg)
-                        .then(
-                            if (floating) {
-                                Modifier.innerShadow(shape = pillShape) {
-                                    val p = dampedDrag.pressProgress
-                                    if (p <= 0.001f) {
-                                        null
-                                    } else {
-                                        InnerShadow(
-                                            radius = 8.dp * p,
-                                            color = Color.Black.copy(alpha = 0.15f),
-                                            alpha = p,
-                                        )
-                                    }
-                                }
+                        .innerShadow(shape = pillShape) {
+                            val p = dampedDrag.pressProgress
+                            if (p <= 0.001f) {
+                                null
                             } else {
-                                Modifier
-                            },
-                        )
-                        .height(if (floating) 56.dp else 52.dp)
+                                InnerShadow(
+                                    radius = 8.dp * p,
+                                    color = Color.Black.copy(alpha = 0.15f),
+                                    alpha = p,
+                                )
+                            }
+                        }
+                        .height(56.dp)
                         .width(tabWidthDp),
                 )
             }

@@ -20,6 +20,14 @@ expect fun QingkeBackgroundPickerButton(
 @Composable
 expect fun rememberQingkeBackgroundImage(source: String): ImageBitmap?
 
+/** 跨平台选择一张自定义头像图片；Android 会异步居中裁剪压缩到私有目录以防权限失效与卡顿。 */
+@Composable
+expect fun rememberQingkeAvatarPicker(onPicked: (String) -> Unit): () -> Unit
+
+/** 异步加载用户自定义头像；为空或读取失败时返回 null。 */
+@Composable
+expect fun rememberQingkeAvatarImage(source: String): ImageBitmap?
+
 /**
  * 应用回到前台时回调一次。
  *

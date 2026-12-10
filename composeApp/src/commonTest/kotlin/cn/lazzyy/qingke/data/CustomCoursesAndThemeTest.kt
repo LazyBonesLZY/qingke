@@ -77,6 +77,8 @@ class CustomCoursesAndThemeTest {
         assertEquals(COURSE_STYLE_FROSTED, decoded.resolvedCourseCardStyle())
         assertEquals(LIVE_CHIP_COUNTDOWN, decoded.resolvedLiveChipMode())
         assertTrue(decoded.liveDuringClass)
+        assertFalse(decoded.pullToRefreshEnabled)
+        assertEquals("", decoded.avatarUri)
         assertEquals(emptyList(), decoded.customSlots)
 
         val extreme = decoded.copy(

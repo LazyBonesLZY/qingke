@@ -111,6 +111,72 @@ actual fun rememberQingkeBackgroundImage(source: String): ImageBitmap? {
     return image
 }
 
+@Composable
+actual fun rememberQingkeAvatarPicker(onPicked: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val callback by rememberUpdatedState(onPicked)
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val savedPath = withContext(Dispatchers.IO) { saveCroppedAvatar(context, uri) }
+            if (!savedPath.isNullOrBlank()) callback(savedPath)
+        }
+    }
+    return {
+        ignoreRequestFailure { launcher.launch(arrayOf("image/*")) }
+    }
+}
+
+@Composable
+actual fun rememberQingkeAvatarImage(source: String): ImageBitmap? {
+    val context = LocalContext.current
+    val image by androidx.compose.runtime.produceState<ImageBitmap?>(null, source) {
+        value = if (source.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { loadAvatarBitmap(context, source)?.asImageBitmap() }
+        }
+    }
+    return image
+}
+
+private fun saveCroppedAvatar(context: android.content.Context, uri: Uri): String? = runCatching {
+    val raw = decodeSampled(context, uri, maxSide = 640) ?: return@runCatching null
+    val side = minOf(raw.width, raw.height).coerceAtLeast(1)
+    val left = (raw.width - side) / 2
+    val top = (raw.height - side) / 2
+    val square = Bitmap.createBitmap(raw, left, top, side, side)
+    val targetSide = minOf(side, 320)
+    val scaled = if (side > targetSide) {
+        Bitmap.createScaledBitmap(square, targetSide, targetSide, true)
+    } else {
+        square
+    }
+    if (square !== raw && square !== scaled) square.recycle()
+    if (raw !== scaled) raw.recycle()
+    val dir = java.io.File(context.filesDir, "avatars").apply { mkdirs() }
+    val outFile = java.io.File(dir, "avatar_${System.currentTimeMillis()}.jpg")
+    outFile.outputStream().use { out ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
+    }
+    scaled.recycle()
+    // 清理旧头像文件，避免私有目录堆积
+    dir.listFiles()?.filter { it.name != outFile.name }?.forEach { ignoreRequestFailure { it.delete() } }
+    outFile.absolutePath
+}.getOrNull()
+
+private fun loadAvatarBitmap(context: android.content.Context, source: String): Bitmap? = runCatching {
+    val file = java.io.File(source)
+    if (file.isFile) {
+        BitmapFactory.decodeFile(file.absolutePath)
+    } else {
+        decodeSampled(context, Uri.parse(source), maxSide = 384)
+    }
+}.getOrNull()
+
 private fun loadBackground(context: android.content.Context, source: String): ImageBitmap? =
     runCatching {
         val bitmap = when (source) {
@@ -124,13 +190,13 @@ private fun loadBackground(context: android.content.Context, source: String): Im
  * 相册原图常有一两千万像素，原样解出来是几十 MB 的位图，老机器直接 OOM。
  * 按屏幕降采样（2 的幂），解出来仍然盖得满整屏，横竖屏都够。
  */
-private fun decodeSampled(context: android.content.Context, uri: Uri): Bitmap? {
+private fun decodeSampled(context: android.content.Context, uri: Uri, maxSide: Int? = null): Bitmap? {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     val metrics = context.resources.displayMetrics
-    val needShort = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
-    val needLong = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+    val needShort = (maxSide ?: minOf(metrics.widthPixels, metrics.heightPixels)).coerceAtLeast(1)
+    val needLong = (maxSide ?: maxOf(metrics.widthPixels, metrics.heightPixels)).coerceAtLeast(1)
     val haveShort = minOf(bounds.outWidth, bounds.outHeight)
     val haveLong = maxOf(bounds.outWidth, bounds.outHeight)
     var sample = 1

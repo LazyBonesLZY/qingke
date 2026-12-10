@@ -52,6 +52,30 @@ actual fun rememberQingkeBackgroundImage(source: String): ImageBitmap? = remembe
     }.getOrNull()
 }
 
+@Composable
+actual fun rememberQingkeAvatarPicker(onPicked: (String) -> Unit): () -> Unit {
+    val callback by rememberUpdatedState(onPicked)
+    return {
+        val chooser = JFileChooser().apply {
+            dialogTitle = "选择头像"
+            fileFilter = FileNameExtensionFilter("图片文件", "png", "jpg", "jpeg", "webp", "bmp")
+        }
+        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            chooser.selectedFile?.absolutePath?.let(callback)
+        }
+    }
+}
+
+@Composable
+actual fun rememberQingkeAvatarImage(source: String): ImageBitmap? = remember(source) {
+    if (source.isBlank()) return@remember null
+    runCatching {
+        val file = File(source)
+        if (!file.isFile) return@runCatching null
+        decodeImageBytes(file.readBytes())
+    }.getOrNull()
+}
+
 /** 桌面端没有前后台概念，空实现。 */
 @Composable
 actual fun QingkeOnResume(onResume: () -> Unit) = Unit

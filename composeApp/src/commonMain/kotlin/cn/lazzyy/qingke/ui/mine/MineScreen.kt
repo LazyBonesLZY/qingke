@@ -3,6 +3,7 @@ package cn.lazzyy.qingke.ui.mine
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.rememberQingkeAvatarImage
+import cn.lazzyy.qingke.rememberQingkeAvatarPicker
 import cn.lazzyy.qingke.data.APP_VERSION_CODE
 import cn.lazzyy.qingke.data.APP_VERSION_NAME
 import cn.lazzyy.qingke.data.AppSnapshot
@@ -94,7 +99,6 @@ import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
-import cn.lazzyy.qingke.ui.components.ScrollText
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -117,6 +121,9 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTextField
@@ -186,6 +193,8 @@ fun MineScreen(
     onLogin: (String, String, String) -> Unit,
     onSync: () -> Unit,
     onToggleAutoSync: (Boolean) -> Unit = {},
+    onTogglePullToRefresh: (Boolean) -> Unit = {},
+    onUpdateAvatar: (String) -> Unit = {},
     onToggleScheduleAdjust: (Boolean) -> Unit = {},
     onToggleRemind: (Boolean) -> Unit,
     onPickRemindLead: (Int) -> Unit,
@@ -225,6 +234,9 @@ fun MineScreen(
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmSchool by remember { mutableStateOf<School?>(null) }
     var confirmGzusLogin by remember { mutableStateOf<String?>(null) }
+    var showAvatarDialog by remember { mutableStateOf(false) }
+    val pickAvatar = rememberQingkeAvatarPicker(onPicked = onUpdateAvatar)
+    val avatarImage = rememberQingkeAvatarImage(snapshot.settings.avatarUri)
     val selected = snapshot.school()
     val school = snapshot.resolved()
     val hasLocalData = snapshot.session.loggedIn || snapshot.hasTimetable
@@ -256,8 +268,12 @@ fun MineScreen(
                 className = snapshot.profile.className,
                 major = snapshot.profile.major,
                 campus = snapshot.profile.campus,
+                avatar = avatarImage,
                 sync = formatSync(snapshot.session.lastSyncAt),
                 busy = busy,
+                onAvatarClick = {
+                    if (snapshot.settings.avatarUri.isNotBlank()) showAvatarDialog = true else pickAvatar()
+                },
                 onSync = onSync,
             )
         }
@@ -324,6 +340,13 @@ fun MineScreen(
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.AccountsSync, Color(0xFF17A2BA)) },
                     checked = snapshot.settings.autoSyncOnStart,
                     onCheckedChange = onToggleAutoSync,
+                )
+                SwitchPreference(
+                    title = "下拉刷新同步",
+                    summary = if (snapshot.settings.pullToRefreshEnabled) "在首页、课表、成绩与服务页下拉触发同步" else "已关闭，防止浏览列表时误触刷新",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Refresh, Color(0xFF3482FF)) },
+                    checked = snapshot.settings.pullToRefreshEnabled,
+                    onCheckedChange = onTogglePullToRefresh,
                 )
             }
         }
@@ -531,6 +554,36 @@ fun MineScreen(
             onConfirm = { onSelectGzusLogin(next) },
             onDismiss = { confirmGzusLogin = null },
         )
+    }
+    GlassDialog(
+        show = showAvatarDialog,
+        backdrop = LocalQingkeGlassBackdrop.current,
+        title = "自定义头像",
+        summary = "选择相册照片作为个人头像，或恢复默认图标。",
+        onDismissRequest = { showAvatarDialog = false },
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            GlassDialogButton(
+                onClick = {
+                    showAvatarDialog = false
+                    onUpdateAvatar("")
+                },
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Destructive,
+            ) {
+                Text("恢复默认", maxLines = 1)
+            }
+            GlassDialogButton(
+                onClick = {
+                    showAvatarDialog = false
+                    pickAvatar()
+                },
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+            ) {
+                Text("更换头像", maxLines = 1)
+            }
+        }
     }
 }
 
@@ -1395,8 +1448,8 @@ private fun UpdateBlock(
 }
 
 /**
- * 简洁自然的学生身份卡：单卡承载姓名、学校标签、可横向平滑滚动的专业班级与学号校区，
- * 以及原生 Miuix 同步按钮，避免生硬分块与长文本截断。
+ * 清爽自然的学生身份卡：支持点击自定义头像（未设置时展示清爽图标徽章，不再显示生硬姓氏），
+ * 下方采用整齐对齐的键值对行展示学号、教学班、专业与校区，长名称自然换行不截断。
  */
 @Composable
 private fun AccountHeader(
@@ -1406,22 +1459,21 @@ private fun AccountHeader(
     className: String,
     major: String,
     campus: String,
+    avatar: ImageBitmap?,
     sync: String,
     busy: Boolean,
+    onAvatarClick: () -> Unit,
     onSync: () -> Unit,
 ) {
     val dark = LocalQingkeDark.current
     val primary = MiuixTheme.colorScheme.primary
     val shape = Radius.squircle(GlassCardDefaults.CornerRadius)
-    val majorClassLine = listOf(major, className)
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .distinct()
-        .joinToString(" · ")
-    val idCampusLine = listOf(studentId, campus)
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
+    val rows = listOf(
+        "学号" to studentId.trim(),
+        "教学班" to className.trim(),
+        "专业" to major.trim(),
+        "校区" to campus.trim(),
+    ).filter { it.second.isNotBlank() }
 
     GlassCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
         Column(
@@ -1431,7 +1483,7 @@ private fun AccountHeader(
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            primary.copy(alpha = if (dark) 0.14f else 0.08f),
+                            primary.copy(alpha = if (dark) 0.10f else 0.06f),
                             Color.Transparent,
                         ),
                     ),
@@ -1440,57 +1492,110 @@ private fun AccountHeader(
                     shape = shape,
                     dark = dark,
                     size = GlassEdgeSize.Middle,
-                    alpha = if (dark) 0.65f else 0.45f,
+                    alpha = if (dark) 0.58f else 0.42f,
                     lightOutlineHint = primary.copy(alpha = 0.12f),
                 ),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(Inset.card),
+                modifier = Modifier.fillMaxWidth().padding(start = Inset.page, end = Inset.page, top = Space.l, bottom = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SettingsIconBadge(
-                    symbol = MiuixIcons.Symbol.EducationTraining,
-                    tint = primary,
-                    size = 44.dp,
-                    iconSize = 24.dp,
-                )
-                Spacer(Modifier.width(Space.m))
-                Column(Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.s),
-                    ) {
-                        Text(
-                            name,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MiuixTheme.textStyles.title3,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(onClick = onAvatarClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (avatar != null) {
+                        Image(
+                            bitmap = avatar,
+                            contentDescription = "自定义头像，点击更换",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .border(1.dp, primary.copy(alpha = 0.35f), CircleShape),
+                            contentScale = ContentScale.Crop,
                         )
-                        if (schoolLabel.isNotBlank()) {
-                            StatusTag(schoolLabel)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(primary.copy(alpha = if (dark) 0.18f else 0.12f))
+                                .border(0.75.dp, primary.copy(alpha = if (dark) 0.28f else 0.18f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.EducationTraining),
+                                contentDescription = "点击自定义头像",
+                                modifier = Modifier.size(24.dp),
+                                tint = primary,
+                            )
                         }
                     }
-                    if (majorClassLine.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        ScrollText(
-                            majorClassLine,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.84f),
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.surfaceContainer)
+                            .border(0.75.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
+                            contentDescription = null,
+                            modifier = Modifier.size(9.dp),
+                            tint = Tone.muted(),
                         )
                     }
-                    if (idCampusLine.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        ScrollText(
-                            idCampusLine,
+                }
+                Spacer(Modifier.width(Space.m))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    Text(
+                        name,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MiuixTheme.textStyles.title3,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (schoolLabel.isNotBlank()) {
+                        StatusTag(schoolLabel)
+                    }
+                }
+            }
+            if (rows.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = Inset.page, end = Inset.page, bottom = Space.m),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs + 2.dp),
+                ) {
+                    rows.forEach { (label, value) ->
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = Tone.muted(),
-                        )
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                label,
+                                modifier = Modifier.width(56.dp),
+                                style = MiuixTheme.textStyles.body2,
+                                color = Tone.muted(),
+                                maxLines = 1,
+                            )
+                            Text(
+                                value,
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.90f),
+                            )
+                        }
                     }
                 }
             }

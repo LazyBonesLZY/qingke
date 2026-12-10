@@ -31,7 +31,7 @@ kotlin {
     }
 
     android {
-        namespace = "cn.edu.gzus.qingke.shared"
+        namespace = "cn.lazzyy.qingke.shared"
         compileSdk {
             version = release(37) {
                 minorApiLevel = 2
@@ -89,7 +89,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "cn.edu.gzus.qingke.MainKt"
+        mainClass = "cn.lazzyy.qingke.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "qingke"

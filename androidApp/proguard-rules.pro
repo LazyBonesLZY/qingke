@@ -1,6 +1,6 @@
 -keepattributes *Annotation*, InnerClasses, Signature, Exceptions
--keep class cn.edu.gzus.qingke.data.** { *; }
--keepclassmembers class cn.edu.gzus.qingke.data.** { *; }
+-keep class cn.lazzyy.qingke.data.** { *; }
+-keepclassmembers class cn.lazzyy.qingke.data.** { *; }
 -dontwarn kotlinx.serialization.**
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
@@ -15,4 +15,4 @@
 -dontwarn kotlinx.datetime.**
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
--keep class cn.edu.gzus.qingke.widget.** { *; }
+-keep class cn.lazzyy.qingke.widget.** { *; }

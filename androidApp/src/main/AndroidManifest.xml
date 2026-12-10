@@ -32,7 +32,7 @@
     </queries>
 
     <application
-        android:name="cn.edu.gzus.qingke.QingkeApp"
+        android:name="cn.lazzyy.qingke.QingkeApp"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -44,15 +44,15 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false">
         <meta-data android:name="IntelligentIntentConfig" android:value="assets/intelligent_intent_config.json" />
-        <meta-data android:name="cn.edu.gzus.qingke.HYPER_ISLAND_APPROVED_BUSINESS" android:value="@string/qingke_hyperos_business" />
-        <meta-data android:name="cn.edu.gzus.qingke.OPPO_FLUID_CLOUD_INTENT_NAME" android:value="${qingkeOppoIntentName}" />
-        <meta-data android:name="cn.edu.gzus.qingke.OPPO_FLUID_CLOUD_INTENT_VERSION" android:value="${qingkeOppoIntentVersion}" />
-        <meta-data android:name="cn.edu.gzus.qingke.OPPO_FLUID_CLOUD_SERVICE_IDS" android:value="${qingkeOppoServiceIds}" />
-        <meta-data android:name="cn.edu.gzus.qingke.OPPO_MILESTONE_UPCOMING" android:value="${qingkeOppoMilestoneUpcoming}" />
-        <meta-data android:name="cn.edu.gzus.qingke.OPPO_MILESTONE_ONGOING" android:value="${qingkeOppoMilestoneOngoing}" />
-        <meta-data android:name="cn.edu.gzus.qingke.OPPO_MILESTONE_ENDED" android:value="${qingkeOppoMilestoneEnded}" />
+        <meta-data android:name="cn.lazzyy.qingke.HYPER_ISLAND_APPROVED_BUSINESS" android:value="@string/qingke_hyperos_business" />
+        <meta-data android:name="cn.lazzyy.qingke.OPPO_FLUID_CLOUD_INTENT_NAME" android:value="${qingkeOppoIntentName}" />
+        <meta-data android:name="cn.lazzyy.qingke.OPPO_FLUID_CLOUD_INTENT_VERSION" android:value="${qingkeOppoIntentVersion}" />
+        <meta-data android:name="cn.lazzyy.qingke.OPPO_FLUID_CLOUD_SERVICE_IDS" android:value="${qingkeOppoServiceIds}" />
+        <meta-data android:name="cn.lazzyy.qingke.OPPO_MILESTONE_UPCOMING" android:value="${qingkeOppoMilestoneUpcoming}" />
+        <meta-data android:name="cn.lazzyy.qingke.OPPO_MILESTONE_ONGOING" android:value="${qingkeOppoMilestoneOngoing}" />
+        <meta-data android:name="cn.lazzyy.qingke.OPPO_MILESTONE_ENDED" android:value="${qingkeOppoMilestoneEnded}" />
         <activity
-            android:name="cn.edu.gzus.qingke.MainActivity"
+            android:name="cn.lazzyy.qingke.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize"
@@ -63,22 +63,22 @@
             </intent-filter>
         </activity>
         <activity
-            android:name="cn.edu.gzus.qingke.JwxtWebActivity"
+            android:name="cn.lazzyy.qingke.JwxtWebActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Qingke" />
         <receiver
-            android:name="cn.edu.gzus.qingke.LiveDismissReceiver"
+            android:name="cn.lazzyy.qingke.LiveDismissReceiver"
             android:exported="false" />
         <receiver
-            android:name="cn.edu.gzus.qingke.LiveTickReceiver"
+            android:name="cn.lazzyy.qingke.LiveTickReceiver"
             android:exported="false" />
         <receiver
-            android:name="cn.edu.gzus.qingke.TomorrowReminderReceiver"
+            android:name="cn.lazzyy.qingke.TomorrowReminderReceiver"
             android:exported="false" />
         <!-- Active only during a reminder window; minute and stage updates share one timer. -->
         <service
-            android:name="cn.edu.gzus.qingke.LiveForegroundService"
+            android:name="cn.lazzyy.qingke.LiveForegroundService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -86,10 +86,10 @@
                 android:value="保持上课进度通知与胶囊倒计时按分钟刷新" />
         </service>
         <receiver
-            android:name="cn.edu.gzus.qingke.widget.WidgetTickReceiver"
+            android:name="cn.lazzyy.qingke.widget.WidgetTickReceiver"
             android:exported="false" />
         <receiver
-            android:name="cn.edu.gzus.qingke.widget.WidgetClockReceiver"
+            android:name="cn.lazzyy.qingke.widget.WidgetClockReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -99,7 +99,7 @@
             </intent-filter>
         </receiver>
         <receiver
-            android:name="cn.edu.gzus.qingke.widget.DayWidgetReceiver"
+            android:name="cn.lazzyy.qingke.widget.DayWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_day_name">
             <intent-filter>
@@ -110,7 +110,7 @@
                 android:resource="@xml/widget_day_info" />
         </receiver>
         <receiver
-            android:name="cn.edu.gzus.qingke.widget.WeekWidgetReceiver"
+            android:name="cn.lazzyy.qingke.widget.WeekWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_week_name">
             <intent-filter>
@@ -121,7 +121,7 @@
                 android:resource="@xml/widget_week_info" />
         </receiver>
         <receiver
-            android:name="cn.edu.gzus.qingke.widget.SquareWidgetReceiver"
+            android:name="cn.lazzyy.qingke.widget.SquareWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_square_name">
             <intent-filter>
@@ -132,7 +132,7 @@
                 android:resource="@xml/widget_square_info" />
         </receiver>
         <receiver
-            android:name="cn.edu.gzus.qingke.widget.MonthWidgetReceiver"
+            android:name="cn.lazzyy.qingke.widget.MonthWidgetReceiver"
             android:exported="true"
             android:label="@string/widget_month_name">
             <intent-filter>
@@ -143,7 +143,7 @@
                 android:resource="@xml/widget_month_info" />
         </receiver>
         <activity
-            android:name="cn.edu.gzus.qingke.widget.WidgetConfigActivity"
+            android:name="cn.lazzyy.qingke.widget.WidgetConfigActivity"
             android:exported="true"
             android:theme="@style/Theme.Qingke">
             <intent-filter>

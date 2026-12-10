@@ -33,7 +33,7 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "cn.edu.gzus.qingke"
+    namespace = "cn.lazzyy.qingke"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -41,7 +41,7 @@ android {
     }
     buildFeatures { resValues = true }
     defaultConfig {
-        applicationId = "cn.edu.gzus.qingke"
+        applicationId = "cn.lazzyy.qingke"
         minSdk = 26
         targetSdk = 36
         versionCode = 91

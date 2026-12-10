@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:configure="cn.edu.gzus.qingke.widget.WidgetConfigActivity"
+    android:configure="cn.lazzyy.qingke.widget.WidgetConfigActivity"
     android:description="@string/widget_square_desc"
     android:initialLayout="@layout/qingke_widget"
     android:minHeight="40dp"

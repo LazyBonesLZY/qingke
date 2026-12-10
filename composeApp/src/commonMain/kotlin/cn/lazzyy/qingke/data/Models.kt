@@ -1,0 +1,855 @@
+package cn.lazzyy.qingke.data
+
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class StudentProfile(
+    val name: String = "",
+    val studentId: String = "",
+    val studentKey: String = "",
+    val className: String = "",
+    val major: String = "",
+    val campus: String = "",
+    val yearName: String = "",
+    val termCode: String = "3",
+    val yearCode: String = "2026",
+    val termLabel: String = "",
+    /**
+     * 同步时从教务课表页抄下来的节次时间：键是节次块标签（如 "1-2"），值是 "HH:mm-HH:mm"。
+     * 优先级低于用户在「节次时间」里的手动覆盖。
+     */
+    val periodTimes: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class LessonSlot(
+    val courseId: String,
+    val courseName: String,
+    val credit: String,
+    val teacher: String,
+    val room: String,
+    val building: String = "",
+    val campus: String = "",
+    val weekday: Int,
+    val weekdayName: String,
+    val period: String,
+    val periodLabel: String,
+    val weeks: String,
+    val className: String = "",
+    val classId: String = "",
+    val category: String = "",
+    val required: String = "",
+    val assess: String = "",
+    val teachMode: String = "",
+    val hours: String = "",
+)
+
+@Serializable
+data class PracticeCourse(
+    val name: String,
+    val weeks: String,
+    val teacher: String,
+    val note: String = "",
+)
+
+@Serializable
+data class GradeItem(
+    val courseId: String,
+    val courseName: String,
+    val credit: String,
+    val score: String = "",
+    val gpa: String = "",
+    val term: String = "",
+    val assess: String = "",
+)
+
+@Serializable
+data class ExamItem(
+    val courseName: String,
+    val time: String,
+    val room: String,
+    val seat: String = "",
+    val status: String = "未安排",
+)
+
+@Serializable
+sealed class NoticePart {
+    @Serializable
+    @kotlinx.serialization.SerialName("text")
+    data class Text(val text: String = "") : NoticePart()
+
+    @Serializable
+    @kotlinx.serialization.SerialName("table")
+    data class Table(
+        val headers: List<String> = emptyList(),
+        val rows: List<List<String>> = emptyList(),
+    ) : NoticePart()
+}
+
+@Serializable
+data class NoticeItem(
+    val id: String,
+    val title: String,
+    val date: String = "",
+    val category: String = "",
+    val pinned: Boolean = false,
+    val isNew: Boolean = false,
+    val publisher: String = "",
+    val content: String = "",
+    val parts: List<NoticePart> = emptyList(),
+) {
+    fun bodyParts(): List<NoticePart> =
+        parts.ifEmpty { if (content.isBlank()) emptyList() else listOf(NoticePart.Text(content)) }
+}
+
+@Serializable
+data class FreeRoom(
+    val name: String,
+    val building: String,
+    val campus: String,
+    val capacity: String = "",
+    val type: String = "",
+)
+
+@Serializable
+data class TermCalendar(
+    val yearCode: String = "",
+    val termCode: String = "",
+    val currentWeek: Int = 0,
+    val termStart: String = "",
+    val weekCount: Int = 0,
+)
+
+val RemindLeadMinutes = listOf(5, 10, 15, 20, 30, 45, 60)
+const val DefaultRemindLeadMinutes = 20
+const val LIVE_CHIP_COUNTDOWN = "countdown"
+const val LIVE_CHIP_COURSE = "course"
+const val LIVE_CHIP_ROOM = "room"
+const val QUIET_MODE_SILENT = "silent"
+const val QUIET_MODE_VIBRATE = "vibrate"
+const val GZUS_LOGIN_JWXT = "jwxt"
+const val GZUS_LOGIN_CAS = "cas"
+const val THEME_SYSTEM = "system"
+const val THEME_LIGHT = "light"
+const val THEME_DARK = "dark"
+const val BACKGROUND_SYSTEM = "system"
+const val BACKGROUND_WALLPAPER = "wallpaper"
+const val BACKGROUND_CUSTOM = "custom"
+const val JIANGMEN_WATER_PRICE = 1.7
+const val JIANGMEN_ELECTRIC_PRICE = 0.629
+const val GZUS_AREA_GUANGZHOU = "81"
+const val UTILITY_LOW_POWER = 10.0
+const val UTILITY_LOW_WATER = 1.0
+
+/** 正方学年代码：9 月到次年 1 月是上学期（xqm=3），2 月到 7 月是下学期（xqm=12）。 */
+fun defaultZfYearCode(today: LocalDate = nowDateTime().date): String =
+    (if (today.monthNumber >= 8) today.year else today.year - 1).toString()
+
+fun defaultZfTermCode(today: LocalDate = nowDateTime().date): String =
+    if (today.monthNumber >= 8 || today.monthNumber <= 1) "3" else "12"
+
+@Serializable
+data class AppSettings(
+    val remindBeforeClass: Boolean = true,
+    /** 上课实时通知总开关：关闭后不显示胶囊/课程通知，并停止后台刷新。 */
+    val liveCountdownEnabled: Boolean = true,
+    /** 一次性迁移标记，见 AppRepository.load()。落盘后就不再强制改用户的手动选择。 */
+    val liveCountdownMigrated: Boolean = false,
+    /** 流体云/实况胶囊课前展示文案：countdown 倒计时、course 课程名、room 教室名。 */
+    val liveChipMode: String = LIVE_CHIP_COUNTDOWN,
+    /** 上课中继续保留流体云/实况进度卡片；关闭后仅课前提醒，上课后自动收起。 */
+    val liveDuringClass: Boolean = true,
+    /** 上课期间自动静音或仅振动，下课后自动恢复课前系统状态。 */
+    val classQuietEnabled: Boolean = false,
+    /** 上课自动静音模式：silent 静音、vibrate 仅振动。 */
+    val classQuietMode: String = QUIET_MODE_SILENT,
+    /** 已授勿扰权限时，上课期间同步切到优先勿扰并在下课后自动恢复。 */
+    val classQuietDnd: Boolean = false,
+    /** 上课期间将媒体音量调至 0，下课后按课前音量恢复（不覆盖用户手动调节）。 */
+    val classQuietMuteMedia: Boolean = false,
+    val darkModeFollowSystem: Boolean = false,
+    /** 外观模式：system 跟随系统、light 浅色、dark 深色。 */
+    val themeMode: String = THEME_SYSTEM,
+    /** 是否启用系统莫奈动态取色（Android 12+ 生效）。 */
+    val useMonet: Boolean = false,
+    val backgroundMode: String = BACKGROUND_SYSTEM,
+    val backgroundImageUri: String = "",
+    /** 壁纸/自定义图片高斯模糊半径（dp，0~24）。 */
+    val wallpaperBlur: Float = 0f,
+    /** 壁纸/自定义图片遮罩浓度（0~0.6），越高文字越清晰。 */
+    val wallpaperDim: Float = 0.20f,
+    val blurEnabled: Boolean = true,
+    val floatingBottomBar: Boolean = true,
+    val compactTimetable: Boolean = true,
+    /** 周课表默认只显示周一到周五；用户可以随时展开周末，此选项会持久化。 */
+    val showWeekend: Boolean = false,
+    /** 课程色块圆角半径（dp，4~14）。 */
+    val courseCornerRadius: Float = 8f,
+    /** 用户手动添加的自定义课程，独立于教务同步课表，不会在同步时被覆盖。 */
+    val customSlots: List<LessonSlot> = emptyList(),
+    /** 首页轻提示：换教室、临近考试、课程较满时才出现；不产生通知和网络请求。 */
+    val dailyCareEnabled: Boolean = true,
+    /** 独立于 Live 课程通知，每晚北京时间 20:30 提醒明日课程。 */
+    val tomorrowReminderEnabled: Boolean = false,
+    /** 界面整体缩放，0.7~1.4，越界由 QingkeTheme 夹紧。 */
+    val uiScale: Float = 1f,
+    /** 课程色块自定义底色，空串表示跟随系统配色。 */
+    val courseTintHex: String = "",
+    /** 课程色块自定义底色的透明度，1f 为不透明。 */
+    val courseTintAlpha: Float = 1f,
+    /** 课程色块文字取色模式：auto 按底色自动、light 黑字、dark 白字、custom 用 courseInkHex。 */
+    val courseInkMode: String = "auto",
+    /** courseInkMode = custom 时生效的自定义文字色。 */
+    val courseInkHex: String = "",
+    /**
+     * 左侧节次时间的自定义覆盖：键是节次块标签（如 "1-2"），值是 "HH:mm-HH:mm"。
+     * 没覆盖的块继续用学校预设。
+     */
+    val periodTimeOverrides: Map<String, String> = emptyMap(),
+    val yearCode: String = defaultZfYearCode(),
+    val termCode: String = defaultZfTermCode(),
+    val currentWeek: Int = 1,
+    val termStart: String = "",
+    val weekCount: Int = 0,
+    val courseAliases: Map<String, String> = emptyMap(),
+    val roomAliases: Map<String, String> = emptyMap(),
+    val schoolId: String = School.Default.id,
+    val gzusLoginChannel: String = GZUS_LOGIN_CAS,
+    val remindLeadMinutes: Int = DefaultRemindLeadMinutes,
+    val customJwxt: CustomJwxt = CustomJwxt(),
+    val utilityUseCustomPrice: Boolean = false,
+    val utilityWaterPrice: Double = JIANGMEN_WATER_PRICE,
+    val utilityElectricPrice: Double = JIANGMEN_ELECTRIC_PRICE,
+    val utilityBuilding: String = "",
+    val utilityRoom: String = "",
+    val utilityBind: UtilityBind = UtilityBind(),
+    val scheduleShifts: List<ScheduleShift> = emptyList(),
+    val autoPullScheduleAdjust: Boolean = true,
+    val autoCheckUpdate: Boolean = true,
+    val autoSyncOnStart: Boolean = false,
+    val coursePickQueue: List<CoursePickTask> = emptyList(),
+    /** 将定时选课与学校/登录通道/学号/学期绑定，绝不跨账号提交。 */
+    val coursePickOwner: String = "",
+)
+
+@Serializable
+data class CustomJwxt(
+    val name: String = "自定义教务",
+    val kind: String = "zhengfang",
+    val origin: String = "",
+    val loginUrl: String = "",
+    val changePasswordUrl: String = "",
+    val casOrigin: String = "",
+    val casService: String = "",
+    val supportsFreeRooms: Boolean = false,
+    val hasPeriodClock: Boolean = false,
+    val showsCaptcha: Boolean = false,
+    val requiresCaptcha: Boolean = false,
+    val captchaHint: String = "",
+    val pathsText: String = "",
+)
+
+fun CustomJwxt.normalizedKind(): String = when (kind.trim().lowercase()) {
+    "kingosoft", "zhku", "强智" -> "kingosoft"
+    "lyuap", "cas", "联奕" -> "lyuap"
+    else -> "zhengfang"
+}
+
+fun CustomJwxt.pathMap(): Map<String, String> =
+    pathsText.lineSequence().mapNotNull { line ->
+        val text = line.trim()
+        if (text.isEmpty() || text.startsWith("#")) return@mapNotNull null
+        val idx = text.indexOf('=')
+        if (idx <= 0) return@mapNotNull null
+        val key = text.take(idx).trim()
+        val value = text.substring(idx + 1).trim()
+        if (key.isBlank() || value.isBlank()) null else key to value
+    }.toMap()
+
+fun CustomJwxt.originClean(): String {
+    val raw = origin.trim()
+        .substringBefore("?")
+        .substringBefore("#")
+        .substringBefore("/jwglxt")
+        .substringBefore("/jsxsd")
+        .trimEnd('/')
+    if (raw.isBlank() || "://" in raw) return raw
+    return "https://$raw"
+}
+
+/**
+ * 换学校时保留所有个人偏好，只清掉跟原学校教务绑在一起的东西：
+ * 学年学期、周历、选课队列。课表缩写和调课留着，换回去还能用。
+ */
+fun AppSettings.forSchool(school: School): AppSettings {
+    val kingosoft = school == School.Zhku || school == School.Gdsty || school == School.Zsc ||
+        (school == School.Custom && customJwxt.normalizedKind() == "kingosoft")
+    return copy(
+        schoolId = school.id,
+        yearCode = if (kingosoft) "" else defaultZfYearCode(),
+        termCode = if (kingosoft) "" else defaultZfTermCode(),
+        currentWeek = 1,
+        termStart = "",
+        weekCount = 0,
+        coursePickQueue = emptyList(),
+        coursePickOwner = "",
+    )
+}
+
+internal fun AppSnapshot.withLiveCountdownMigration(): AppSnapshot =
+    if (settings.liveCountdownMigrated) {
+        this
+    } else {
+        copy(
+            settings = settings.copy(
+                liveCountdownEnabled = true,
+                liveCountdownMigrated = true,
+            ),
+        )
+    }
+
+fun AppSettings.resolvedRemindLead(): Int =
+    if (remindLeadMinutes in RemindLeadMinutes) remindLeadMinutes else DefaultRemindLeadMinutes
+
+fun AppSettings.resolvedLiveChipMode(): String = when (liveChipMode) {
+    LIVE_CHIP_COURSE, LIVE_CHIP_ROOM -> liveChipMode
+    else -> LIVE_CHIP_COUNTDOWN
+}
+
+fun AppSettings.resolvedClassQuietMode(): String =
+    if (classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT
+
+fun AppSettings.resolvedThemeMode(): String = when (themeMode) {
+    THEME_LIGHT, THEME_DARK -> themeMode
+    else -> THEME_SYSTEM
+}
+
+fun AppSettings.resolvedCourseCornerRadius(): Float = courseCornerRadius.coerceIn(4f, 14f)
+
+fun AppSettings.resolvedWallpaperBlur(): Float = wallpaperBlur.coerceIn(0f, 24f)
+
+fun AppSettings.resolvedWallpaperDim(): Float = wallpaperDim.coerceIn(0f, 0.6f)
+
+@Serializable
+data class ScheduleShift(
+    val id: String,
+    val fromDate: String,
+    val toDate: String,
+)
+
+@Serializable
+data class CloudOffDay(
+    val date: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class CloudShiftRule(
+    val id: String = "",
+    val week: Int = 0,
+    val weekday: Int = 0,
+    val toDate: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class CloudScheduleAdjust(
+    val version: Int = 0,
+    val schoolId: String = "",
+    val title: String = "",
+    val updated: String = "",
+    val offs: List<CloudOffDay> = emptyList(),
+    val shifts: List<CloudShiftRule> = emptyList(),
+    val fetchedAt: Long = 0L,
+)
+
+@Serializable
+data class HolidayDay(
+    val date: String,
+    val name: String,
+    val off: Boolean,
+)
+
+@Serializable
+data class HolidayCalendar(
+    val days: List<HolidayDay> = emptyList(),
+    val years: List<Int> = emptyList(),
+    val fetchedAt: Long = 0L,
+)
+
+@Serializable
+data class SessionState(
+    val loggedIn: Boolean = false,
+    val cookies: Map<String, String> = emptyMap(),
+    val lastSyncAt: Long = 0L,
+    val studentId: String = "",
+)
+
+@Serializable
+data class AppSnapshot(
+    val profile: StudentProfile = StudentProfile(),
+    val slots: List<LessonSlot> = emptyList(),
+    val practices: List<PracticeCourse> = emptyList(),
+    val grades: List<GradeItem> = emptyList(),
+    val exams: List<ExamItem> = emptyList(),
+    val notices: List<NoticeItem> = emptyList(),
+    val hall: HallSnapshot = HallSnapshot(),
+    val utility: UtilitySnapshot = UtilitySnapshot(),
+    val rooms: List<FreeRoom> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+    val holidays: HolidayCalendar = HolidayCalendar(),
+    val scheduleAdjust: CloudScheduleAdjust = CloudScheduleAdjust(),
+    val session: SessionState = SessionState(),
+    /** Non-fatal data-source failures on the latest sync (timetable can still be current). */
+    val syncWarnings: List<String> = emptyList(),
+    val seeded: Boolean = false,
+) {
+    /** 教务课表 + 手动添加的自定义课程合并视图；同步教务不会覆盖自定义课程。 */
+    fun allSlots(): List<LessonSlot> =
+        if (settings.customSlots.isEmpty()) slots else slots + settings.customSlots
+
+    val hasTimetable: Boolean
+        get() = slots.isNotEmpty() || settings.customSlots.isNotEmpty() || practices.isNotEmpty()
+}
+
+@Serializable
+data class HallTodo(
+    val id: String,
+    val title: String,
+    val time: String = "",
+    val status: String = "",
+    val url: String = "",
+)
+
+@Serializable
+data class HallMessage(
+    val id: String,
+    val title: String,
+    val time: String = "",
+    val content: String = "",
+)
+
+@Serializable
+data class HallAffair(
+    val id: String,
+    val name: String,
+    val type: String = "",
+    val url: String = "",
+    val kind: String = "",
+)
+
+fun HallAffair.isLeave(): Boolean =
+    kind == "leave" || name.contains("请假") || name.contains("销假") || type.contains("请假")
+
+fun HallTodo.isLeave(): Boolean =
+    title.contains("请假") || title.contains("销假") || status.contains("请假")
+
+fun HallSnapshot.leaveAffairs(): List<HallAffair> = affairs.filter { it.isLeave() }
+
+fun HallSnapshot.leaveSummary(): String {
+    if (leaves.isNotEmpty()) {
+        val latest = leaves.first()
+        val line = listOf(latest.status, latest.title).filter { it.isNotBlank() }.joinToString(" · ")
+        return if (leaves.size > 1) "$line · 共 ${leaves.size} 条" else line
+    }
+    if (leaveAffairs().isNotEmpty()) return "发起请假、看申请进度"
+    if (error.isNotBlank() && !ready) return error
+    return "办事大厅请假接口"
+}
+
+@Serializable
+data class LeaveApplication(
+    val id: String,
+    val title: String,
+    val status: String = "",
+    val time: String = "",
+    val start: String = "",
+    val end: String = "",
+    val reason: String = "",
+    val node: String = "",
+    /** 大厅流程实例号（orunid/docUnid），查审批进度要用。 */
+    val instanceId: String = "",
+) {
+    fun traceId(): String = instanceId.ifBlank { id }
+}
+
+/** 审批流程里的一步。 */
+@Serializable
+data class LeaveStep(
+    val name: String = "",
+    val handler: String = "",
+    val status: String = "",
+    val time: String = "",
+    val comment: String = "",
+) {
+    fun brief(): String =
+        listOf(handler, status, time, comment).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+@Serializable
+data class LeaveField(
+    val key: String,
+    val label: String,
+    val type: String = "text",
+    val required: Boolean = false,
+    val value: String = "",
+    val options: List<String> = emptyList(),
+)
+
+@Serializable
+data class LeaveForm(
+    val affairId: String = "",
+    val affairName: String = "",
+    val processId: String = "",
+    val taskId: String = "",
+    val cardId: String = "",
+    val fields: List<LeaveField> = emptyList(),
+)
+
+fun defaultLeaveFields(): List<LeaveField> = listOf(
+    LeaveField("QJLX", "请假类型", type = "choice", required = true, value = "事假", options = listOf("事假", "病假", "公假", "其他")),
+    LeaveField("KSSJ", "开始时间", type = "datetime", required = true),
+    LeaveField("JSSJ", "结束时间", type = "datetime", required = true),
+    LeaveField("QJLY", "请假事由", type = "textarea", required = true),
+)
+
+@Serializable
+data class UtilityBind(
+    val areaId: String = "",
+    val areaName: String = "",
+    val buildingId: String = "",
+    val buildingName: String = "",
+    val floorId: String = "",
+    val floorName: String = "",
+    val roomId: String = "",
+    val roomName: String = "",
+) {
+    val label: String
+        get() = listOf(areaName, buildingName, floorName, roomName).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+@Serializable
+data class UtilityOption(
+    val id: String,
+    val name: String,
+    val areaId: String = "",
+    val areaName: String = "",
+    val buildingId: String = "",
+    val buildingName: String = "",
+    val roomId: String = "",
+    val roomName: String = "",
+)
+
+fun AppSettings.resolvedUtilityBind(): UtilityBind {
+    if (utilityBind.roomId.isNotBlank() || utilityBind.roomName.isNotBlank() || utilityBind.buildingName.isNotBlank()) {
+        return utilityBind
+    }
+    return UtilityBind(buildingName = utilityBuilding, roomName = utilityRoom)
+}
+
+fun AppSettings.hasUtilityBind(): Boolean {
+    val bind = resolvedUtilityBind()
+    return bind.roomId.isNotBlank() || bind.roomName.isNotBlank()
+}
+
+fun AppSnapshot.utilityBrief(): String {
+    if (!settings.hasUtilityBind()) return "未绑定宿舍"
+    if (!utility.ready) return utility.error.ifBlank { "查询失败" }
+    val bind = utility.bind.takeIf { it.hasRoom() } ?: settings.resolvedUtilityBind()
+    val waterPrice = settings.resolvedWaterPrice(bind)
+    val electricPrice = settings.resolvedElectricPrice(bind)
+    return buildList {
+        utilityLine("电", utility.power, "度", electricPrice)?.let(::add)
+        utilityLine("冷水", utility.coldWater, "吨", waterPrice)?.let(::add)
+        utilityLine("热水", utility.hotWater, "吨", waterPrice)?.let(::add)
+        if (utility.lowPower()) add("电量不到 ${UTILITY_LOW_POWER.toInt()} 度，记得充值")
+        else if (utility.lowWater()) add("水量不到 ${UTILITY_LOW_WATER.toInt()} 吨，记得充值")
+    }.joinToString("\n").ifBlank { "查询失败" }
+}
+
+fun UtilitySnapshot.lowPower(): Boolean = parseAmount(power)?.let { it < UTILITY_LOW_POWER } == true
+
+fun UtilitySnapshot.lowWater(): Boolean {
+    val cold = parseAmount(coldWater) ?: return false
+    return cold < UTILITY_LOW_WATER
+}
+
+fun UtilitySnapshot.isLow(): Boolean = ready && (lowPower() || lowWater())
+
+/** 一卡通里 81 是广州校区，82 是江门校区。只有江门公布了单价。 */
+fun UtilityBind.isGuangzhou(): Boolean =
+    areaId.trim() == GZUS_AREA_GUANGZHOU || areaName.contains("广州")
+
+private fun utilityLine(name: String, amount: String, unit: String, price: Double?): String? {
+    if (amount.isBlank()) return null
+    val yuan = if (price == null) null else parseAmount(amount)?.times(price)
+    return buildString {
+        append(name)
+        append(' ')
+        append(amount)
+        append(' ')
+        append(unit)
+        if (yuan != null) {
+            append(" · ")
+            append(formatMoney(yuan))
+            append(" 元")
+        }
+    }
+}
+
+@Serializable
+data class UtilitySnapshot(
+    val ready: Boolean = false,
+    val building: String = "",
+    val room: String = "",
+    val power: String = "",
+    val coldWater: String = "",
+    val hotWater: String = "",
+    val error: String = "",
+    val bind: UtilityBind = UtilityBind(),
+)
+
+fun UtilityBind.hasRoom(): Boolean = roomId.isNotBlank() || roomName.isNotBlank()
+
+/** 只有江门校区有公布的默认单价；广州校区没自定义就不折算成钱。 */
+fun AppSettings.resolvedWaterPrice(bind: UtilityBind): Double? = when {
+    utilityUseCustomPrice && utilityWaterPrice.isFinite() && utilityWaterPrice > 0 -> utilityWaterPrice
+    bind.isGuangzhou() -> null
+    else -> JIANGMEN_WATER_PRICE
+}
+
+fun AppSettings.resolvedElectricPrice(bind: UtilityBind): Double? = when {
+    utilityUseCustomPrice && utilityElectricPrice.isFinite() && utilityElectricPrice > 0 -> utilityElectricPrice
+    bind.isGuangzhou() -> null
+    else -> JIANGMEN_ELECTRIC_PRICE
+}
+
+fun AppSettings.utilityPriceLabel(bind: UtilityBind): String = when {
+    utilityUseCustomPrice -> "按下面填的算"
+    bind.isGuangzhou() -> "广州校区没有公布单价，只显示度数和吨数；要算钱就自定义"
+    else -> "江门校区 · 水 $JIANGMEN_WATER_PRICE 元/吨 · 电 $JIANGMEN_ELECTRIC_PRICE 元/度"
+}
+
+fun formatMoney(value: Double): String {
+    val cents = kotlin.math.round(value * 100.0).toLong()
+    val neg = cents < 0
+    val abs = if (neg) -cents else cents
+    val text = "${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
+    return if (neg) "-$text" else text
+}
+
+fun parseAmount(text: String): Double? {
+    val compact = text.trim().replace(",", "")
+    val match = Regex("""-?\d+(?:\.\d+)?""").find(compact) ?: return null
+    return match.value.toDoubleOrNull()
+}
+
+@Serializable
+data class HallEvent(
+    val id: String,
+    val title: String,
+    val time: String = "",
+    val place: String = "",
+)
+
+@Serializable
+data class HallSnapshot(
+    val ready: Boolean = false,
+    val userName: String = "",
+    val todos: List<HallTodo> = emptyList(),
+    val messages: List<HallMessage> = emptyList(),
+    val affairs: List<HallAffair> = emptyList(),
+    val events: List<HallEvent> = emptyList(),
+    val leaves: List<LeaveApplication> = emptyList(),
+    val error: String = "",
+)
+
+@Serializable
+data class CoursePickScope(
+    val id: String = "",
+    val name: String = "",
+    val params: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class CoursePickOffer(
+    val courseId: String = "",
+    val name: String = "",
+    val credit: String = "",
+    val teacher: String = "",
+    val className: String = "",
+    val classId: String = "",
+    val time: String = "",
+    val place: String = "",
+    val capacity: String = "",
+    val taken: String = "",
+    val selected: Boolean = false,
+    val scopeId: String = "",
+    val params: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class CoursePickSection(
+    val classId: String = "",
+    val doJxbId: String = "",
+    val name: String = "",
+    val teacher: String = "",
+    val time: String = "",
+    val place: String = "",
+    val credit: String = "",
+    val capacity: String = "",
+    val taken: String = "",
+    val params: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class CoursePickTask(
+    val id: String = "",
+    val courseId: String = "",
+    val courseName: String = "",
+    val className: String = "",
+    val teacher: String = "",
+    val doJxbId: String = "",
+    val classId: String = "",
+    val scopeId: String = "",
+    val params: Map<String, String> = emptyMap(),
+    val fireAt: Long = 0L,
+    val status: String = "queued",
+    val message: String = "",
+    val lastAttemptAt: Long = 0L,
+)
+
+fun CoursePickOffer.brief(): String = listOf(
+    teacher,
+    credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+    time,
+    place,
+    seatsLabel(taken, capacity),
+    if (selected) "已选" else "",
+).filter { !it.isNullOrBlank() }.joinToString(" · ")
+
+fun CoursePickSection.brief(): String = listOf(
+    teacher,
+    time,
+    place,
+    credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+    seatsLabel(taken, capacity),
+).filter { !it.isNullOrBlank() }.joinToString(" · ")
+
+fun CoursePickTask.brief(): String = listOf(
+    className.ifBlank { teacher },
+    coursePickStatusLabel(status),
+    if (fireAt > 0 && status == "waiting") formatCoursePickWhen(fireAt) else "",
+    message,
+).filter { it.isNotBlank() }.joinToString(" · ")
+
+fun coursePickStatusLabel(status: String): String = when (status) {
+    "waiting" -> "到点自动选"
+    "running" -> "正在提交"
+    "ok" -> "已选上"
+    "fail" -> "未选上"
+    else -> "队列中"
+}
+
+fun AppSnapshot.coursePickBrief(): String {
+    if (!resolved().supportsCoursePick) return "${resolved().jwxtName}没有自主选课"
+    if (!session.loggedIn) return "登录后搜索、排队、到点提交"
+    val queue = settings.coursePickQueue
+    val waiting = queue.count { it.status == "waiting" }
+    val ok = queue.count { it.status == "ok" }
+    return when {
+        waiting > 0 -> "$waiting 门到点自动选"
+        ok > 0 -> "队列 ${queue.size} 门 · 已选上 $ok"
+        queue.isNotEmpty() -> "队列 ${queue.size} 门"
+        else -> "搜索、立即选、到点自动选"
+    }
+}
+
+fun seatsLabel(taken: String, capacity: String): String {
+    if (taken.isBlank() && capacity.isBlank()) return ""
+    if (capacity.isBlank()) return "已选 $taken"
+    if (taken.isBlank()) return "容量 $capacity"
+    return "$taken / $capacity"
+}
+
+fun formatCoursePickWhen(millis: Long): String {
+    if (millis <= 0L) return ""
+    val dt = Instant.fromEpochMilliseconds(millis).toLocalDateTime(APP_TIME_ZONE)
+    val h = dt.hour.toString().padStart(2, '0')
+    val m = dt.minute.toString().padStart(2, '0')
+    val s = dt.second.toString().padStart(2, '0')
+    return "${dt.date} $h:$m:$s"
+}
+
+/** 解析手填的开选时间。填错返回 0，由调用方提示，别在点击回调里抛异常。 */
+fun parseCoursePickWhen(date: String, time: String): Long {
+    val day = runCatching { LocalDate.parse(date.trim()) }.getOrNull() ?: return 0L
+    val parts = time.trim().replace('：', ':').split(':')
+    if (parts.size !in 2..3 || parts.any { it.isBlank() || it.length > 2 || !it.all(Char::isDigit) }) return 0L
+    val numbers = parts.map { it.toIntOrNull() ?: return 0L }
+    val hour = numbers[0]
+    val minute = numbers[1]
+    val second = numbers.getOrElse(2) { 0 }
+    if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return 0L
+    val clock = LocalTime(hour, minute, second)
+    return runCatching {
+        LocalDateTime(day, clock).toInstant(APP_TIME_ZONE).toEpochMilliseconds()
+    }.getOrDefault(0L)
+}
+
+/** 最近一场还没过去的考试和距今天数；解析不出日期的排最后。 */
+fun nextExam(exams: List<ExamItem>, today: LocalDate): Pair<ExamItem, Int>? {
+    val todayKey = today.toEpochDays().toLong()
+    return exams
+        .mapNotNull { exam ->
+            val key = examSortKey(exam.time)
+            if (key == Long.MAX_VALUE || key < todayKey) null else exam to (key - todayKey).toInt()
+        }
+        .minByOrNull { it.second }
+}
+
+data class CourseDetail(
+    val courseId: String,
+    val courseName: String,
+    val credit: String,
+    val teacher: String,
+    val category: String,
+    val required: String,
+    val assess: String,
+    val className: String,
+    val rooms: String,
+    val times: String,
+    val weeks: String,
+    val campus: String,
+    val hours: String,
+    val slots: List<LessonSlot>,
+    val highlight: String,
+)
+
+data class PeriodBlock(
+    val index: Int,
+    val label: String,
+    val start: String,
+    val end: String,
+    val band: String,
+)
+
+val MajorPeriods = listOf(
+    PeriodBlock(1, "1-2", "09:00", "10:20", "上午"),
+    PeriodBlock(2, "3-4", "10:40", "12:00", "上午"),
+    PeriodBlock(3, "5-6", "12:30", "13:50", "中午"),
+    PeriodBlock(4, "7-8", "14:00", "15:20", "下午"),
+    PeriodBlock(5, "9-10", "15:30", "16:50", "下午"),
+    PeriodBlock(6, "11-12", "17:00", "18:20", "下午"),
+    PeriodBlock(7, "13-14", "19:00", "20:20", "晚上"),
+    PeriodBlock(8, "15-16", "20:30", "21:50", "晚上"),
+)
+
+val WeekdayNames = listOf("一", "二", "三", "四", "五", "六", "日")
+val WeekdayFull = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")

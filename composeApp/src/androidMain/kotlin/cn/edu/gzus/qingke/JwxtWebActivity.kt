@@ -17,12 +17,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import cn.edu.gzus.qingke.data.cookieRecords
-import top.yukonga.miuix.kmp.basic.Icon
+import cn.edu.gzus.qingke.ui.components.DirectionalSymbolIcon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class JwxtWebActivity : ComponentActivity() {
@@ -70,7 +70,11 @@ class JwxtWebActivity : ComponentActivity() {
                             title = title.value,
                             navigationIcon = {
                                 IconButton(onClick = { finish() }) {
-                                    Icon(MiuixIcons.Back, contentDescription = "返回", tint = MiuixTheme.colorScheme.onBackground)
+                                    DirectionalSymbolIcon(
+                                        symbol = MiuixIcons.Symbol.Back,
+                                        contentDescription = "返回",
+                                        tint = MiuixTheme.colorScheme.onBackground,
+                                    )
                                 }
                             },
                         )

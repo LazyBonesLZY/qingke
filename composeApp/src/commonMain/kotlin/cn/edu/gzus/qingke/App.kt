@@ -20,7 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -85,6 +88,7 @@ import cn.edu.gzus.qingke.nav.QingkeNavigator
 import cn.edu.gzus.qingke.nav.Route
 import cn.edu.gzus.qingke.nav.TabDest
 import cn.edu.gzus.qingke.nav.Transition
+import cn.edu.gzus.qingke.ui.components.DirectionalSymbolIcon
 import cn.edu.gzus.qingke.ui.components.LocalQingkeFloatingBar
 import cn.edu.gzus.qingke.ui.components.LocalQingkeWide
 import cn.edu.gzus.qingke.ui.components.QingkeBottomBar
@@ -118,7 +122,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.Clock
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
@@ -126,7 +129,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -488,7 +491,9 @@ fun App() {
                     }
                 }
             },
-            snackbarHost = { SnackbarHost(state = snackbar) },
+            snackbarHost = {
+                if (overlay == null) SnackbarHost(state = snackbar)
+            },
         ) { padding ->
             Box(
                 Modifier.fillMaxSize().then(
@@ -759,21 +764,26 @@ fun App() {
                         .fillMaxSize()
                         .graphicsLayer {
                             translationX = (1f - stackProgress.value) * pageWidthPx
-                        }
-                        .background(MiuixTheme.colorScheme.surface),
+                        },
                     containerColor = MiuixTheme.colorScheme.surface,
-                    contentWindowInsets = WindowInsets.statusBars,
+                    contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
+                    snackbarHost = { SnackbarHost(state = snackbar) },
                     topBar = {
                         SmallTopAppBar(
                             title = routeTitle(dest),
                             navigationIcon = {
                                 IconButton(onClick = { nav.pop() }) {
-                                    Icon(MiuixIcons.Back, contentDescription = "返回", tint = MiuixTheme.colorScheme.onBackground)
+                                    DirectionalSymbolIcon(
+                                        symbol = MiuixIcons.Symbol.Back,
+                                        contentDescription = "返回",
+                                        tint = MiuixTheme.colorScheme.onBackground,
+                                    )
                                 }
                             },
                         )
                     },
                 ) { padding ->
+                    Box(Modifier.fillMaxSize().imePadding()) {
                     QingkeWideFrame {
                     AnimatedContent(
                         targetState = dest,
@@ -804,6 +814,7 @@ fun App() {
                                 today = nowDateTime().date,
                                 adjust = snapshot.scheduleAdjust,
                                 grade = snapshot.bestGradeForCourse(current.courseId),
+                                onBack = { nav.pop() },
                             )
                             is Route.EmptyRoom -> EmptyRoomScreen(
                                 snapshot = snapshot,
@@ -1134,6 +1145,7 @@ fun App() {
                                 onUpdate = { transform -> repo.updateSettings(transform) },
                             )
                         }
+                    }
                     }
                     }
                 }

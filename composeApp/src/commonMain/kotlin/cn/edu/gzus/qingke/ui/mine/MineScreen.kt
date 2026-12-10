@@ -22,6 +22,12 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,9 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +81,8 @@ import cn.edu.gzus.qingke.nav.QingkeNavigator
 import cn.edu.gzus.qingke.nav.Route
 import cn.edu.gzus.qingke.nav.TabDest
 import cn.edu.gzus.qingke.ui.components.ConfirmDialog
+import cn.edu.gzus.qingke.ui.components.DirectionalSymbolIcon
+import cn.edu.gzus.qingke.ui.components.HairlineDivider
 import cn.edu.gzus.qingke.ui.components.InfoCard
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.Radius
@@ -101,12 +108,15 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Show
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
 import top.yukonga.miuix.kmp.utils.platform
@@ -488,37 +498,50 @@ private fun LoggedOutMine(
     onOpenChangePassword: () -> Unit,
     onLogin: (String, String, String) -> Unit,
 ) {
-    var studentId by remember(school.id) { mutableStateOf(snapshot.session.studentId) }
-    var password by remember(school.id) { mutableStateOf("") }
-    var captchaCode by remember(school.id, captcha?.id) { mutableStateOf("") }
+    val studentIdState = remember(school.id) { TextFieldState(snapshot.session.studentId) }
+    val passwordState = remember(school.id) { TextFieldState("") }
+    val captchaState = remember(school.id, captcha?.id) { TextFieldState("") }
+    val studentId = studentIdState.text.toString().trim()
+    val password = passwordState.text.toString()
+    val captchaCode = captchaState.text.toString().trim()
     var visible by remember { mutableStateOf(false) }
     val captchaBitmap = remember(captcha?.id, captcha?.bytes?.size) {
         captcha?.bytes?.let { runCatching { decodeImageBytes(it) }.getOrNull() }
     }
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
+    val submitLogin = {
+        if (!busy && studentId.isNotBlank() && password.isNotBlank()) {
+            onLogin(studentId, password, captchaCode)
+        }
+    }
 
     // 表单：输入框之间统一 Space.s，和上面的分组卡拉开 Space.m。
     Spacer(Modifier.height(Space.m))
     TextField(
-        value = studentId,
-        onValueChange = { studentId = it.trim() },
+        state = studentIdState,
         label = "学号",
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Ascii,
+            imeAction = ImeAction.Next,
+        ),
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
     TextField(
-        value = password,
-        onValueChange = { password = it },
+        state = passwordState,
         label = "密码",
-        singleLine = true,
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        outputTransformation = if (visible) null else PasswordMaskTransformation,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = if (school.showsCaptcha) ImeAction.Next else ImeAction.Done,
+        ),
+        onKeyboardAction = if (school.showsCaptcha) null else KeyboardActionHandler { submitLogin() },
         trailingIcon = {
             IconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = Space.s)) {
                 Icon(
-                    imageVector = if (visible) MiuixIcons.Hide else MiuixIcons.Show,
+                    painter = rememberSymbolPainter(if (visible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
                     contentDescription = if (visible) "隐藏密码" else "显示密码",
                     tint = Tone.muted(),
                 )
@@ -534,10 +557,11 @@ private fun LoggedOutMine(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             TextField(
-                value = captchaCode,
-                onValueChange = { captchaCode = it.trim() },
+                state = captchaState,
                 label = school.captchaHint.ifBlank { "验证码" },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                onKeyboardAction = { submitLogin() },
                 modifier = Modifier.weight(1f),
             )
             // 验证码图：小圆角色块，点一下换一张；深浅色下都用中性底，不刺眼。
@@ -622,7 +646,7 @@ private fun LoggedOutMine(
         colors = ButtonDefaults.buttonColorsPrimary(),
     ) {
         if (busy) {
-            InfiniteProgressIndicator()
+            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
             Spacer(Modifier.width(Space.s))
         }
         Text(if (busy) "正在登录…" else "登录并同步")
@@ -646,17 +670,8 @@ private fun LoggedOutMine(
     }
 }
 
-/** 选中标记：单选列表里当前项右侧的勾，全页同一个样子。 */
-@Composable
-private fun CheckMark(visible: Boolean) {
-    if (visible) {
-        Text(
-            "✓",
-            style = MiuixTheme.textStyles.main,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-        )
-    }
+private val PasswordMaskTransformation = OutputTransformation {
+    for (i in 0 until length) replace(i, i + 1, "\u2022")
 }
 
 @Composable
@@ -665,16 +680,17 @@ private fun SchoolOptions(
     selectedLabel: String,
     onPick: (School) -> Unit,
 ) {
-    // 单选列表：当前项打勾，摘要只写教务系统，不再重复「当前」。
+    // 单选列表：使用 Miuix 原生 RadioButtonPreference，摘要只写教务系统。
     School.entries.forEach { item ->
-        ArrowPreference(
+        RadioButtonPreference(
             title = item.label,
             summary = when {
                 item == School.Custom && item == selected -> selectedLabel
                 item == School.Custom -> "正方 / 强智 / 联奕，自填地址"
                 else -> item.jwxtName
             },
-            endActions = { CheckMark(item == selected) },
+            selected = item == selected,
+            radioButtonLocation = RadioButtonLocation.End,
             onClick = { onPick(item) },
         )
     }
@@ -685,17 +701,18 @@ private fun GzusChannelRows(
     channel: String,
     onPick: (String) -> Unit,
 ) {
-    // 两个渠道是单选：当前那条右侧打勾，一眼看出选的是哪个。
-    ArrowPreference(
+    RadioButtonPreference(
         title = "登录渠道 · 正方教务",
         summary = "jwxt.gzus.edu.cn 直接登录",
-        endActions = { CheckMark(channel != GZUS_LOGIN_CAS) },
+        selected = channel != GZUS_LOGIN_CAS,
+        radioButtonLocation = RadioButtonLocation.End,
         onClick = { onPick(GZUS_LOGIN_JWXT) },
     )
-    ArrowPreference(
+    RadioButtonPreference(
         title = "登录渠道 · 统一身份认证",
         summary = "cas.gzus.edu.cn · 可同步办事大厅",
-        endActions = { CheckMark(channel == GZUS_LOGIN_CAS) },
+        selected = channel == GZUS_LOGIN_CAS,
+        radioButtonLocation = RadioButtonLocation.End,
         onClick = { onPick(GZUS_LOGIN_CAS) },
     )
 }
@@ -773,7 +790,11 @@ private fun TermStartPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { month = month.minus(DatePeriod(months = 1)) }) {
-                Icon(MiuixIcons.ChevronBackward, contentDescription = "上一月", tint = muted)
+                DirectionalSymbolIcon(
+                    symbol = MiuixIcons.Symbol.ChevronBackward,
+                    contentDescription = "上一月",
+                    tint = muted,
+                )
             }
             Text(
                 "${month.year}年${month.monthNumber}月",
@@ -784,7 +805,11 @@ private fun TermStartPicker(
                 color = MiuixTheme.colorScheme.onBackground,
             )
             IconButton(onClick = { month = month.plus(DatePeriod(months = 1)) }) {
-                Icon(MiuixIcons.ChevronForward, contentDescription = "下一月", tint = muted)
+                DirectionalSymbolIcon(
+                    symbol = MiuixIcons.Symbol.ChevronForward,
+                    contentDescription = "下一月",
+                    tint = muted,
+                )
             }
         }
         Spacer(Modifier.height(Space.s))
@@ -1042,20 +1067,28 @@ private fun DeveloperBlock(
 ) {
     val saved = snapshot.settings.customJwxt
     var expanded by remember { mutableStateOf(snapshot.settings.schoolId == School.Custom.id) }
-    var name by remember(saved) { mutableStateOf(saved.name) }
+    val nameState = remember(saved) { TextFieldState(saved.name) }
     var kind by remember(saved) { mutableStateOf(saved.normalizedKind()) }
-    var origin by remember(saved) { mutableStateOf(saved.origin) }
-    var loginUrl by remember(saved) { mutableStateOf(saved.loginUrl) }
-    var changePasswordUrl by remember(saved) { mutableStateOf(saved.changePasswordUrl) }
-    var casOrigin by remember(saved) { mutableStateOf(saved.casOrigin) }
-    var casService by remember(saved) { mutableStateOf(saved.casService) }
+    val originState = remember(saved) { TextFieldState(saved.origin) }
+    val loginUrlState = remember(saved) { TextFieldState(saved.loginUrl) }
+    val changePasswordUrlState = remember(saved) { TextFieldState(saved.changePasswordUrl) }
+    val casOriginState = remember(saved) { TextFieldState(saved.casOrigin) }
+    val casServiceState = remember(saved) { TextFieldState(saved.casService) }
     var rooms by remember(saved) { mutableStateOf(saved.supportsFreeRooms) }
     var clock by remember(saved) { mutableStateOf(saved.hasPeriodClock) }
     var showsCaptcha by remember(saved) { mutableStateOf(saved.showsCaptcha) }
     var requiresCaptcha by remember(saved) { mutableStateOf(saved.requiresCaptcha) }
-    var captchaHint by remember(saved) { mutableStateOf(saved.captchaHint) }
-    var pathsText by remember(saved) { mutableStateOf(saved.pathsText) }
+    val captchaHintState = remember(saved) { TextFieldState(saved.captchaHint) }
+    val pathsState = remember(saved) { TextFieldState(saved.pathsText) }
     var confirmApply by remember { mutableStateOf(false) }
+    val name = nameState.text.toString()
+    val origin = originState.text.toString().trim()
+    val loginUrl = loginUrlState.text.toString().trim()
+    val changePasswordUrl = changePasswordUrlState.text.toString().trim()
+    val casOrigin = casOriginState.text.toString().trim()
+    val casService = casServiceState.text.toString().trim()
+    val captchaHint = captchaHintState.text.toString()
+    val pathsText = pathsState.text.toString()
     val kindLabel = CustomKinds.firstOrNull { it.first == kind }?.second ?: "正方"
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
     SmallTitle(text = "开发者")
@@ -1084,18 +1117,17 @@ private fun DeveloperBlock(
         )
     Spacer(Modifier.height(Space.m))
     TextField(
-        value = name,
-        onValueChange = { name = it.take(20) },
+        state = nameState,
         label = "显示名称",
-        singleLine = true,
+        inputTransformation = InputTransformation.maxLengthTrim(20),
+        lineLimits = TextFieldLineLimits.SingleLine,
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
     TextField(
-        value = origin,
-        onValueChange = { origin = it.trim() },
+        state = originState,
         label = "教务地址，例如 https://jwxt.xxx.edu.cn",
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = fieldModifier,
     )
@@ -1110,38 +1142,34 @@ private fun DeveloperBlock(
     }
     Spacer(Modifier.height(Space.s))
     TextField(
-        value = loginUrl,
-        onValueChange = { loginUrl = it.trim() },
+        state = loginUrlState,
         label = "登录页（可选）",
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
     TextField(
-        value = changePasswordUrl,
-        onValueChange = { changePasswordUrl = it.trim() },
+        state = changePasswordUrlState,
         label = "改密页（可选）",
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         modifier = fieldModifier,
     )
     if (kind == "lyuap") {
         Spacer(Modifier.height(Space.s))
         TextField(
-            value = casOrigin,
-            onValueChange = { casOrigin = it.trim() },
+            state = casOriginState,
             label = "门户地址（可选）",
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = fieldModifier,
         )
         Spacer(Modifier.height(Space.s))
         TextField(
-            value = casService,
-            onValueChange = { casService = it.trim() },
+            state = casServiceState,
             label = "CAS service（可选）",
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = fieldModifier,
         )
@@ -1149,10 +1177,9 @@ private fun DeveloperBlock(
     if (kind == "zhengfang") {
         Spacer(Modifier.height(Space.s))
         TextField(
-            value = pathsText,
-            onValueChange = { pathsText = it },
+            state = pathsState,
             label = "路径覆盖 key=value",
-            singleLine = false,
+            lineLimits = TextFieldLineLimits.MultiLine(),
             modifier = fieldModifier,
         )
         Text(
@@ -1203,10 +1230,10 @@ private fun DeveloperBlock(
     if (showsCaptcha || kind == "lyuap") {
         Spacer(Modifier.height(Space.s))
         TextField(
-            value = captchaHint,
-            onValueChange = { captchaHint = it.take(30) },
+            state = captchaHintState,
             label = "验证码提示（可选）",
-            singleLine = true,
+            inputTransformation = InputTransformation.maxLengthTrim(30),
+            lineLimits = TextFieldLineLimits.SingleLine,
             modifier = fieldModifier,
         )
     }
@@ -1373,7 +1400,7 @@ private fun AccountHeader(
             AccountFact("专业", major)
             AccountFact("校区", campus)
         }
-        Box(Modifier.padding(horizontal = Inset.page).fillMaxWidth().height(0.5.dp).background(divider))
+        HairlineDivider(modifier = Modifier.padding(horizontal = Inset.page), color = divider)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.m),
             verticalAlignment = Alignment.CenterVertically,

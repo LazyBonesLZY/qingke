@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,18 +92,19 @@ fun UtilityScreen(
 ) {
     val bind = snapshot.settings.resolvedUtilityBind()
     var custom by remember(snapshot.settings.utilityUseCustomPrice) { mutableStateOf(snapshot.settings.utilityUseCustomPrice) }
-    var waterText by remember(snapshot.settings.utilityWaterPrice) {
-        mutableStateOf(snapshot.settings.utilityWaterPrice.toString())
+    val waterState = remember(snapshot.settings.utilityWaterPrice) {
+        TextFieldState(snapshot.settings.utilityWaterPrice.toString())
     }
-    var electricText by remember(snapshot.settings.utilityElectricPrice) {
-        mutableStateOf(snapshot.settings.utilityElectricPrice.toString())
+    val electricState = remember(snapshot.settings.utilityElectricPrice) {
+        TextFieldState(snapshot.settings.utilityElectricPrice.toString())
     }
-    var query by remember { mutableStateOf("") }
+    val queryState = rememberTextFieldState()
+    val query = queryState.text.toString()
     var searching by remember { mutableStateOf(false) }
     val bound = snapshot.settings.hasUtilityBind()
     val shown = options.take(100)
-    val waterPrice = waterText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
-    val electricPrice = electricText.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val waterPrice = waterState.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    val electricPrice = electricState.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val priceChanged = waterPrice != snapshot.settings.utilityWaterPrice ||
         electricPrice != snapshot.settings.utilityElectricPrice ||
         !snapshot.settings.utilityUseCustomPrice
@@ -178,7 +183,7 @@ fun UtilityScreen(
                 colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 if (busy) {
-                    InfiniteProgressIndicator()
+                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(Space.s))
                 }
                 Text(if (busy) "正在同步" else "同步水电")
@@ -198,10 +203,9 @@ fun UtilityScreen(
             }
         } else {
             TextField(
-                value = query,
-                onValueChange = { query = it },
+                state = queryState,
                 label = "输入楼栋或房间号搜索",
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
             Spacer(Modifier.height(Space.s))
@@ -253,7 +257,7 @@ fun UtilityScreen(
                                         ),
                                     )
                                     searching = false
-                                    query = ""
+                                    queryState.clearText()
                                     onRefresh()
                                 },
                             )
@@ -274,7 +278,7 @@ fun UtilityScreen(
                 Button(
                     onClick = {
                         searching = false
-                        query = ""
+                        queryState.clearText()
                         onLoadOptions("clear", "")
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
@@ -305,18 +309,16 @@ fun UtilityScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 TextField(
-                    value = waterText,
-                    onValueChange = { waterText = it },
+                    state = waterState,
                     label = "水单价，元/吨",
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 TextField(
-                    value = electricText,
-                    onValueChange = { electricText = it },
+                    state = electricState,
                     label = "电单价，元/度",
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )

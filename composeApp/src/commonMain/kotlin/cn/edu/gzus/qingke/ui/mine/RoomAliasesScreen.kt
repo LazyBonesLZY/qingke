@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -113,16 +117,16 @@ private fun RoomAliasEditor(
 ) {
     val fallback = compactRoomName(room)
     val saved = aliases[room]?.trim().orEmpty()
-    var draft by remember(room) {
-        mutableStateOf(saved.ifBlank { fallback })
+    val draftState = remember(room) {
+        TextFieldState(saved.ifBlank { fallback })
     }
-    val trimmed = draft.trim()
+    val trimmed = draftState.text.toString().trim()
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.xs, bottom = Space.l)) {
         TextField(
-            value = draft,
-            onValueChange = { draft = it.take(8) },
+            state = draftState,
             label = "课表格子缩写",
-            singleLine = true,
+            inputTransformation = InputTransformation.maxLengthTrim(8),
+            lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(Space.xs))

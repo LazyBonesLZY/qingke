@@ -11,13 +11,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +46,7 @@ import cn.edu.gzus.qingke.ui.components.EmptyState
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.ListGroup
 import cn.edu.gzus.qingke.ui.components.ListRow
+import cn.edu.gzus.qingke.ui.components.RowChevron
 import cn.edu.gzus.qingke.ui.components.Space
 import cn.edu.gzus.qingke.ui.components.StatusTag
 import cn.edu.gzus.qingke.ui.components.Tone
@@ -52,6 +58,8 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -220,7 +228,7 @@ fun LeaveScreen(
                 colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 if (submitting) {
-                    InfiniteProgressIndicator()
+                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
                     Spacer(Modifier.width(Space.s))
                 }
                 Text(if (submitting) "正在提交" else "提交请假")
@@ -404,12 +412,18 @@ private fun LeaveCard(item: LeaveApplication, open: Boolean, onClick: () -> Unit
             )
         }
         Spacer(Modifier.height(Space.s))
-        Text(
-            if (open) "收起审批进度" else "查看审批进度 ›",
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.primary,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            Text(
+                if (open) "收起审批进度" else "查看审批进度",
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.primary,
+            )
+            if (!open) RowChevron(color = MiuixTheme.colorScheme.primary)
+        }
     }
 }
 
@@ -473,9 +487,10 @@ private fun LeaveFieldBlock(
             )
             if (expanded) {
                 field.options.forEach { option ->
-                    ArrowPreference(
+                    RadioButtonPreference(
                         title = option,
-                        summary = if (option == value) "已选" else "",
+                        selected = option == value,
+                        radioButtonLocation = RadioButtonLocation.End,
                         onClick = {
                             onChange(option)
                             onToggle()
@@ -486,14 +501,27 @@ private fun LeaveFieldBlock(
         }
         return
     }
+    val singleLine = !field.type.contains("textarea", ignoreCase = true) &&
+        !field.label.contains("事由") &&
+        !field.label.contains("原因")
+    val fieldState = rememberTextFieldState(initialText = value)
+    val currentValue by rememberUpdatedState(value)
+    val currentOnChange by rememberUpdatedState(onChange)
+    LaunchedEffect(value) {
+        if (fieldState.text.toString() != value) {
+            fieldState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { text ->
+            if (text != currentValue) currentOnChange(text)
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         TextField(
-            value = value,
-            onValueChange = onChange,
+            state = fieldState,
             label = label,
-            singleLine = !field.type.contains("textarea", ignoreCase = true) &&
-                !field.label.contains("事由") &&
-                !field.label.contains("原因"),
+            lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),
             modifier = Modifier.fillMaxWidth(),
         )
         val hint = when {

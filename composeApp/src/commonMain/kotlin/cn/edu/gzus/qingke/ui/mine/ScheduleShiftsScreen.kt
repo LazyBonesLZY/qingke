@@ -45,6 +45,7 @@ import cn.edu.gzus.qingke.data.parseIsoDate
 import cn.edu.gzus.qingke.data.shiftConflict
 import cn.edu.gzus.qingke.data.weekdayIndex
 import cn.edu.gzus.qingke.ui.components.ConfirmDialog
+import cn.edu.gzus.qingke.ui.components.DirectionalSymbolIcon
 import cn.edu.gzus.qingke.ui.components.EmptyState
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.Space
@@ -58,13 +59,12 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -330,8 +330,13 @@ private fun ShiftDayPicker(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val muted = Tone.muted()
             IconButton(onClick = { month = month.minus(DatePeriod(months = 1)) }) {
-                Icon(MiuixIcons.ChevronBackward, contentDescription = "上一月")
+                DirectionalSymbolIcon(
+                    symbol = MiuixIcons.Symbol.ChevronBackward,
+                    contentDescription = "上一月",
+                    tint = muted,
+                )
             }
             Text(
                 formatYearMonth(month),
@@ -341,7 +346,11 @@ private fun ShiftDayPicker(
                 color = MiuixTheme.colorScheme.onBackground,
             )
             IconButton(onClick = { month = month.plus(DatePeriod(months = 1)) }) {
-                Icon(MiuixIcons.ChevronForward, contentDescription = "下一月")
+                DirectionalSymbolIcon(
+                    symbol = MiuixIcons.Symbol.ChevronForward,
+                    contentDescription = "下一月",
+                    tint = muted,
+                )
             }
         }
         Spacer(Modifier.height(Space.s))

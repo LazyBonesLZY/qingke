@@ -2,7 +2,6 @@ package cn.edu.gzus.qingke.ui.theme
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,7 +31,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import cn.edu.gzus.qingke.LocalQingkeDark
 import cn.edu.gzus.qingke.QingkeBackgroundPickerButton
 import cn.edu.gzus.qingke.data.AppSettings
 import cn.edu.gzus.qingke.data.BACKGROUND_CUSTOM
@@ -42,15 +42,18 @@ import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.Radius
 import cn.edu.gzus.qingke.ui.components.Space
 import cn.edu.gzus.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
 import top.yukonga.miuix.kmp.utils.platform
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * KernelSU/Miuix 风格的主题设置页。
@@ -71,13 +74,12 @@ fun ThemeSettingsScreen(
     var confirmClearImage by remember { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
     ) {
-        item { Spacer(Modifier.height(Space.s)) }
-        item { SmallTitle(text = "背景") }
-        item {
+        item(key = "top-space") { Spacer(Modifier.height(Space.s)) }
+        item(key = "title-bg") { SmallTitle(text = "背景") }
+        item(key = "card-bg") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -114,8 +116,8 @@ fun ThemeSettingsScreen(
                 }
             }
         }
-        item { SmallTitle(text = "效果") }
-        item {
+        item(key = "title-effect") { SmallTitle(text = "效果") }
+        item(key = "card-effect") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -141,8 +143,8 @@ fun ThemeSettingsScreen(
                 )
             }
         }
-        item { SmallTitle(text = "课表") }
-        item {
+        item(key = "title-timetable") { SmallTitle(text = "课表") }
+        item(key = "card-timetable") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -156,8 +158,8 @@ fun ThemeSettingsScreen(
                 )
             }
         }
-        item { SmallTitle(text = "课程色块") }
-        item {
+        item(key = "title-tint") { SmallTitle(text = "课程色块") }
+        item(key = "card-tint") {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -165,33 +167,30 @@ fun ThemeSettingsScreen(
             ) {
                 // 先看效果再改：三个示例色块按当前底色 / 透明度 / 字色实时渲染。
                 CourseTintPreview(settings)
-                ChoiceRow(
+                SettingTriggerRow(
                     label = "色块底色",
                     summary = "所有课程统一用一种底色，或按课程自动配色",
                     value = tintLabel(settings.courseTintHex),
                     swatch = tintSwatch(settings.courseTintHex),
-                    selected = false,
                     onClick = { showTintDialog = true },
                 )
-                ChoiceRow(
+                SettingTriggerRow(
                     label = "色块透明度",
                     summary = "越低越透出背景",
                     value = "${(settings.courseTintAlpha * 100).toInt()}%",
                     swatch = null,
-                    selected = false,
                     onClick = { showAlphaDialog = true },
                 )
-                ChoiceRow(
+                SettingTriggerRow(
                     label = "文字颜色",
                     summary = "色块上课程名的颜色",
                     value = inkLabel(settings.courseInkMode),
                     swatch = inkSwatch(settings.courseInkMode),
-                    selected = false,
                     onClick = { showInkDialog = true },
                 )
             }
         }
-        item { Spacer(Modifier.height(Space.xl)) }
+        item(key = "bottom-space") { Spacer(Modifier.height(Space.xl)) }
     }
 
     if (confirmClearImage) {
@@ -207,71 +206,63 @@ fun ThemeSettingsScreen(
         )
     }
 
-    if (showUiScaleDialog) {
-        ChoiceDialog(title = "界面缩放", onDismiss = { showUiScaleDialog = false }) {
-            UiScaleChoices.forEach { choice ->
-                ChoiceRow(
-                    label = uiScaleLabel(choice.value),
-                    summary = choice.summary,
-                    swatch = null,
-                    selected = kotlin.math.abs(settings.uiScale - choice.value) < 0.004f,
-                    onClick = {
-                        onUpdate { it.copy(uiScale = choice.value) }
-                        showUiScaleDialog = false
-                    },
-                )
-            }
+    ChoiceDialog(show = showUiScaleDialog, title = "界面缩放", onDismiss = { showUiScaleDialog = false }) {
+        UiScaleChoices.forEach { choice ->
+            ChoiceOptionRow(
+                label = uiScaleLabel(choice.value),
+                summary = choice.summary,
+                swatch = null,
+                selected = kotlin.math.abs(settings.uiScale - choice.value) < 0.004f,
+                onClick = {
+                    onUpdate { it.copy(uiScale = choice.value) }
+                    showUiScaleDialog = false
+                },
+            )
         }
     }
 
-    if (showTintDialog) {
-        ChoiceDialog(title = "色块底色", onDismiss = { showTintDialog = false }) {
-            CourseTintChoices.forEach { choice ->
-                ChoiceRow(
-                    label = choice.label,
-                    summary = if (choice.hex.isEmpty()) "按课程自动配色" else choice.hex,
-                    swatch = choice.swatch,
-                    selected = normalizeTintHex(settings.courseTintHex) == normalizeTintHex(choice.hex),
-                    onClick = {
-                        onUpdate { it.copy(courseTintHex = choice.hex) }
-                        showTintDialog = false
-                    },
-                )
-            }
+    ChoiceDialog(show = showTintDialog, title = "色块底色", onDismiss = { showTintDialog = false }) {
+        CourseTintChoices.forEach { choice ->
+            ChoiceOptionRow(
+                label = choice.label,
+                summary = if (choice.hex.isEmpty()) "按课程自动配色" else choice.hex,
+                swatch = choice.swatch,
+                selected = normalizeTintHex(settings.courseTintHex) == normalizeTintHex(choice.hex),
+                onClick = {
+                    onUpdate { it.copy(courseTintHex = choice.hex) }
+                    showTintDialog = false
+                },
+            )
         }
     }
 
-    if (showAlphaDialog) {
-        ChoiceDialog(title = "色块透明度", onDismiss = { showAlphaDialog = false }) {
-            CourseAlphaChoices.forEach { choice ->
-                ChoiceRow(
-                    label = "${(choice.value * 100).toInt()}%",
-                    summary = choice.summary,
-                    swatch = null,
-                    selected = kotlin.math.abs(settings.courseTintAlpha - choice.value) < 0.004f,
-                    onClick = {
-                        onUpdate { it.copy(courseTintAlpha = choice.value) }
-                        showAlphaDialog = false
-                    },
-                )
-            }
+    ChoiceDialog(show = showAlphaDialog, title = "色块透明度", onDismiss = { showAlphaDialog = false }) {
+        CourseAlphaChoices.forEach { choice ->
+            ChoiceOptionRow(
+                label = "${(choice.value * 100).toInt()}%",
+                summary = choice.summary,
+                swatch = null,
+                selected = kotlin.math.abs(settings.courseTintAlpha - choice.value) < 0.004f,
+                onClick = {
+                    onUpdate { it.copy(courseTintAlpha = choice.value) }
+                    showAlphaDialog = false
+                },
+            )
         }
     }
 
-    if (showInkDialog) {
-        ChoiceDialog(title = "文字颜色", onDismiss = { showInkDialog = false }) {
-            CourseInkChoices.forEach { choice ->
-                ChoiceRow(
-                    label = choice.label,
-                    summary = choice.summary,
-                    swatch = choice.swatch,
-                    selected = settings.courseInkMode == choice.mode,
-                    onClick = {
-                        onUpdate { it.copy(courseInkMode = choice.mode, courseInkHex = choice.hex) }
-                        showInkDialog = false
-                    },
-                )
-            }
+    ChoiceDialog(show = showInkDialog, title = "文字颜色", onDismiss = { showInkDialog = false }) {
+        CourseInkChoices.forEach { choice ->
+            ChoiceOptionRow(
+                label = choice.label,
+                summary = choice.summary,
+                swatch = choice.swatch,
+                selected = settings.courseInkMode == choice.mode,
+                onClick = {
+                    onUpdate { it.copy(courseInkMode = choice.mode, courseInkHex = choice.hex) }
+                    showInkDialog = false
+                },
+            )
         }
     }
 }
@@ -288,18 +279,6 @@ private fun ValueText(text: String) {
     )
 }
 
-/** 单选的勾：全页同一种写法。 */
-@Composable
-private fun CheckMark() {
-    Text(
-        "✓",
-        modifier = Modifier.padding(end = Space.xs),
-        style = MiuixTheme.textStyles.main,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.primary,
-    )
-}
-
 @Composable
 private fun BackgroundModeOption(
     label: String,
@@ -307,10 +286,11 @@ private fun BackgroundModeOption(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    ArrowPreference(
+    RadioButtonPreference(
         title = label,
         summary = summary,
-        endActions = { if (selected) CheckMark() },
+        selected = selected,
+        radioButtonLocation = RadioButtonLocation.End,
         onClick = onClick,
     )
 }
@@ -354,7 +334,7 @@ private fun CustomBackgroundActions(
  */
 @Composable
 private fun CourseTintPreview(settings: AppSettings) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalQingkeDark.current
     val backdrop = MiuixTheme.colorScheme.surfaceContainer
     val fixed = parsePreviewHex(settings.courseTintHex)
     val autoTints = if (dark) PreviewTintsDark else PreviewTintsLight
@@ -413,13 +393,12 @@ private fun parsePreviewHex(hex: String): Color? {
     return if (raw.length == 6) Color(0xFF000000L or value) else Color(value)
 }
 
-/** 一档可选项：左侧文字、右侧当前值 / 色块预览 / 勾选。 */
+/** 打开选择弹窗的设置行：左侧文字、右侧当前值与色块预览。 */
 @Composable
-private fun ChoiceRow(
+private fun SettingTriggerRow(
     label: String,
     summary: String,
     swatch: Color?,
-    selected: Boolean,
     onClick: () -> Unit,
     value: String = "",
 ) {
@@ -440,50 +419,70 @@ private fun ChoiceRow(
                         .border(width = 1.dp, color = outline, shape = Radius.small),
                 )
             }
-            if (selected) CheckMark()
         },
         onClick = onClick,
     )
 }
 
-/** 选择对话框：标题 + 可滚动的档位列表 + 底部取消按钮，版式与 ConfirmDialog 一致。 */
+/** 弹窗内的单选项：原生 Miuix RadioButtonPreference，可选展示色块预览。 */
+@Composable
+private fun ChoiceOptionRow(
+    label: String,
+    summary: String,
+    swatch: Color?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
+    RadioButtonPreference(
+        title = label,
+        summary = summary,
+        selected = selected,
+        radioButtonLocation = RadioButtonLocation.End,
+        startAction = swatch?.let { color ->
+            {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(Radius.small)
+                        .background(color)
+                        .border(width = 1.dp, color = outline, shape = Radius.small),
+                )
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+/** 选择对话框：使用 Miuix [WindowDialog]，保留可滚动档位列表与底部取消按钮。 */
 @Composable
 private fun ChoiceDialog(
+    show: Boolean,
     title: String,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            insideMargin = PaddingValues(vertical = 20.dp),
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    title,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    style = MiuixTheme.textStyles.title3,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(Space.s))
-                // 色块底色有 12 档，小屏横竖都可能放不下，内容区要能滚；取消按钮固定在底部。
-                Column(
-                    Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    content()
-                }
-                Spacer(Modifier.height(Space.m))
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                    minHeight = 44.dp,
-                ) { Text("取消") }
+    WindowDialog(
+        show = show,
+        title = title,
+        onDismissRequest = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            // 色块底色有 12 档，小屏横竖都可能放不下，内容区限制最大高度并支持滚动。
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                content()
             }
+            Spacer(Modifier.height(Space.m))
+            TextButton(
+                text = "取消",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -537,6 +536,7 @@ private fun normalizeTintHex(hex: String): String = hex.trim().removePrefix("#")
 private fun tintSwatch(hex: String): Color? = CourseTintChoices
     .firstOrNull { it.hex.isNotEmpty() && normalizeTintHex(it.hex) == normalizeTintHex(hex) }
     ?.swatch
+    ?: parsePreviewHex(hex)
 
 private data class AlphaChoice(val value: Float, val summary: String)
 

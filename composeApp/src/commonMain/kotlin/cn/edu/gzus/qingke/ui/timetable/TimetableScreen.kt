@@ -5,9 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
@@ -102,6 +102,8 @@ import cn.edu.gzus.qingke.ui.components.ScreenHeader
 import cn.edu.gzus.qingke.ui.components.Space
 import cn.edu.gzus.qingke.ui.components.StatusTag
 import cn.edu.gzus.qingke.ui.components.Tone
+import cn.edu.gzus.qingke.LocalQingkeDark
+import cn.edu.gzus.qingke.ui.components.DirectionalSymbolIcon
 import cn.edu.gzus.qingke.ui.components.Type
 import cn.edu.gzus.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.flow.collectLatest
@@ -110,18 +112,18 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
 import top.yukonga.miuix.kmp.utils.PagerInterceptionMode
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.pagerGestureOverride
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
@@ -287,7 +289,7 @@ fun TimetableScreen(
     val used = remember(snapshot.slots) { weeksInUse(snapshot.slots) }
     val weekLo = 1
     val weekHi = settings.resolvedWeekCount(snapshot.slots).coerceAtLeast(1)
-    val dark = isSystemInDarkTheme()
+    val dark = LocalQingkeDark.current
     // 周/月切换要跨 tab 保留：切去成绩再回来，不该又被打回周视图。
     var mode by rememberSaveable { mutableIntStateOf(0) }
     // 同一格有多门课时，点开在网格下面列出来挑。
@@ -477,6 +479,10 @@ fun TimetableScreen(
                     }
                     // Pager 自己负责位移，Miuix 负责跟手/弹簧；禁用原生手势避免双重消费。
                     // weight 仍是外层 Column 的直接子节点，页面内再建 Column 保留宽屏网格自适应高度。
+                    val pagerFlingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapAnimationSpec = PagerNavigationSpringSpec,
+                    )
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier
@@ -485,13 +491,15 @@ fun TimetableScreen(
                             .clipToBounds()
                             .pagerGestureOverride(
                                 pagerState = pagerState,
-                                mode = PagerInterceptionMode.CrossAxisInterceptor,
+                                flingBehavior = pagerFlingBehavior,
+                                mode = PagerInterceptionMode.CrossAxis,
                                 onTriggered = {
                                     navigationRequest = null
                                     conflict = null
                                 },
                             ),
                         userScrollEnabled = false,
+                        flingBehavior = pagerFlingBehavior,
                         pageNestedScrollConnection = PagerGestureNestedScrollConnection,
                         // Precompose the adjacent week so entering it does not allocate its whole grid mid-drag.
                         beyondViewportPageCount = 1,
@@ -852,8 +860,8 @@ private fun WeekPager(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onPrev, enabled = week > weekLo) {
-                Icon(
-                    MiuixIcons.ChevronBackward,
+                DirectionalSymbolIcon(
+                    symbol = MiuixIcons.Symbol.ChevronBackward,
                     contentDescription = "上一周",
                     tint = if (week > weekLo) MiuixTheme.colorScheme.onBackground else Tone.muted().copy(alpha = 0.4f),
                 )
@@ -893,8 +901,8 @@ private fun WeekPager(
                 }
             }
             IconButton(onClick = onNext, enabled = week < weekHi) {
-                Icon(
-                    MiuixIcons.ChevronForward,
+                DirectionalSymbolIcon(
+                    symbol = MiuixIcons.Symbol.ChevronForward,
                     contentDescription = "下一周",
                     tint = if (week < weekHi) MiuixTheme.colorScheme.onBackground else Tone.muted().copy(alpha = 0.4f),
                 )
@@ -954,7 +962,11 @@ private fun MonthPager(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onPrev) {
-            Icon(MiuixIcons.ChevronBackward, contentDescription = "上个月", tint = MiuixTheme.colorScheme.onBackground)
+            DirectionalSymbolIcon(
+                symbol = MiuixIcons.Symbol.ChevronBackward,
+                contentDescription = "上个月",
+                tint = MiuixTheme.colorScheme.onBackground,
+            )
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -969,7 +981,11 @@ private fun MonthPager(
             }
         }
         IconButton(onClick = onNext) {
-            Icon(MiuixIcons.ChevronForward, contentDescription = "下个月", tint = MiuixTheme.colorScheme.onBackground)
+            DirectionalSymbolIcon(
+                symbol = MiuixIcons.Symbol.ChevronForward,
+                contentDescription = "下个月",
+                tint = MiuixTheme.colorScheme.onBackground,
+            )
         }
     }
 }
@@ -977,7 +993,7 @@ private fun MonthPager(
 /** 今天那一列的底色：浅色下很淡，深色下稍提一点，不然看不出来。 */
 @Composable
 private fun todayColumnFill(): Color =
-    MiuixTheme.colorScheme.primary.copy(alpha = if (isSystemInDarkTheme()) 0.12f else 0.06f)
+    MiuixTheme.colorScheme.primary.copy(alpha = if (LocalQingkeDark.current) 0.12f else 0.06f)
 
 @Composable
 private fun ColumnScope.WeekGrid(
@@ -1254,7 +1270,7 @@ private fun WeekCell(
         Spacer(modifier)
         return
     }
-    val dark = isSystemInDarkTheme()
+    val dark = LocalQingkeDark.current
     val tint = resolveTint(settings, first.courseKey(), dark)
     // 字色按「色块叠在卡片底色上」的合成结果判断，见 autoInk 的注释。
     val ink = resolveInk(settings, tint, MiuixTheme.colorScheme.surfaceContainer)
@@ -1332,7 +1348,7 @@ private fun MonthGrid(
     holidays: HolidayCalendar,
     onSelect: (LocalDate) -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalQingkeDark.current
     val muted = Tone.muted()
     val first = LocalDate(month.year, month.monthNumber, 1)
     val lead = weekdayIndex(first) - 1
@@ -1534,7 +1550,7 @@ private fun ConflictPanel(
     onOpen: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalQingkeDark.current
     val count = slots.distinctBy { it.courseKey() }.size
     LessonGroup(
         rows = slots.distinctBy { it.courseKey() to it.period }.map { slot ->

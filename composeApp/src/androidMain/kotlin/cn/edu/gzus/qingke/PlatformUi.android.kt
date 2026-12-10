@@ -10,7 +10,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
@@ -39,8 +38,8 @@ actual fun QingkeBackHandler(enabled: Boolean, onBack: () -> Unit) {
 @Composable
 actual fun ApplySystemBars() {
     val view = LocalView.current
-    val surface = MiuixTheme.colorScheme.surface
-    val dark = isSystemInDarkTheme()
+    val surface = MiuixTheme.colorScheme.surface.copy(alpha = 1f)
+    val dark = LocalQingkeDark.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         window.decorView.setBackgroundColor(surface.toArgb())

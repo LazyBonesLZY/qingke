@@ -10,12 +10,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -92,7 +100,7 @@ fun PeriodTimeScreen(
             block.label to clock
         }
     // 点「清除我的修改」时自增，让各行输入框重新取初值；平时不跟着快照重置，免得打字时被改写。
-    var resetToken by remember { mutableStateOf(0) }
+    var resetToken by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     val sourceName = if (fetched.isNotEmpty()) "教务时间" else "内置预设"
 
@@ -193,10 +201,24 @@ private fun PeriodTimeRow(
     initialEnd: String,
     onChange: (String?, String?) -> Unit,
 ) {
-    var startText by remember(label, resetToken) { mutableStateOf(initialStart) }
-    var endText by remember(label, resetToken) { mutableStateOf(initialEnd) }
+    val startState = remember(label, resetToken) { TextFieldState(initialStart) }
+    val endState = remember(label, resetToken) { TextFieldState(initialEnd) }
+    val currentOnChange by rememberUpdatedState(onChange)
     // 本次进页后动过这一行，才给「已保存」回执；没动过只显示默认值说明。
     var touched by remember(label, resetToken) { mutableStateOf(false) }
+    LaunchedEffect(startState, endState) {
+        var initial = true
+        snapshotFlow { startState.text.toString() to endState.text.toString() }.collect { (start, end) ->
+            if (initial) {
+                initial = false
+                return@collect
+            }
+            touched = true
+            commitOrClear(start, end, currentOnChange)
+        }
+    }
+    val startText = startState.text.toString()
+    val endText = endState.text.toString()
     val problem = rowProblem(startText, endText)
 
     Column(Modifier.fillMaxWidth()) {
@@ -218,14 +240,10 @@ private fun PeriodTimeRow(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             TextField(
-                value = startText,
-                onValueChange = { raw ->
-                    startText = raw.take(5)
-                    touched = true
-                    commitOrClear(startText, endText, onChange)
-                },
+                state = startState,
                 label = "开始",
-                singleLine = true,
+                inputTransformation = InputTransformation.maxLengthTrim(5),
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -234,14 +252,10 @@ private fun PeriodTimeRow(
                 color = Tone.muted(),
             )
             TextField(
-                value = endText,
-                onValueChange = { raw ->
-                    endText = raw.take(5)
-                    touched = true
-                    commitOrClear(startText, endText, onChange)
-                },
+                state = endState,
                 label = "结束",
-                singleLine = true,
+                inputTransformation = InputTransformation.maxLengthTrim(5),
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f),
             )
         }

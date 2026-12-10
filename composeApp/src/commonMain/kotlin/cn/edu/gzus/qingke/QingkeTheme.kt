@@ -31,6 +31,9 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
  */
 val LocalQingkeUiScale = staticCompositionLocalOf { 1f }
 
+/** 当前主题是否处于深色模式，全应用统一从此读取，避免各处分散调用 isSystemInDarkTheme()。 */
+val LocalQingkeDark = staticCompositionLocalOf { false }
+
 /**
  * 主题入口。
  * - [settings.backgroundMode] != system 且有 [backgroundImage]：根处画壁纸 + scrim，
@@ -92,20 +95,21 @@ fun QingkeTheme(
             outline = Color(0xFF3A3A3A),
         )
     }
-    val controller = remember(dark, customBg) {
+    val controller = remember(customBg) {
         ThemeController(
             colorSchemeMode = ColorSchemeMode.System,
             lightColors = lightColors,
             darkColors = darkColors,
-            keyColor = Color(0xFF3482FF),
-            isDark = dark,
         )
     }
     MiuixTheme(controller = controller) {
         val base = LocalDensity.current
         CompositionLocalProvider(
-            LocalDensity provides Density(base.density * uiScale, base.fontScale * uiScale),
+            // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
+            // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
+            LocalDensity provides Density(base.density * uiScale, base.fontScale),
             LocalQingkeUiScale provides uiScale,
+            LocalQingkeDark provides dark,
         ) {
             ApplySystemBars()
             Box(Modifier.fillMaxSize()) {

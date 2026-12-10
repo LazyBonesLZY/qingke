@@ -47,6 +47,7 @@ import cn.edu.gzus.qingke.data.nowDateTime
 import cn.edu.gzus.qingke.data.weekdayIndex
 import cn.edu.gzus.qingke.ui.components.BadgeTone
 import cn.edu.gzus.qingke.ui.components.EmptyState
+import cn.edu.gzus.qingke.ui.components.HairlineDivider
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.ListGroup
 import cn.edu.gzus.qingke.ui.components.ListRow
@@ -62,6 +63,8 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 空教室结果一次最多画这么多行；整列在滚动 Column 里一次性组合，太多会卡。 */
@@ -170,7 +173,7 @@ fun EmptyRoomScreen(
         SmallTitle(text = "大节")
         Card(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(vertical = Space.xs),
+            insideMargin = PaddingValues(0.dp),
         ) {
             val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
             MajorPeriods.forEachIndexed { index, item ->
@@ -179,50 +182,21 @@ fun EmptyRoomScreen(
                 val over = dayIndex == todayIndex &&
                     runCatching { LocalTime.parse(item.end) }.getOrNull()?.let { now.time >= it } == true
                 if (index > 0) {
-                    Box(Modifier.padding(horizontal = Space.l).fillMaxWidth().height(0.5.dp).background(divider))
+                    HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !busy) { periodIndex = index }
-                        .heightIn(min = Inset.rowMin)
-                        .padding(horizontal = Space.l, vertical = Space.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "第${item.label}节",
-                            style = MiuixTheme.textStyles.main,
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                            color = when {
-                                selected -> MiuixTheme.colorScheme.primary
-                                over -> Tone.muted()
-                                else -> MiuixTheme.colorScheme.onBackground
-                            },
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            listOfNotNull("${item.start}-${item.end}", item.band).joinToString(" · "),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = Tone.muted(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (over) {
-                        StatusTag("已下课", color = Tone.muted(), modifier = Modifier.padding(start = Space.s))
-                    }
-                    if (selected) {
-                        Text(
-                            "✓",
-                            modifier = Modifier.padding(start = Space.m),
-                            style = MiuixTheme.textStyles.main,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                RadioButtonPreference(
+                    title = "第${item.label}节",
+                    summary = listOfNotNull("${item.start}-${item.end}", item.band).joinToString(" · "),
+                    selected = selected,
+                    radioButtonLocation = RadioButtonLocation.End,
+                    enabled = !busy,
+                    endActions = if (over) {
+                        {
+                            StatusTag("已下课", color = Tone.muted(), modifier = Modifier.padding(end = Space.s))
+                        }
+                    } else null,
+                    onClick = { periodIndex = index },
+                )
             }
         }
         Spacer(Modifier.height(Space.l))
@@ -234,7 +208,7 @@ fun EmptyRoomScreen(
             colors = ButtonDefaults.buttonColorsPrimary(),
         ) {
             if (busy) {
-                InfiniteProgressIndicator()
+                InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(Space.s))
             }
             Text(

@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +47,7 @@ import cn.edu.gzus.qingke.nav.TabDest
 import cn.edu.gzus.qingke.ui.components.BadgeTone
 import cn.edu.gzus.qingke.ui.components.ConfirmDialog
 import cn.edu.gzus.qingke.ui.components.EmptyState
+import cn.edu.gzus.qingke.ui.components.HairlineDivider
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.ListGroup
 import cn.edu.gzus.qingke.ui.components.ListRow
@@ -92,14 +97,15 @@ fun CoursePickScreen(
     val school = snapshot.resolved()
     val queue = snapshot.settings.coursePickQueue
     val now = nowDateTime()
-    var query by remember { mutableStateOf("") }
+    val queryState = rememberTextFieldState()
+    val query = queryState.text.toString()
     var appliedQuery by remember { mutableStateOf("") }
     var scopeIndex by remember(scopes.joinToString { it.id }) { mutableIntStateOf(0) }
     var openedId by remember { mutableStateOf("") }
     var clockTaskId by remember { mutableStateOf<String?>(null) }
-    var dateText by remember(now.date) { mutableStateOf(now.date.toString()) }
-    var timeText by remember {
-        mutableStateOf(
+    val dateState = remember(now.date) { TextFieldState(now.date.toString()) }
+    val timeState = remember {
+        TextFieldState(
             listOf(now.hour, now.minute, now.second).joinToString(":") { it.toString().padStart(2, '0') },
         )
     }
@@ -161,17 +167,25 @@ fun CoursePickScreen(
                             task = task,
                             busy = busy,
                             editing = clockTaskId == task.id,
-                            dateText = dateText,
-                            timeText = timeText,
-                            onDate = { dateText = it },
-                            onTime = { timeText = it },
+                            dateState = dateState,
+                            timeState = timeState,
                             onToggleClock = {
-                                clockTaskId = if (clockTaskId == task.id) null else task.id
-                                if (task.fireAt > 0L) {
-                                    val stamp = formatCoursePickWhen(task.fireAt)
-                                    if (stamp.contains(' ')) {
-                                        dateText = stamp.substringBefore(' ')
-                                        timeText = stamp.substringAfter(' ')
+                                val opening = clockTaskId != task.id
+                                clockTaskId = if (opening) task.id else null
+                                if (opening) {
+                                    if (task.fireAt > 0L) {
+                                        val stamp = formatCoursePickWhen(task.fireAt)
+                                        if (stamp.contains(' ')) {
+                                            dateState.setTextAndPlaceCursorAtEnd(stamp.substringBefore(' '))
+                                            timeState.setTextAndPlaceCursorAtEnd(stamp.substringAfter(' '))
+                                        }
+                                    } else {
+                                        val fresh = nowDateTime()
+                                        dateState.setTextAndPlaceCursorAtEnd(fresh.date.toString())
+                                        timeState.setTextAndPlaceCursorAtEnd(
+                                            listOf(fresh.hour, fresh.minute, fresh.second)
+                                                .joinToString(":") { it.toString().padStart(2, '0') },
+                                        )
                                     }
                                 }
                             },
@@ -221,10 +235,9 @@ fun CoursePickScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 TextField(
-                    value = query,
-                    onValueChange = { query = it },
+                    state = queryState,
                     label = "课程名或课号，留空列出全部",
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
@@ -241,7 +254,7 @@ fun CoursePickScreen(
                     colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
                     if (searchBusy) {
-                        InfiniteProgressIndicator()
+                        InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(Space.s))
                     }
                     Text(if (searchBusy) "查询中" else "查询")
@@ -456,7 +469,7 @@ private fun OfferPanel(
                 }
             }
             else -> sections.forEach { section ->
-                Box(Modifier.padding(horizontal = Space.l).fillMaxWidth().height(0.5.dp).background(divider))
+                HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
                 val queued = queue.any { it.matches(offer, section) }
                 Column(Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.m)) {
                     Text(
@@ -508,10 +521,8 @@ private fun QueueCard(
     task: CoursePickTask,
     busy: Boolean,
     editing: Boolean,
-    dateText: String,
-    timeText: String,
-    onDate: (String) -> Unit,
-    onTime: (String) -> Unit,
+    dateState: TextFieldState,
+    timeState: TextFieldState,
     onToggleClock: () -> Unit,
     onConfirmClock: (Long) -> Unit,
     onRun: () -> Unit,
@@ -585,7 +596,7 @@ private fun QueueCard(
         }
         if (editing) {
             // 先在本地解析一遍，格式不对或时间已过就别让人点确认
-            val fireAt = parseCoursePickWhen(dateText, timeText)
+            val fireAt = parseCoursePickWhen(dateState.text.toString(), timeState.text.toString())
             val nowMillis = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
             val hint = when {
                 fireAt <= 0L -> "日期写成 2026-09-01，时间写成 12:30:00"
@@ -599,17 +610,15 @@ private fun QueueCard(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 TextField(
-                    value = dateText,
-                    onValueChange = onDate,
+                    state = dateState,
                     label = "日期 yyyy-MM-dd",
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f),
                 )
                 TextField(
-                    value = timeText,
-                    onValueChange = onTime,
+                    state = timeState,
                     label = "时间 HH:mm:ss",
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f),
                 )
             }

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.edu.gzus.qingke.LocalQingkeDark
 import cn.edu.gzus.qingke.ui.components.HairlineDivider
 import cn.edu.gzus.qingke.ui.components.Inset
 import cn.edu.gzus.qingke.ui.components.ProgressTrack
@@ -273,7 +274,7 @@ internal data class TimelineRow(
 /** 今天的课：一张卡里按时间排成一列，左边起止时间，色条对应课表里的课程色。 */
 @Composable
 internal fun TodayTimeline(rows: List<TimelineRow>, customTintHex: String = "") {
-    val dark = MiuixTheme.colorScheme.background.luminanceIsDark()
+    val dark = LocalQingkeDark.current
     GroupCard {
         rows.forEachIndexed { index, row ->
             // 分隔线从课名那一列起：行内边距 + 时间列 + 色条两侧间距 + 色条。
@@ -491,5 +492,3 @@ private fun lessonAccent(key: String, dark: Boolean, customHex: String = ""): Co
     val palette = if (dark) AccentsDark else AccentsLight
     return palette[hash % palette.size]
 }
-
-private fun Color.luminanceIsDark(): Boolean = (0.299f * red + 0.587f * green + 0.114f * blue) < 0.5f

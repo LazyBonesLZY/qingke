@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
@@ -494,7 +497,7 @@ fun TimetableScreen(
                         EmptyState(
                             title = if (!settings.showWeekend && weekendSessions > 0) "工作日没有理论课" else "这一周没有理论课",
                             detail = if (!settings.showWeekend && weekendSessions > 0)
-                                "周末有 $weekendSessions 节课，点右上角「周末」即可展开"
+                                "周末有 $weekendSessions 节课，点右上角切换按钮即可展开"
                             else "左右滑动课表切换周次，或切到「月」看整月",
                         )
                     }
@@ -810,11 +813,16 @@ private fun CompactWeekStrip(
     val weeks = remember(used, weekLo, weekHi) {
         if (used.size > 1) used else (weekLo..weekHi).toList()
     }
+    val listState = rememberLazyListState()
+    LaunchedEffect(week, weekLo, weekHi) {
+        val idx = (week - weekLo).coerceIn(0, (weeks.size - 1).coerceAtLeast(0))
+        listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = Space.xs, end = Space.xs, top = Space.xs)
-            .height(34.dp),
+            .heightIn(min = 34.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
@@ -831,16 +839,16 @@ private fun CompactWeekStrip(
             )
         }
         Spacer(Modifier.width(2.dp))
-        Row(
+        LazyRow(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
-                .clipToBounds()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Space.xs),
+                .clipToBounds(),
+            contentPadding = PaddingValues(horizontal = Space.xs),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            weeks.forEach { item ->
+            items(weeks, key = { it }) { item ->
                 val on = item == week
                 val isCurrent = item == currentWeek
                 val chipBg by animateColorAsState(
@@ -1191,7 +1199,7 @@ private fun ColumnScope.WeekGrid(
     val courseSwatchMap = remember(slots, blocks, settings.courseColors) {
         assignTimetableCourseSwatches(slots, blocks, settings.courseColors)
     }
-    val dayMarks = remember(monday, holidays, settings, adjust, today) {
+    val dayMarks = remember(monday, visibleDays, holidays, settings, adjust, today) {
         visibleDays.map { weekday ->
             val date = monday.plus(DatePeriod(days = weekday - 1))
             val holiday = holidays.lookup(date)
@@ -1204,6 +1212,8 @@ private fun ColumnScope.WeekGrid(
         }
     }
     val anyMark = dayMarks.any { it != null }
+    val headerShape = remember { Radius.squircle(10.dp) }
+    val fontScale = LocalDensity.current.fontScale
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1214,7 +1224,7 @@ private fun ColumnScope.WeekGrid(
     ) {
         val inside = 6.dp
         val headerApprox = if (compact) 42.dp else 48.dp
-        val minReadable = if (compact) 40.dp else 52.dp
+        val minReadable = if (compact) (40.dp * fontScale.coerceAtLeast(1f)) else (52.dp * fontScale.coerceAtLeast(1f))
         val bodyAvail = (maxHeight - headerApprox - inside * 2).coerceAtLeast(0.dp)
         val bySpace = if (blocks.isEmpty()) {
             cellHeight
@@ -1245,7 +1255,6 @@ private fun ColumnScope.WeekGrid(
                         val date = monday.plus(DatePeriod(days = index))
                         val isToday = date == today
                         val weekend = index >= 5
-                        val headerShape = Radius.squircle(10.dp)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -1384,21 +1393,24 @@ private fun ColumnScope.WeekGrid(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
+                                    val axisLabel = periodAxisLabel(block)
+                                    val axisFontSize = if (compact && axisLabel.length >= 4) GridType.headCompact else headSize
                                     Text(
-                                        periodAxisLabel(block),
+                                        axisLabel,
                                         modifier = if (isActivePeriod) {
                                             Modifier
                                                 .clip(Radius.pill)
                                                 .background(primary.copy(alpha = 0.16f))
-                                                .padding(horizontal = if (compact) 3.dp else 4.dp, vertical = 1.dp)
+                                                .padding(horizontal = if (compact) 2.dp else 4.dp, vertical = 1.dp)
                                         } else Modifier,
                                         textAlign = TextAlign.Center,
-                                        fontSize = headSize,
-                                        lineHeight = headSize * 1.15f,
+                                        fontSize = axisFontSize,
+                                        lineHeight = axisFontSize * 1.15f,
                                         fontWeight = if (isActivePeriod) FontWeight.Bold else FontWeight.SemiBold,
                                         color = if (isActivePeriod) primary else MiuixTheme.colorScheme.onBackground.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     if (clockShown && clock.contains("-")) {
                                         Spacer(Modifier.height(1.dp))
@@ -1696,39 +1708,52 @@ private fun WeekCell(
                     Spacer(Modifier.height(2.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         if (room.isNotBlank() || totalDistinct > 1) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                if (room.isNotBlank()) {
-                                    Text(
-                                        "@$room",
-                                        modifier = Modifier.weight(1f),
-                                        fontSize = metaSize,
-                                        lineHeight = metaSize * 1.15f,
-                                        fontWeight = FontWeight.Medium,
-                                        color = visual.metaInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                                if (totalDistinct > 1) {
-                                    Text(
-                                        "${totalDistinct}门",
-                                        modifier = Modifier
-                                            .clip(Radius.pill)
-                                            .background(ink.copy(alpha = 0.14f))
-                                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                                        fontSize = GridType.metaSevenCompact,
-                                        lineHeight = GridType.metaSevenCompact * 1.2f,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = ink,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
+                            if (!fiveDayMode && room.isNotBlank() && totalDistinct > 1) {
+                                Text(
+                                    "@$room · ${totalDistinct}门",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    fontSize = metaSize,
+                                    lineHeight = metaSize * 1.15f,
+                                    fontWeight = FontWeight.Medium,
+                                    color = visual.metaInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    if (room.isNotBlank()) {
+                                        Text(
+                                            "@$room",
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = metaSize,
+                                            lineHeight = metaSize * 1.15f,
+                                            fontWeight = FontWeight.Medium,
+                                            color = visual.metaInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                    if (totalDistinct > 1) {
+                                        Text(
+                                            "${totalDistinct}门",
+                                            modifier = Modifier
+                                                .clip(Radius.pill)
+                                                .background(ink.copy(alpha = 0.14f))
+                                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                            fontSize = GridType.metaSevenCompact,
+                                            lineHeight = GridType.metaSevenCompact * 1.2f,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ink,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -126,6 +129,9 @@ fun CustomCoursesScreen(
         if (span != null) {
             startPeriodState.setTextAndPlaceCursorAtEnd(span.start.toString())
             endPeriodState.setTextAndPlaceCursorAtEnd(span.end.toString())
+        } else {
+            startPeriodState.setTextAndPlaceCursorAtEnd("")
+            endPeriodState.setTextAndPlaceCursorAtEnd("")
         }
     }
 
@@ -181,7 +187,7 @@ fun CustomCoursesScreen(
         Spacer(Modifier.height(Space.s))
         SmallTitle(text = if (editingId == null) "添加课程" else "编辑课程")
         QingkeCard(
-            modifier = CustomGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+            modifier = CustomGroupModifier,
             insideMargin = Inset.card,
         ) {
             GlassTextField(
@@ -261,22 +267,29 @@ fun CustomCoursesScreen(
             ) {
                 GlassTextField(
                     state = startPeriodState,
-                    label = "开始节（0=早读）",
+                    label = "开始节",
                     inputTransformation = InputTransformation.maxLengthTrim(2),
                     lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                 )
                 Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
                 GlassTextField(
                     state = endPeriodState,
-                    label = "结束节（可超16）",
+                    label = "结束节",
                     inputTransformation = InputTransformation.maxLengthTrim(2),
                     lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                 )
             }
-            // 用户手动键入起止数字后，清除非数字命名块锁定，实时以输入框为准。
+            // 用户手动键入起止数字后，清除非数字命名块锁定，实时以输入框为准（跳过首次进页编辑命名块时的旧状态）。
+            var lastSyncedInputs by remember { mutableStateOf(startInput to endInput) }
             LaunchedEffect(startInput, endInput) {
+                val pair = startInput to endInput
+                if (pair == lastSyncedInputs) return@LaunchedEffect
+                lastSyncedInputs = pair
+                if (startInput.isEmpty() && endInput.isEmpty()) return@LaunchedEffect
                 val s = startInput.toIntOrNull()
                 val e = (if (endInput.isBlank()) s else endInput.toIntOrNull())
                 if (s != null && e != null && s in 0..99 && e in s..99) {
@@ -289,11 +302,11 @@ fun CustomCoursesScreen(
                 blocks.mapNotNull { parsePeriodSpan(it.label)?.end }.maxOrNull() ?: 16
             }
             val periodHint = when {
-                !periodValid -> "请输入合法节次（开始 ≥ 0，结束 ≥ 开始，如 0、1-2、17-18）"
-                effectivePeriod == "0" -> "当前：早读（第 0 节），课表顶部将自动显示早读行"
+                !periodValid -> "请输入合法节次（0=早读，结束 ≥ 开始，如 0、1-2、17-18）"
+                effectivePeriod == "0" -> "当前：早读（第 0 节），可在「节次时间」中自定义早读作息"
                 customEnd != null && customEnd > presetMax ->
                     "当前：${periodText(effectivePeriod)}（超出当前第 $presetMax 节，课表将自动扩展行）"
-                else -> "当前：${periodText(effectivePeriod)}"
+                else -> "当前：${periodText(effectivePeriod)} · 填 0 表示早读，可自由输入任意节次"
             }
             Text(
                 periodHint,
@@ -324,6 +337,7 @@ fun CustomCoursesScreen(
                         text = "取消编辑",
                         onClick = { resetForm() },
                         modifier = Modifier.weight(1f),
+                        minHeight = 44.dp,
                     )
                 }
                 Button(
@@ -360,7 +374,7 @@ fun CustomCoursesScreen(
         if (customSlots.isNotEmpty()) {
             SmallTitle(text = "已添加 · ${customSlots.size} 节")
             QingkeCard(
-                modifier = CustomGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+                modifier = CustomGroupModifier,
                 insideMargin = PaddingValues(vertical = Space.xs),
             ) {
                 customSlots.forEachIndexed { index, slot ->
@@ -376,6 +390,7 @@ fun CustomCoursesScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     slot.courseName,
+                                    modifier = Modifier.weight(1f, fill = false),
                                     style = MiuixTheme.textStyles.main,
                                     fontWeight = FontWeight.Medium,
                                     color = MiuixTheme.colorScheme.onBackground,
@@ -383,14 +398,21 @@ fun CustomCoursesScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (editingId == slot.courseId) {
-                                    Spacer(Modifier.padding(start = Space.xs))
+                                    Spacer(Modifier.width(Space.xs))
                                     StatusTag("编辑中")
                                 }
                             }
                             Spacer(Modifier.height(Space.xs / 2))
+                            val weeksLabel = slot.weeks.trim().let { w ->
+                                when {
+                                    w.isBlank() -> ""
+                                    w.endsWith("周") -> w
+                                    else -> "${w}周"
+                                }
+                            }
                             val meta = listOf(
                                 "周${WeekdayNames.getOrElse(slot.weekday - 1) { "?" }} ${periodText(slot.period, slot.periodLabel)}",
-                                "${slot.weeks}周",
+                                weeksLabel,
                                 slot.room,
                                 slot.teacher,
                             ).filter { it.isNotBlank() }.joinToString(" · ")
@@ -465,5 +487,7 @@ private fun SelectChip(
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         color = textColor,
         maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
     )
 }

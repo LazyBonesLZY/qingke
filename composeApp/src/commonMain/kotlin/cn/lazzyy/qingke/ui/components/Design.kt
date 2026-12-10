@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -347,12 +350,35 @@ fun QingkeCard(
                     alpha = if (tinted) 0.50f else if (dark) 0.55f else 0.45f,
                 )
         }
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (onClick != null && pressFeedbackType == PressFeedbackType.Sink && pressed) 0.975f else 1f,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+            label = "glass-card-press",
+        )
         CompositionLocalProvider(LocalContentColor provides MiuixTheme.colorScheme.onSurfaceContainer) {
             Column(
                 modifier = modifier
+                    .graphicsLayer {
+                        if (pressScale != 1f) {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                    }
                     .then(materialMod)
                     .clip(shape)
-                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                    .then(
+                        if (onClick != null) {
+                            Modifier.clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = onClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(insideMargin),
                 content = content,
             )
@@ -373,7 +399,7 @@ fun QingkeCard(
         color = resolvedColor,
         contentColor = MiuixTheme.colorScheme.onSurfaceContainer,
     )
-    val frostedFallbackEdge = if (cardStyle != COURSE_STYLE_SOLID && isRuntimeShaderSupported()) {
+    val frostedFallbackEdge = if (blurEnabled && cardStyle != COURSE_STYLE_SOLID && isRuntimeShaderSupported()) {
         val shape = remember(cornerRadius) { Radius.squircle(cornerRadius) }
         Modifier.edgeStroke(
             shape = shape,
@@ -546,17 +572,25 @@ fun ProgressTrack(
 /** 小号胶囊标签：「上课中」「已结束」「3 天」「置顶」。填充色取前景色的 12% 透明度。 */
 @Composable
 fun StatusTag(text: String, color: Color = MiuixTheme.colorScheme.primary, filled: Boolean = false, modifier: Modifier = Modifier) {
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val tagBg = when {
+        filled -> color
+        customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.76f)
+        else -> color.copy(alpha = 0.12f)
+    }
     Text(
         text,
         modifier = modifier
             .clip(Radius.pill)
-            .background(if (filled) color else color.copy(alpha = 0.12f))
+            .background(tagBg)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontSize = Type.tiny,
         fontWeight = FontWeight.Medium,
         color = if (filled) MiuixTheme.colorScheme.onPrimary else color,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 

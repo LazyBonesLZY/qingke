@@ -232,7 +232,7 @@ fun ThemeSettingsScreen(
             ) {
                 SwitchPreference(
                     title = "液态玻璃模糊",
-                    summary = if (settings.blurEnabled) "底栏、顶栏与弹层实时模糊" else "关闭后使用轻量半透明",
+                    summary = if (settings.blurEnabled) "底栏、顶栏、卡片与弹层实时模糊" else "关闭后使用轻量半透明",
                     checked = settings.blurEnabled,
                     onCheckedChange = { v -> onUpdate { it.copy(blurEnabled = v) } },
                 )
@@ -486,7 +486,7 @@ private fun CustomizeTabsSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp)
+                    .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState())
                     .animateContentSize(QingkeMotion.sizeSpring()),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
@@ -601,7 +601,7 @@ private fun DialogMiniAction(
             .clip(Radius.small)
             .background(color.copy(alpha = 0.12f))
             .clickable(onClick = onClick)
-            .padding(horizontal = Space.s, vertical = 4.dp),
+            .padding(horizontal = Space.s, vertical = 6.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontWeight = FontWeight.Medium,
         color = color,

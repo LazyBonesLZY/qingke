@@ -74,7 +74,7 @@ internal fun liveActiveWakeAt(
 }
 
 internal fun liveTiming(nowMillis: Long, startMillis: Long, endMillis: Long): LiveTiming? {
-    if (endMillis <= startMillis || nowMillis >= endMillis) return null
+    if (startMillis <= 0L || endMillis <= startMillis || nowMillis >= endMillis) return null
     val inClass = nowMillis >= startMillis
     val deadline = if (inClass) endMillis else startMillis
     val remaining = deadline - nowMillis

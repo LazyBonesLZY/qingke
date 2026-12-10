@@ -676,7 +676,7 @@ internal fun Modifier.courseCardSurface(
         customBg -> Color(0xFFFFFFFF).copy(alpha = 0.78f * visual.alpha)
         else -> visual.frostVeil
     }
-    val edgeMod = if (isRuntimeShaderSupported()) {
+    val edgeMod = if (blurEnabled && isRuntimeShaderSupported()) {
         val stroke = if (isFrosted) {
             if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight
         } else {

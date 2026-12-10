@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -77,7 +79,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.blur.DampedDragAnimation
@@ -211,66 +215,88 @@ fun QingkeSideRail(
     onSelect: (TabDest) -> Unit,
 ) {
     val items = remember(tabs) { resolveBarItems(tabs) }
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val layoutDirection = LocalLayoutDirection.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(96.dp)
-            .background(MiuixTheme.colorScheme.surfaceContainer)
-            .selectableGroup()
-            .verticalScroll(rememberScrollState())
-            .padding(top = top + 12.dp, bottom = bottom + 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items.forEach { (dest, item) ->
-            val on = dest == selected
-            val bgColor by animateColorAsState(
-                targetValue = if (on) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "rail-bg",
-            )
-            val tint by animateColorAsState(
-                targetValue = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "rail-tint",
-            )
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .fillMaxWidth()
-                    .clip(Radius.large)
-                    .background(bgColor)
-                    .semantics(mergeDescendants = true) {
-                        this.selected = on
-                        this.role = Role.Tab
-                    }
-                    .clickable(role = Role.Tab) { onSelect(dest) }
-                    .padding(vertical = if (showLabels) 10.dp else 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    painter = rememberSymbolPainter(
-                        item.first,
-                        weight = if (on) SymbolWeights.Medium else SymbolWeights.Regular,
-                    ),
-                    contentDescription = if (showLabels) null else item.second,
-                    modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
-                    tint = tint,
+    val startInset = WindowInsets.displayCutout
+        .union(WindowInsets.navigationBars)
+        .only(WindowInsetsSides.Start)
+        .asPaddingValues()
+        .calculateStartPadding(layoutDirection)
+    val railBg = if (customBg) {
+        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (dark) 0.72f else 0.80f)
+    } else {
+        MiuixTheme.colorScheme.surfaceContainer
+    }
+    Row(Modifier.fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(96.dp + startInset)
+                .background(railBg)
+                .selectableGroup()
+                .verticalScroll(rememberScrollState())
+                .padding(start = startInset, top = top + 12.dp, bottom = bottom + 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items.forEach { (dest, item) ->
+                val on = dest == selected
+                val bgColor by animateColorAsState(
+                    targetValue = if (on) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                    animationSpec = QingkeMotion.colorSpring(),
+                    label = "rail-bg",
                 )
-                if (showLabels) {
-                    Spacer(Modifier.height(Space.xs))
-                    Text(
-                        item.second,
-                        fontSize = Type.tiny,
-                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                        color = tint,
+                val tint by animateColorAsState(
+                    targetValue = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                    animationSpec = QingkeMotion.colorSpring(),
+                    label = "rail-tint",
+                )
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp)
+                        .fillMaxWidth()
+                        .clip(Radius.large)
+                        .background(bgColor)
+                        .semantics(mergeDescendants = true) {
+                            this.selected = on
+                            this.role = Role.Tab
+                        }
+                        .clickable(role = Role.Tab) { onSelect(dest) }
+                        .padding(vertical = if (showLabels) 10.dp else 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(
+                            item.first,
+                            weight = if (on) SymbolWeights.Medium else SymbolWeights.Regular,
+                        ),
+                        contentDescription = if (showLabels) null else item.second,
+                        modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
+                        tint = tint,
                     )
+                    if (showLabels) {
+                        Spacer(Modifier.height(Space.xs))
+                        Text(
+                            item.second,
+                            fontSize = Type.tiny,
+                            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = tint,
+                        )
+                    }
                 }
             }
         }
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(0.5.dp)
+                .background(MiuixTheme.colorScheme.dividerLine),
+        )
     }
 }
 
@@ -436,16 +462,18 @@ fun QingkeBottomBar(
         dampedDrag.animateToValue(safe.toFloat())
     }
 
-    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag, tabWidthPxState) {
+    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag, tabWidthPxState, density) {
         InteractiveHighlight(
             animationScope = animationScope,
             position = { layerSize, _ ->
                 val w = tabWidthPxState.value
+                val insetPx = with(density) { 4.dp.toPx() }
+                // Layer 1/4 已通过 graphicsLayer { translationX = panelOffset } 平移，此处不再重复叠加 panelOffset
                 Offset(
                     x = if (isLtr) {
-                        (dampedDrag.value + 0.5f) * w + panelOffset
+                        insetPx + (dampedDrag.value + 0.5f) * w
                     } else {
-                        layerSize.width - (dampedDrag.value + 0.5f) * w + panelOffset
+                        layerSize.width - insetPx - (dampedDrag.value + 0.5f) * w
                     },
                     y = layerSize.height / 2f,
                 )
@@ -463,9 +491,10 @@ fun QingkeBottomBar(
             else -> if (navBarBottomPadding != 0.dp) 8.dp + navBarBottomPadding else 36.dp
         }
     }
+    val denseSixTabs = tabsCount >= 6
     val barHorizontalPadding = when {
         !floating -> 0.dp
-        tabsCount >= 6 -> 12.dp
+        denseSixTabs -> 8.dp
         else -> 24.dp
     }
     val dockedShape = if (floating) pillShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -513,7 +542,13 @@ fun QingkeBottomBar(
                 horizontalAlignment = CenterHorizontally,
             ) {
                 Icon(
-                    modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
+                    modifier = Modifier.size(
+                        when {
+                            !showLabels -> 24.dp
+                            denseSixTabs -> 20.dp
+                            else -> 22.dp
+                        },
+                    ),
                     painter = rememberSymbolPainter(
                         item.second.first,
                         weight = if (isSelected) SymbolWeights.Medium else SymbolWeights.Regular,
@@ -524,10 +559,12 @@ fun QingkeBottomBar(
                 if (showLabels) {
                     Text(
                         text = item.second.second,
-                        fontSize = Type.tiny,
+                        fontSize = if (denseSixTabs) 10.sp else Type.tiny,
+                        lineHeight = if (denseSixTabs) 12.sp else 13.sp,
                         fontWeight = if (highlightSelected && isSelected) FontWeight.Medium else FontWeight.Normal,
                         color = itemTint,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -600,6 +637,7 @@ fun QingkeBottomBar(
                                     stroke = iosIndicatorEdgeStroke,
                                     alpha = 0.75f,
                                 )
+                                .clip(pillShape)
                             floating -> Modifier
                                 .clip(pillShape)
                                 .background(
@@ -634,7 +672,7 @@ fun QingkeBottomBar(
                                 else -> accentColor.copy(alpha = if (dark) 0.22f else 0.14f)
                             },
                         )
-                        .height(if (floating) 56.dp else 52.dp)
+                        .height(if (floating) (if (denseSixTabs) 52.dp else 56.dp) else 52.dp)
                         .width(tabWidthDp),
                 )
             }

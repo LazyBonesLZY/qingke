@@ -95,14 +95,15 @@ class ESurfingTest {
 
         var initCalls = 0
         var ticketCalls = 0
+        var portalGetCalls = 0
         var lastDecryptedLoginXml = ""
         var termReceived = false
         val requestedConnectIps = mutableListOf<String?>()
 
         val transport = MockTransport(
             latencies = mapOf(
-                "14.146.227.141" to 120L,
-                "121.8.177.212" to 25L, // faster -> must be selected!
+                // 主节点 14.146.227.141 不可达（null）时自动故障转移到备用节点 121.8.177.212
+                "121.8.177.212" to 25L,
             ),
             wifi = ESurfingWifiInfo(
                 connected = true,
@@ -117,11 +118,13 @@ class ESurfingTest {
                     ESurfingHttpResponse(
                         statusCode = 302,
                         headers = mapOf(
-                            "Location" to listOf("http://enet.10000.gd.cn:10001/?wlanuserip=10.66.12.34&wlanacip=10.0.0.1"),
+                            // 包含 SPA #fragment 与 &amp; 边界测试
+                            "Location" to listOf("http://enet.10000.gd.cn:10001/?wlanuserip=10.66.12.34&wlanacip=10.0.0.1#/login"),
                         ),
                     )
                 }
                 req.url.contains("enet.10000.gd.cn") -> {
+                    portalGetCalls++
                     ESurfingHttpResponse(
                         statusCode = 200,
                         headers = mapOf(
@@ -201,11 +204,13 @@ class ESurfingTest {
         }
 
         val client = ESurfingClient(transport)
-        val outcome = client.authenticate("20261234", "p@ssword", ESurfingChannel.Windows)
+        val outcome = client.authenticate("20261234", "p@ss&<1>word", ESurfingChannel.Windows)
         val authed = assertIs<ESurfingAuthOutcome.Authenticated>(outcome)
         val session = authed.session
 
-        // Faster server selected
+        // Portal 仅拉取 1 次（修复 repeat(8) 中 return@repeat 反复拉取 8 次的问题）
+        assertEquals(1, portalGetCalls)
+        // Failover server selected when primary is unreachable
         assertEquals("http://121.8.177.212:7001", session.server)
         // Bad Windows algo skipped, then rotated on Error-Code=200
         assertEquals(2, initCalls)
@@ -218,9 +223,9 @@ class ESurfingTest {
         // 90s server keep-retry -> safety margin 22s -> 68s
         assertEquals(68, session.keepRetrySec)
         assertTrue(transport.reportedOnline)
-        // Login payload verified
+        // Login payload verified including XML escaping for &, <, >
         assertTrue(lastDecryptedLoginXml.contains("<userid>20261234</userid>"))
-        assertTrue(lastDecryptedLoginXml.contains("<passwd>p@ssword</passwd>"))
+        assertTrue(lastDecryptedLoginXml.contains("<passwd>p@ss&amp;&lt;1&gt;word</passwd>"))
         assertTrue(lastDecryptedLoginXml.contains("<ticket>TICKET-XYZ-999</ticket>"))
         // Fixed IP was used for enet.10000.gd.cn portal fetch (no DNS dependency)
         assertTrue(requestedConnectIps.contains("125.88.59.131"))
@@ -233,6 +238,42 @@ class ESurfingTest {
         // Logout
         assertTrue(client.logout(session))
         assertTrue(termReceived)
+    }
+
+    @Test
+    fun initSessionAbortsImmediatelyOnServerErrorAndUrlHelpersHandleEdgeCases(): Unit = runBlocking {
+        // 1. URL query & fragment / &amp; / percent-decode
+        assertEquals("10.0.0.1", ESurfingClient.extractQueryParam("http://p/?wlanacip=10.0.0.1#/login", "wlanacip"))
+        assertEquals("10.66.1.2", ESurfingClient.extractQueryParam("http://p/?a=1&amp;wlanuserip=10.66.1.2", "wlanuserip"))
+        assertEquals("http://host:10001/?a=1", ESurfingClient.resolveUrl("http://host:10001?old=1", "?a=1"))
+
+        // 2. Error-Code=403 during init_session stops on attempt 1 (does not hammer 16 times)
+        var initAttempts = 0
+        val transport = MockTransport(
+            latencies = mapOf("14.146.227.141" to 15L),
+        ) { req ->
+            when {
+                req.url.contains("generate_204") -> ESurfingHttpResponse(
+                    statusCode = 302,
+                    headers = mapOf("Location" to listOf("http://enet.10000.gd.cn:10001/?wlanuserip=10.1.1.2&wlanacip=10.1.1.1")),
+                )
+                req.url.contains("enet.10000.gd.cn") -> ESurfingHttpResponse(statusCode = 200, body = "ok".encodeToByteArray())
+                req.url.contains("/ticket.cgi") -> {
+                    initAttempts++
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        headers = mapOf("Error-Code" to listOf("403")),
+                        body = "denied".encodeToByteArray(),
+                    )
+                }
+                else -> ESurfingHttpResponse(statusCode = 404)
+            }
+        }
+        val outcome = ESurfingClient(transport).authenticate("20260001", "pwd", ESurfingChannel.Android)
+        val failed = assertIs<ESurfingAuthOutcome.Failed>(outcome)
+        assertEquals(1, initAttempts)
+        assertTrue(failed.message.contains("停用"))
+        assertTrue(failed.fatal)
     }
 
     /** 构造真实 ZSM 帧：前缀 "001" + Pascal(meta) + Pascal(36字节UUID)。 */

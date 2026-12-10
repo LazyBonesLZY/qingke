@@ -32,16 +32,20 @@ private fun firstLessonInfo(
     school: ResolvedSchool,
 ): Triple<String?, Int?, LessonSlot?> {
     if (lessons.isEmpty()) return Triple(null, null, null)
-    if (!school.hasPeriodClock || lessons.any { !school.clockKnown(it.period) }) {
-        return Triple(null, null, lessons.firstOrNull())
+    val earliestByOrder = lessons.minByOrNull { periodSortKey(it.period) } ?: lessons.first()
+    if (!school.hasPeriodClock) return Triple(null, null, earliestByOrder)
+    // 如果按节次顺序排在最前的课（如未设作息的早读）没有作息时间，不能越过它拿后面的 1-2 节冒充“第一节课”；
+    // 若仅是晚间 17-18 没时间，而最早的 1-2 节有确切时间，则依然正常预报早课时间。
+    if (!school.clockKnown(earliestByOrder.period)) {
+        return Triple(null, null, earliestByOrder)
     }
     val ordered = lessons.mapNotNull { slot ->
+        if (!school.clockKnown(slot.period)) return@mapNotNull null
         val clock = normalizeClock(school.periodStartOf(slot.period)) ?: return@mapNotNull null
         val mins = careClockMinutes(clock) ?: return@mapNotNull null
         Triple(clock, mins, slot)
     }
-    if (ordered.size != lessons.size) return Triple(null, null, lessons.firstOrNull())
-    return ordered.minByOrNull { it.second } ?: Triple(null, null, lessons.firstOrNull())
+    return ordered.minByOrNull { it.second } ?: Triple(null, null, earliestByOrder)
 }
 
 private fun displayCourseForCare(slot: LessonSlot?, settings: AppSettings): String {
@@ -224,11 +228,11 @@ fun dailyCareHint(
     val lastEnd = lastClassEndMinutes(today, school)
     val eveningReady = nowMinutes >= maxOf(19 * 60, lastEnd ?: 0)
     if (eveningReady && tomorrow != null) return tomorrow
-    if (upcoming != null && upcoming.room.isNotBlank()) {
+    if (upcoming != null && upcoming.room.isNotBlank() && school.clockKnown(upcoming.period)) {
         val nextStart = careClockMinutes(school.periodStartOf(upcoming.period))
         if (nextStart != null && nextStart - nowMinutes in 0..35) {
             val lastRoom = today.asSequence()
-                .filter { it != upcoming && it.room.isNotBlank() && it.room.trim() != upcoming.room.trim() }
+                .filter { it != upcoming && it.room.isNotBlank() && it.room.trim() != upcoming.room.trim() && school.clockKnown(it.period) }
                 .mapNotNull { lesson ->
                     val end = careClockMinutes(school.periodEndOf(lesson.period)) ?: return@mapNotNull null
                     if (end <= nextStart && nextStart - end in 0..25) end to lesson.room else null
@@ -275,7 +279,9 @@ fun smartDailyCareHint(
     val weekday = weekdayIndex(now.date)
     val seed = now.date.toEpochDays() * 17 + (now.hour / 2) + todaySlots.size
     val lastEnd = lastClassEndMinutes(todaySlots, school)
-    val allFinished = todaySlots.isNotEmpty() && !inClass && (hero == null || (lastEnd != null && nowMinutes >= lastEnd))
+    val hasUnclockedToday = school.hasPeriodClock && todaySlots.any { !school.clockKnown(it.period) }
+    val allFinished = todaySlots.isNotEmpty() && !inClass && !hasUnclockedToday &&
+        (hero == null || (lastEnd != null && nowMinutes >= lastEnd))
 
     // 1. 临近考试（0~3天）最高优先级
     val examName = soonestExam?.first?.courseName?.trim()?.take(20).orEmpty()
@@ -301,11 +307,11 @@ fun smartDailyCareHint(
     }
 
     // 2. 连堂换教室（仅课间/课前 35 分钟内触发）
-    if (!inClass && hero != null && hero.room.isNotBlank()) {
+    if (!inClass && hero != null && hero.room.isNotBlank() && school.clockKnown(hero.period)) {
         val nextStart = careClockMinutes(school.periodStartOf(hero.period))
         if (nextStart != null && nextStart - nowMinutes in 0..35) {
             val prevDifferentRoom = todaySlots.asSequence()
-                .filter { it != hero && it.room.isNotBlank() && it.room.trim() != hero.room.trim() }
+                .filter { it != hero && it.room.isNotBlank() && it.room.trim() != hero.room.trim() && school.clockKnown(it.period) }
                 .mapNotNull { lesson ->
                     val end = careClockMinutes(school.periodEndOf(lesson.period)) ?: return@mapNotNull null
                     if (end <= nextStart && nextStart - end in 0..25) end to lesson.room else null

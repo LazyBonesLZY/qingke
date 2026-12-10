@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -215,12 +216,12 @@ fun MineScreen(
     onPickCareTone: (String) -> Unit = {},
     onToggleTomorrowReminder: (Boolean) -> Unit = {},
 ) {
-    val focusTermStart = remember { nav.consumeTermStartFocus() }
-    var pickingDate by remember { mutableStateOf(focusTermStart) }
+    var pickingDate by remember { mutableStateOf(false) }
     val termStartRequester = remember { BringIntoViewRequester() }
-    LaunchedEffect(focusTermStart) {
-        // 等日期面板展开、布局稳定后再滚过去。
-        if (focusTermStart) {
+    LaunchedEffect(nav.termStartRequestToken) {
+        // 首次进入或保活状态下再次由「去设置开学日期」跳来时，都展开日期面板并滚入视野。
+        if (nav.consumeTermStartFocus()) {
+            pickingDate = true
             delay(250)
             termStartRequester.bringIntoView()
         }
@@ -1571,7 +1572,7 @@ private fun AccountHeader(
                         ) {
                             Text(
                                 label,
-                                modifier = Modifier.width(56.dp),
+                                modifier = Modifier.widthIn(min = 56.dp).padding(end = Space.s),
                                 style = MiuixTheme.textStyles.body2,
                                 color = Tone.muted(),
                                 maxLines = 1,

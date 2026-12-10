@@ -184,9 +184,27 @@ fun QingkeTheme(
         // 覆盖内层 MiuixTheme，既完整保留莫奈动态配色，又让自定义图片/手机壁纸始终生效。
         val baseColors = MiuixTheme.colorScheme
         val opaqueSurface = baseColors.surface.copy(alpha = 1f)
-        val themedBody: @Composable () -> Unit = {
+        val containerAlpha = if (dark) 0.76f else 0.82f
+        val effectiveColors = remember(baseColors, dark, customBg) {
+            if (customBg) {
+                // 保留 RGB 亮度，确保 Miuix Glass 组件按 surface/background 亮度正确判定深浅色玻璃；
+                // 同时提亮 onBackgroundVariant，使壁纸上的分组小标题（SmallTitle）在零遮罩时依然清晰可读。
+                baseColors.copy(
+                    surface = baseColors.surface.copy(alpha = 0f),
+                    background = baseColors.background.copy(alpha = 0f),
+                    onBackgroundVariant = baseColors.onBackground.copy(alpha = 0.88f),
+                    surfaceContainer = baseColors.surfaceContainer.copy(alpha = containerAlpha),
+                    secondaryVariant = baseColors.secondaryVariant.copy(alpha = containerAlpha),
+                )
+            } else {
+                baseColors
+            }
+        }
+        // 始终在单一 MiuixTheme 分支下渲染，防止切换纯色/壁纸或异步壁纸解码完成时重建整个导航树与协程。
+        MiuixTheme(colors = effectiveColors) {
             val base = LocalDensity.current
             val surfaceBackdrop = backdrop ?: rememberQingkeBackdrop()
+            val activeSurfaceBackdrop = if (settings.blurEnabled) surfaceBackdrop else null
             CompositionLocalProvider(
                 // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
                 // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
@@ -198,7 +216,7 @@ fun QingkeTheme(
                 LocalQingkeCardStyle provides cardStyle,
                 LocalQingkeOpaqueSurface provides opaqueSurface,
                 LocalQingkeWallpaperSpec provides wallpaperSpec,
-                LocalQingkeSurfaceBackdrop provides surfaceBackdrop,
+                LocalQingkeSurfaceBackdrop provides activeSurfaceBackdrop,
             ) {
                 ApplySystemBars()
                 Box(Modifier.fillMaxSize()) {
@@ -208,28 +226,11 @@ fun QingkeTheme(
                         fallbackSurface = opaqueSurface,
                         modifier = Modifier
                             .fillMaxSize()
-                            .qingkeLayer(surfaceBackdrop),
+                            .then(if (settings.blurEnabled) Modifier.qingkeLayer(surfaceBackdrop) else Modifier),
                     )
                     content()
                 }
             }
-        }
-        if (customBg) {
-            val containerAlpha = if (dark) 0.76f else 0.82f
-            val wallpaperColors = remember(baseColors, dark) {
-                // 保留 RGB 亮度，确保 Miuix Glass 组件按 surface/background 亮度正确判定深浅色玻璃；
-                // 同时提亮 onBackgroundVariant，使壁纸上的分组小标题（SmallTitle）在零遮罩时依然清晰可读。
-                baseColors.copy(
-                    surface = baseColors.surface.copy(alpha = 0f),
-                    background = baseColors.background.copy(alpha = 0f),
-                    onBackgroundVariant = baseColors.onBackground.copy(alpha = 0.86f),
-                    surfaceContainer = baseColors.surfaceContainer.copy(alpha = containerAlpha),
-                    secondaryVariant = baseColors.secondaryVariant.copy(alpha = containerAlpha),
-                )
-            }
-            MiuixTheme(colors = wallpaperColors, content = themedBody)
-        } else {
-            themedBody()
         }
     }
 }

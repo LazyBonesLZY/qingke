@@ -88,8 +88,9 @@ fun TodayScreen(
     val school = remember(snapshot) { snapshot.resolved() }
     val todaySlots = remember(snapshot, allSlots, now.date) {
         val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)
-        // 按真实开课时间排：「中午」这类没编号的块按节次号排会落到全天最后。
-        if (school.hasPeriodClock) {
+        // 保持节次逻辑顺序（早读 0 在最前、中午居中、17+ 在后），避免未设作息的早读因 clock==null 被沉到晚课后面；
+        // 仅在两门课都有确切作息且次序不同（如自定义时间颠倒或「中午」类命名块）时按真实开课时间排。
+        if (school.hasPeriodClock && day.all { school.clockKnown(it.period) }) {
             day.sortedBy { clockToMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
         } else {
             day
@@ -113,9 +114,10 @@ fun TodayScreen(
     // 学校只有部分节次带时间时，没时间的课算不出「下一节」，但也不能因此说今天的课上完了。
     val hero = next?.first ?: todaySlots.firstOrNull { !hasClock || !school.clockKnown(it.period) }
     val remain = next?.second
-    val startMillis = if (hasClock) hero?.let { combineMillis(now.date, school.periodStartOf(it.period)) } ?: 0L else 0L
-    val endMillis = if (hasClock) hero?.let { combineMillis(now.date, school.periodEndOf(it.period)) } ?: 0L else 0L
-    val timing = if (hasClock && hero != null) liveTiming(nowMs, startMillis, endMillis) else null
+    val heroHasClock = hasClock && hero != null && school.clockKnown(hero.period)
+    val startMillis = if (heroHasClock) combineMillis(now.date, school.periodStartOf(hero.period)) else 0L
+    val endMillis = if (heroHasClock) combineMillis(now.date, school.periodEndOf(hero.period)) else 0L
+    val timing = if (heroHasClock) liveTiming(nowMs, startMillis, endMillis) else null
     val inClass = timing?.inClass == true
     // 每次换课、改作息或回前台都重新排下一跳；delay 以后采真实时间，不累计固定步长。
     // 即使后台挂起跨过多节课，恢复时也直接选当前课，不逐节补播旧倒数。

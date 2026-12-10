@@ -157,6 +157,9 @@ fun tomorrowFirstClassAlarmSpec(
     val tomorrow = today.plus(DatePeriod(days = 1))
     val slots = snapshot.allSlots().forDate(tomorrow, snapshot.settings, today, snapshot.scheduleAdjust, snapshot.holidays)
     if (slots.isEmpty()) return null
+    // 若按节次顺序最早的课（例如未配置作息的第 0 节早读）尚无作息，不越过它为后面的 1-2 节误定闹钟。
+    val earliestOrdered = slots.minByOrNull { periodSortKey(it.period) } ?: return null
+    if (!school.clockKnown(earliestOrdered.period)) return null
     val first = slots
         .mapNotNull { slot ->
             if (!school.clockKnown(slot.period)) return@mapNotNull null
@@ -164,7 +167,7 @@ fun tomorrowFirstClassAlarmSpec(
             slot to startMin
         }
         .minByOrNull { it.second } ?: return null
-    val alarmMin = (first.second - leadMinutes.coerceIn(10, 120)).coerceAtLeast(5 * 60)
+    val alarmMin = (first.second - leadMinutes.coerceIn(10, 120)).coerceIn(0, (first.second - 5).coerceAtLeast(0))
     val shortName = compactCourseName(first.first.courseName, snapshot.settings.courseAliases, first.first.courseId)
     val room = compactRoomName(first.first.room, snapshot.settings.roomAliases)
     val label = listOf("青课", shortName, room).filter { it.isNotBlank() }.joinToString(" · ")

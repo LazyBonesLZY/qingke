@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,12 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.canonicalPeriodLabel
 import cn.lazzyy.qingke.data.normalizeClock
 import cn.lazzyy.qingke.data.parsePeriodSpan
+import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.withFetchedPeriodTimes
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
@@ -102,12 +106,24 @@ fun PeriodTimeScreen(
     val overrides = snapshot.settings.periodTimeOverrides
     val fetched = snapshot.profile.periodTimes
     // 不含手动覆盖的「默认值」，用于提示「清空后会回到什么」。
-    val defaults = snapshot.settings.resolved().withFetchedPeriodTimes(fetched).periodBlocks
-        .associate { block ->
-            val clock = if (block.start.isNotBlank() && block.end.isNotBlank()) "${block.start}–${block.end}" else ""
-            block.label to clock
-        }
-    // 点「清除我的修改」时自增，让各行输入框重新取初值；平时不跟着快照重置，免得打字时被改写。
+    val defaults = remember(snapshot.settings.schoolId, fetched) {
+        snapshot.settings.resolved().withFetchedPeriodTimes(fetched).periodBlocks
+            .associate { block ->
+                val clock = if (block.start.isNotBlank() && block.end.isNotBlank()) "${block.start}–${block.end}" else ""
+                block.label to clock
+            }
+    }
+    // 规范化查询当前块的自定义覆盖（兼容历史 "早读" / "0-0" 等非规范键）
+    fun overrideFor(label: String): String? {
+        overrides[label]?.let { return it }
+        val target = canonicalPeriodLabel(label)
+        return overrides.entries.firstOrNull { canonicalPeriodLabel(it.key) == target }?.value
+    }
+    fun removeOverrideKeys(map: Map<String, String>, label: String): Map<String, String> {
+        val target = canonicalPeriodLabel(label)
+        return map.filterKeys { it != label && canonicalPeriodLabel(it) != target }
+    }
+    // 点「清除我的修改」/ 新增或移除块时自增，让受影响的输入框重新取初值；平时不跟着快照重置，免得打字时被改写。
     var resetToken by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     val sourceName = if (fetched.isNotEmpty()) "教务时间" else "内置预设"
@@ -116,10 +132,11 @@ fun PeriodTimeScreen(
         snapshot.settings.resolved().withFetchedPeriodTimes(fetched).periodBlocks.map { it.label }.toSet()
     }
     val hasPeriodZero = blocks.any { parsePeriodSpan(it.label)?.let { s -> s.start == 0 && s.end == 0 } == true }
-    val nextStartSection = (blocks.mapNotNull { parsePeriodSpan(it.label)?.end }.maxOrNull() ?: 16) + 1
+    val nextStartSection = ((blocks.mapNotNull { parsePeriodSpan(it.label)?.end }.maxOrNull() ?: 16) + 1).coerceAtMost(99)
+    val nextEndSection = (nextStartSection + 1).coerceAtMost(99)
     var showAddBlock by remember { mutableStateOf(false) }
     val newStartSecState = remember { TextFieldState(nextStartSection.toString()) }
-    val newEndSecState = remember { TextFieldState((nextStartSection + 1).toString()) }
+    val newEndSecState = remember { TextFieldState(nextEndSection.toString()) }
     val newStartClockState = remember { TextFieldState("22:00") }
     val newEndClockState = remember { TextFieldState("23:10") }
 
@@ -147,35 +164,38 @@ fun PeriodTimeScreen(
             insideMargin = Inset.card,
         ) {
             blocks.forEachIndexed { index, block ->
-                if (index > 0) Spacer(Modifier.height(Space.l))
-                val removable = block.label !in baseLabels && overrides.containsKey(block.label)
-                PeriodTimeRow(
-                    label = block.label,
-                    resetToken = resetToken,
-                    customized = overrides.containsKey(block.label),
-                    removable = removable,
-                    defaultRange = defaults[block.label].orEmpty(),
-                    initialStart = overrides[block.label]?.substringBefore("-")?.trim()
-                        ?: block.start,
-                    initialEnd = overrides[block.label]?.substringAfter("-", "")?.trim()
-                        ?: block.end,
-                    onRemove = {
-                        onUpdate { settings ->
-                            settings.copy(periodTimeOverrides = settings.periodTimeOverrides - block.label)
-                        }
-                    },
-                    onChange = { start, end ->
-                        onUpdate { settings ->
-                            val next = settings.periodTimeOverrides.toMutableMap()
-                            if (start == null && end == null) {
-                                next.remove(block.label)
-                            } else {
-                                next[block.label] = "${start.orEmpty()}-${end.orEmpty()}"
+                key(block.label) {
+                    if (index > 0) Spacer(Modifier.height(Space.l))
+                    val rawOverride = overrideFor(block.label)
+                    val customized = rawOverride != null
+                    val removable = block.label !in baseLabels && customized
+                    PeriodTimeRow(
+                        label = block.label,
+                        resetToken = resetToken,
+                        customized = customized,
+                        removable = removable,
+                        defaultRange = defaults[block.label].orEmpty(),
+                        initialStart = rawOverride?.substringBefore("-")?.trim()
+                            ?: block.start,
+                        initialEnd = rawOverride?.substringAfter("-", "")?.trim()
+                            ?: block.end,
+                        onRemove = {
+                            onUpdate { settings ->
+                                settings.copy(periodTimeOverrides = removeOverrideKeys(settings.periodTimeOverrides, block.label))
                             }
-                            settings.copy(periodTimeOverrides = next)
-                        }
-                    },
-                )
+                            resetToken++
+                        },
+                        onChange = { start, end ->
+                            onUpdate { settings ->
+                                val cleaned = removeOverrideKeys(settings.periodTimeOverrides, block.label).toMutableMap()
+                                if (start != null || end != null) {
+                                    cleaned[block.label] = "${start.orEmpty()}-${end.orEmpty()}"
+                                }
+                                settings.copy(periodTimeOverrides = cleaned)
+                            }
+                        },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(Space.m))
@@ -188,13 +208,14 @@ fun PeriodTimeScreen(
                     text = "+ 第 0 节（早读）",
                     onClick = {
                         onUpdate { s ->
-                            val next = s.periodTimeOverrides.toMutableMap()
+                            val next = removeOverrideKeys(s.periodTimeOverrides, "0").toMutableMap()
                             next["0"] = "07:30-08:15"
                             s.copy(periodTimeOverrides = next)
                         }
+                        resetToken++
                     },
                     modifier = Modifier.weight(1f),
-                    minHeight = 42.dp,
+                    minHeight = 44.dp,
                 )
             }
             TextButton(
@@ -202,12 +223,12 @@ fun PeriodTimeScreen(
                 onClick = {
                     if (!showAddBlock) {
                         newStartSecState.setTextAndPlaceCursorAtEnd(nextStartSection.toString())
-                        newEndSecState.setTextAndPlaceCursorAtEnd((nextStartSection + 1).toString())
+                        newEndSecState.setTextAndPlaceCursorAtEnd(nextEndSection.toString())
                     }
                     showAddBlock = !showAddBlock
                 },
                 modifier = Modifier.weight(1f),
-                minHeight = 42.dp,
+                minHeight = 44.dp,
             )
         }
         if (showAddBlock) {
@@ -215,16 +236,37 @@ fun PeriodTimeScreen(
             val addStartSec = newStartSecState.text.toString().trim().toIntOrNull()?.takeIf { it in 0..99 }
             val addEndSec = (newEndSecState.text.toString().trim().ifBlank { newStartSecState.text.toString().trim() })
                 .toIntOrNull()?.takeIf { it in 0..99 }
-            val addStartClk = normalizeClock(newStartClockState.text.toString())
-            val addEndClk = normalizeClock(newEndClockState.text.toString())
-            val canAddBlock = addStartSec != null && addEndSec != null && addEndSec >= addStartSec &&
-                addStartClk != null && addEndClk != null && addEndClk > addStartClk
+            val rawAddStartClk = newStartClockState.text.toString()
+            val rawAddEndClk = newEndClockState.text.toString()
+            val addStartClk = if (looksComplete(rawAddStartClk)) normalizeClock(rawAddStartClk) else null
+            val addEndClk = if (looksComplete(rawAddEndClk)) normalizeClock(rawAddEndClk) else null
+            val candidateKey = if (addStartSec != null && addEndSec != null && addEndSec >= addStartSec) {
+                canonicalPeriodLabel(if (addStartSec == addEndSec) "$addStartSec" else "$addStartSec-$addEndSec")
+            } else null
+            val overlapConflict = if (candidateKey != null && addStartSec != null && addEndSec != null) {
+                blocks.any { b ->
+                    canonicalPeriodLabel(b.label) != candidateKey &&
+                        parsePeriodSpan(b.label)?.let { s -> maxOf(s.start, addStartSec) <= minOf(s.end, addEndSec) } == true
+                }
+            } else false
+            val addError = when {
+                addStartSec == null || addEndSec == null || addEndSec < addStartSec ->
+                    "节次须满足 0 ≤ 开始 ≤ 结束 ≤ 99"
+                overlapConflict ->
+                    "与现有节次块部分重叠，请直接修改已有块或填写不重叠的起止节次"
+                addStartClk == null || addEndClk == null ->
+                    "请输入完整的 24 小时制时间（如 22:00）"
+                addEndClk <= addStartClk ->
+                    "结束时间要晚于开始时间"
+                else -> null
+            }
+            val canAddBlock = addError == null && candidateKey != null
             QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = Inset.card,
             ) {
                 Text(
-                    "新增节次（不限 0–16，支持单节或连堂）",
+                    "新增自定义节次块（支持第 0 节早读与任意扩展节次）",
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onBackground,
@@ -237,9 +279,10 @@ fun PeriodTimeScreen(
                 ) {
                     GlassTextField(
                         state = newStartSecState,
-                        label = "开始节（0=早读）",
+                        label = "开始节",
                         inputTransformation = InputTransformation.maxLengthTrim(2),
                         lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                     Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
@@ -248,6 +291,7 @@ fun PeriodTimeScreen(
                         label = "结束节",
                         inputTransformation = InputTransformation.maxLengthTrim(2),
                         lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -262,6 +306,7 @@ fun PeriodTimeScreen(
                         label = "开始时间",
                         inputTransformation = InputTransformation.maxLengthTrim(5),
                         lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         modifier = Modifier.weight(1f),
                     )
                     Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
@@ -270,26 +315,30 @@ fun PeriodTimeScreen(
                         label = "结束时间",
                         inputTransformation = InputTransformation.maxLengthTrim(5),
                         lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         modifier = Modifier.weight(1f),
                     )
+                }
+                if (addError != null) {
+                    Spacer(Modifier.height(Space.xs))
+                    Text(addError, style = MiuixTheme.textStyles.footnote1, color = Tone.danger())
                 }
                 Spacer(Modifier.height(Space.m))
                 Button(
                     onClick = {
                         if (!canAddBlock) return@Button
-                        val key = canonicalPeriodLabel(
-                            if (addStartSec == addEndSec) "$addStartSec" else "$addStartSec-$addEndSec",
-                        )
+                        val key = candidateKey
                         onUpdate { s ->
-                            val next = s.periodTimeOverrides.toMutableMap()
+                            val next = removeOverrideKeys(s.periodTimeOverrides, key).toMutableMap()
                             next[key] = "$addStartClk-$addEndClk"
                             s.copy(periodTimeOverrides = next)
                         }
+                        resetToken++
                         showAddBlock = false
                     },
                     enabled = canAddBlock,
                     modifier = Modifier.fillMaxWidth(),
-                    minHeight = 42.dp,
+                    minHeight = 44.dp,
                     colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
                     Text("添加该节次")
@@ -363,6 +412,7 @@ private fun PeriodTimeRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             val rowTitle = when {
                 parsePeriodSpan(label)?.let { it.start == 0 && it.end == 0 } == true -> "早读（第 0 节）"
+                parsePeriodSpan(label)?.start == 0 -> periodText(label)
                 label.any { it.isDigit() } -> "第 $label 节"
                 else -> label
             }
@@ -398,6 +448,7 @@ private fun PeriodTimeRow(
                 label = "开始",
                 inputTransformation = InputTransformation.maxLengthTrim(5),
                 lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -410,6 +461,7 @@ private fun PeriodTimeRow(
                 label = "结束",
                 inputTransformation = InputTransformation.maxLengthTrim(5),
                 lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -419,9 +471,9 @@ private fun PeriodTimeRow(
         val muted = Tone.muted()
         val (hint, hintColor) = when {
             problem != null -> problem to danger
-            // 两格清空 = 撤掉覆盖，给个回执，不然看着像把这一节删了。
-            startText.isBlank() && endText.isBlank() ->
-                (if (defaultRange.isNotBlank()) "已恢复默认 $defaultRange" else "已恢复默认") to muted
+            // 仅在用户主动清空时提示「已恢复默认」，避免初始未设时间的行误显示「已恢复默认」。
+            touched && startText.isBlank() && endText.isBlank() ->
+                (if (defaultRange.isNotBlank()) "已恢复默认 $defaultRange" else "已清除自定义时间") to muted
             touched && customized ->
                 (if (defaultRange.isNotBlank()) "已保存 · 默认 $defaultRange" else "已保存") to success
             customized && defaultRange.isNotBlank() -> "默认 $defaultRange · 两格都清空即恢复" to muted

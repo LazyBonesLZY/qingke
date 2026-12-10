@@ -2,9 +2,10 @@ package cn.lazzyy.qingke.data.esurfing
 
 import cn.lazzyy.qingke.data.APP_TIME_ZONE
 import cn.lazzyy.qingke.data.md5Hex
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
@@ -172,7 +173,7 @@ class ESurfingClient(
 
     fun wifiInfo(): ESurfingWifiInfo = transport.wifiInfo()
 
-    /** 多路固定 IP 并发探测（不发 DNS），判断当前校园 Wi-Fi 是否需要认证。 */
+    /** 多路固定 IP 并发探测（不发 DNS、先返回先决断，避免单路超时拖慢 3.5 秒），判断当前校园 Wi-Fi 是否需要认证。 */
     suspend fun checkNetworkStatus(
         channel: ESurfingChannel = ESurfingChannel.Android,
         clientId: String = randomUuidV4(),
@@ -182,30 +183,63 @@ class ESurfingClient(
             "Accept" to acceptHeader,
             "Client-ID" to clientId,
         )
-        val results = probeTargets.map { (url, ip) ->
-            async {
+        val ch = Channel<Pair<String, ESurfingHttpResponse>>(probeTargets.size)
+        val jobs = probeTargets.map { (url, ip) ->
+            launch {
                 val resp = transport.get(url, headers = headers, connectIpOverride = ip, timeoutMs = 3500)
-                url to resp
+                ch.trySend(url to resp)
             }
-        }.awaitAll()
-
-        // 优先识别 302 重定向到校园网门户
-        for ((reqUrl, resp) in results) {
-            if (resp.statusCode == 302 || resp.statusCode == 301) {
-                val loc = resp.firstHeader("Location")
-                if (!loc.isNullOrBlank()) {
-                    return@coroutineScope ESurfingProbeResult.NeedAuth(resolveUrl(reqUrl, loc))
+        }
+        val received = mutableListOf<Pair<String, ESurfingHttpResponse>>()
+        var resolved: ESurfingProbeResult? = null
+        try {
+            repeat(probeTargets.size) {
+                val (reqUrl, resp) = ch.receive()
+                received += reqUrl to resp
+                val verdict = classifyProbeResponse(reqUrl, resp)
+                if (verdict != null) {
+                    resolved = verdict
+                    return@repeat
                 }
             }
+        } finally {
+            jobs.forEach { it.cancel() }
+            ch.close()
         }
-        // 任意一路收到 204 表示已放行上网
-        if (results.any { (_, resp) -> resp.statusCode == 204 }) {
-            return@coroutineScope ESurfingProbeResult.Online
-        }
-        val firstErr = results.firstNotNullOfOrNull { (_, resp) -> resp.error?.takeIf(String::isNotBlank) }
-            ?: results.firstOrNull { (_, resp) -> resp.statusCode > 0 }?.let { (_, r) -> "探测返回 HTTP ${r.statusCode}" }
+        resolved?.let { return@coroutineScope it }
+        val firstErr = received.firstNotNullOfOrNull { (_, resp) -> resp.error?.takeIf(String::isNotBlank) }
+            ?: received.firstOrNull { (_, resp) -> resp.statusCode > 0 }?.let { (_, r) -> "探测返回 HTTP ${r.statusCode}" }
             ?: "无法连接探测服务器，请确认已连接校园 Wi-Fi"
         ESurfingProbeResult.Offline(firstErr)
+    }
+
+    private fun classifyProbeResponse(reqUrl: String, resp: ESurfingHttpResponse): ESurfingProbeResult? {
+        if (resp.statusCode == 204) return ESurfingProbeResult.Online
+        if (resp.statusCode in listOf(301, 302, 303, 307, 308)) {
+            val loc = resp.firstHeader("Location")
+            if (!loc.isNullOrBlank()) {
+                val target = resolveUrl(reqUrl, loc)
+                val reqHost = extractUrlHost(reqUrl)?.lowercase()
+                val targetHost = extractUrlHost(target)?.lowercase()
+                // 若探测源站自身做 http -> https 301/308 跳转，属于外网已通而非校园网门户拦截
+                if ((resp.statusCode == 301 || resp.statusCode == 308) &&
+                    reqHost != null && reqHost == targetHost &&
+                    target.startsWith("https://", ignoreCase = true)
+                ) {
+                    return ESurfingProbeResult.Online
+                }
+                return ESurfingProbeResult.NeedAuth(target)
+            }
+        }
+        if (resp.statusCode == 200 && resp.body.isNotEmpty()) {
+            val html = resp.bodyText()
+            val portalRedirect = extractPortalTicketUrl(html)
+                ?: extractHtmlRedirectUrl(html)?.let { resolveUrl(reqUrl, it) }
+            if (!portalRedirect.isNullOrBlank()) {
+                return ESurfingProbeResult.NeedAuth(portalRedirect)
+            }
+        }
+        return null
     }
 
     /** 一键执行完整广东天翼认证流程。 */
@@ -255,43 +289,49 @@ class ESurfingClient(
         val gwIp = transport.wifiInfo().gatewayIp
 
         // 3. 初始化会话（获取 ZSM 并协商可用的 Algo-ID）
-        var algoId = zeroAlgoId
-        var cipher: ESurfingCipher? = null
-        val maxInitAttempts = 16
-        for (attempt in 1..maxInitAttempts) {
-            val initBody = if (channel.emptyInitPost) "" else algoId
-            val resp = postSigned(
-                url = ticketUrl,
-                bodyText = initBody,
-                channel = channel,
-                clientId = identity.clientId,
-                algoId = algoId,
-                schoolId = portal.schoolId,
-                domain = portal.domain,
-                area = portal.area,
-            )
-            if (resp.statusCode != 200 || resp.body.isEmpty()) {
-                val fail = buildFailure("初始化会话失败", resp)
-                onLog(fail.message)
-                return fail
-            }
-            val parsedId = extractAlgoIdFromZsm(resp.body)
-            if (parsedId != null && !ESurfingKeys.isBadAlgoId(parsedId)) {
-                val created = ESurfingKeys.createCipher(parsedId)
-                if (created != null) {
-                    algoId = parsedId
-                    cipher = created
-                    onLog("已协商加密算法 $parsedId")
-                    break
+        suspend fun negotiateAlgo(): Pair<String, ESurfingCipher>? {
+            var curAlgo = zeroAlgoId
+            for (attempt in 1..16) {
+                val initBody = if (channel.emptyInitPost) "" else curAlgo
+                val resp = postSigned(
+                    url = ticketUrl,
+                    bodyText = initBody,
+                    channel = channel,
+                    clientId = identity.clientId,
+                    algoId = curAlgo,
+                    schoolId = portal.schoolId,
+                    domain = portal.domain,
+                    area = portal.area,
+                )
+                if (resp.statusCode != 200 || resp.body.isEmpty() || hasServerError(resp)) {
+                    val fail = buildFailure("初始化会话失败", resp)
+                    onLog(fail.message)
+                    throw NegotiateAbortException(fail)
                 }
+                val parsedId = extractAlgoIdFromZsm(resp.body)
+                if (parsedId != null && !ESurfingKeys.isBadAlgoId(parsedId)) {
+                    val created = ESurfingKeys.createCipher(parsedId)
+                    if (created != null) {
+                        onLog("已协商加密算法 $parsedId")
+                        return parsedId to created
+                    }
+                }
+                onLog("第 $attempt 次协商返回未收录算法（${parsedId ?: "未知"}），重置会话重取…")
+                identity = randomIdentity()
+                curAlgo = zeroAlgoId
             }
-            onLog("第 $attempt 次协商返回未收录算法（${parsedId ?: "未知"}），重置会话重取...")
-            identity = randomIdentity()
-            algoId = zeroAlgoId
+            return null
         }
-        var activeCipher = cipher ?: return ESurfingAuthOutcome.Failed("多次尝试后仍未命中支持的算法 ID，请尝试切换认证通道")
 
-        // 4. 获取 Ticket（按官方流程处理 Error-Code=200 的动态 ZSM 更新）
+        val initialNegotiated = try {
+            negotiateAlgo()
+        } catch (abort: NegotiateAbortException) {
+            return abort.failure
+        } ?: return ESurfingAuthOutcome.Failed("多次尝试后仍未命中支持的算法 ID，请尝试切换认证通道")
+        var algoId = initialNegotiated.first
+        var activeCipher = initialNegotiated.second
+
+        // 4. 获取 Ticket（按官方流程处理 Error-Code=200 的动态 ZSM 更新，遇未收录算法自动重置重协商）
         var ticket = ""
         var algoUpdates = 0
         for (round in 1..12) {
@@ -324,22 +364,40 @@ class ESurfingClient(
             }
             val errCode = resp.firstHeader("Error-Code").orEmpty()
             if (errCode == "200" && isZsmPayload(resp.body)) {
+                algoUpdates++
+                if (algoUpdates > 3) {
+                    return ESurfingAuthOutcome.Failed("服务端连续更新算法超过 3 次，请重试")
+                }
                 val nextId = extractAlgoIdFromZsm(resp.body)
                 val nextCipher = nextId?.takeIf { !ESurfingKeys.isBadAlgoId(it) }?.let { ESurfingKeys.createCipher(it) }
                 if (nextCipher != null) {
-                    algoUpdates++
-                    if (algoUpdates > 2) {
-                        return ESurfingAuthOutcome.Failed("服务端连续更新算法超过 2 次，请重试")
-                    }
                     algoId = nextId
                     activeCipher = nextCipher
                     onLog("服务端下发算法更新，已切换至 $algoId")
                     continue
                 }
-                return ESurfingAuthOutcome.Failed("动态更新的算法 ID 不受支持：${nextId ?: "未知"}")
+                onLog("动态更新算法（${nextId ?: "未知"}）暂未收录，重置身份重新协商…")
+                identity = randomIdentity()
+                val reNegotiated = try {
+                    negotiateAlgo()
+                } catch (abort: NegotiateAbortException) {
+                    return abort.failure
+                } ?: return ESurfingAuthOutcome.Failed("重协商算法失败，请尝试切换认证通道")
+                algoId = reNegotiated.first
+                activeCipher = reNegotiated.second
+                continue
+            }
+            if (hasServerError(resp)) {
+                val fail = buildFailure("获取 Ticket 被拒绝", resp)
+                onLog(fail.message)
+                return fail
             }
             val plain = activeCipher.decrypt(resp.bodyText())
-                ?: return ESurfingAuthOutcome.Failed("Ticket 响应解密失败")
+            if (plain == null) {
+                val fail = buildFailure("Ticket 响应解密失败", resp)
+                onLog(fail.message)
+                return fail
+            }
             val parsedTicket = parseXmlTag(plain, "ticket")
             if (!parsedTicket.isNullOrBlank()) {
                 ticket = parsedTicket
@@ -447,14 +505,20 @@ class ESurfingClient(
         if (resp.statusCode == 0) {
             return ESurfingHeartbeatOutcome.NetworkError(resp.error ?: "网络连接中断")
         }
-        if (resp.statusCode != 200 || resp.body.isEmpty()) {
+        if (resp.statusCode != 200 || resp.body.isEmpty() || hasServerError(resp)) {
             val fail = buildFailure("心跳被拒绝", resp)
             return ESurfingHeartbeatOutcome.Rejected(fail.message, fail.errorCode, fail.subError)
         }
         val plain = cipher.decrypt(resp.bodyText())
-            ?: return ESurfingHeartbeatOutcome.Rejected("心跳响应解密失败")
+        if (plain == null) {
+            val fail = buildFailure("心跳响应解密失败", resp)
+            return ESurfingHeartbeatOutcome.Rejected(fail.message, fail.errorCode, fail.subError)
+        }
         val interval = parseXmlTag(plain, "interval")?.toIntOrNull()
-            ?: return ESurfingHeartbeatOutcome.Rejected("心跳响应缺少 interval")
+        if (interval == null) {
+            val fail = buildFailure("心跳响应缺少 interval", resp)
+            return ESurfingHeartbeatOutcome.Rejected(fail.message, fail.errorCode, fail.subError)
+        }
         return ESurfingHeartbeatOutcome.Ok(adjustHeartbeatInterval(interval))
     }
 
@@ -485,11 +549,12 @@ class ESurfingClient(
                 domain = session.domain,
                 area = session.area,
             )
-            if (resp.statusCode == 200 || resp.statusCode == 302) {
+            if (resp.statusCode == 200 || resp.statusCode == 204 || resp.statusCode == 302) {
                 onLog("已向服务端发送下线请求并释放会话")
                 return true
             }
             onLog("第 ${attempt + 1} 次下线未获 200 响应（HTTP ${resp.statusCode}）")
+            if (attempt < 2) delay(800L)
         }
         return false
     }
@@ -503,6 +568,16 @@ class ESurfingClient(
         val area: String,
     )
 
+    private class NegotiateAbortException(val failure: ESurfingAuthOutcome.Failed) : RuntimeException()
+
+    private fun hasServerError(resp: ESurfingHttpResponse): Boolean {
+        val err = resp.firstHeader("Error-Code").orEmpty().trim()
+        val sub = resp.firstHeader("Sub-Error").orEmpty().trim()
+        val hasErr = err.isNotEmpty() && err != "0" && err != "140000" && err != "200"
+        val hasSub = sub.isNotEmpty() && sub != "0"
+        return hasErr || hasSub
+    }
+
     private suspend fun fetchPortalMetadata(
         startLocation: String,
         channel: ESurfingChannel,
@@ -514,42 +589,48 @@ class ESurfingClient(
         var domain = ""
         var area = ""
         var finalBody = ""
+        val visitedUrls = mutableListOf(startLocation)
         val headers = mapOf(
             "User-Agent" to channel.userAgent,
             "Accept" to acceptHeader,
             "Client-ID" to clientId,
         )
-        repeat(8) {
+        for (hop in 0 until 8) {
             val resp = getWithFixedHost(currentUrl, headers)
             if (schoolId.isBlank()) schoolId = resp.firstNormalizedHeader("schoolid").orEmpty()
             if (domain.isBlank()) domain = resp.firstNormalizedHeader("domain").orEmpty()
             if (area.isBlank()) area = resp.firstNormalizedHeader("area").orEmpty()
-            if (resp.statusCode == 302 || resp.statusCode == 301) {
+            if (resp.statusCode in listOf(301, 302, 303, 307, 308)) {
                 val loc = resp.firstHeader("Location")
                 if (!loc.isNullOrBlank()) {
                     currentUrl = resolveUrl(currentUrl, loc)
-                    return@repeat
+                    visitedUrls += currentUrl
+                    continue
                 }
             }
             if (resp.statusCode == 200) {
                 finalBody = resp.bodyText()
-                return@repeat
+                val htmlNext = extractHtmlRedirectUrl(finalBody)?.let { resolveUrl(currentUrl, it) }
+                if (!htmlNext.isNullOrBlank() && htmlNext !in visitedUrls) {
+                    currentUrl = htmlNext
+                    visitedUrls += currentUrl
+                    continue
+                }
+                break
             }
             if (resp.statusCode == 0) {
                 onLog("拉取门户页失败（${resp.error ?: "超时"}），尝试直接用跳转 URL 参数")
             }
-            return@repeat
+            break
         }
 
         val portalTicketUrl = extractPortalTicketUrl(finalBody)
-        val clientIp = extractQueryParam(currentUrl, "wlanuserip")
-            ?: extractQueryParam(startLocation, "wlanuserip")
-            ?: portalTicketUrl?.let { extractQueryParam(it, "wlanuserip") }
-            ?: ""
-        val acIp = extractQueryParam(currentUrl, "wlanacip")
-            ?: extractQueryParam(startLocation, "wlanacip")
-            ?: portalTicketUrl?.let { extractQueryParam(it, "wlanacip") }
-            ?: ""
+        val candidates = buildList {
+            addAll(visitedUrls.asReversed())
+            if (!portalTicketUrl.isNullOrBlank()) add(portalTicketUrl)
+        }
+        val clientIp = candidates.firstNotNullOfOrNull { extractQueryParam(it, "wlanuserip") }.orEmpty()
+        val acIp = candidates.firstNotNullOfOrNull { extractQueryParam(it, "wlanacip") }.orEmpty()
         return PortalMetadata(
             lastLocation = currentUrl,
             clientIp = clientIp,
@@ -574,19 +655,26 @@ class ESurfingClient(
         return last
     }
 
-    private suspend fun selectFastestAuthServer(onLog: (String) -> Unit): String = coroutineScope {
-        val measurements = authServerHosts.distinct().map { host ->
-            async { host to transport.probeTcpLatencyMs(host, authServerPort, timeoutMs = 2000) }
-        }.awaitAll()
-        val best = measurements.filter { it.second != null }.minByOrNull { it.second!! }
-        if (best != null) {
-            onLog("优选认证节点 ${best.first}:$authServerPort（${best.second} ms）")
-            "http://${best.first}:$authServerPort"
-        } else {
-            val fallback = authServerHosts.first()
-            onLog("测速均超时，回退默认节点 $fallback:$authServerPort")
-            "http://$fallback:$authServerPort"
+    /**
+     * 对齐 ESurfingClient-CVersion v2.3.2-r1：优先选用主认证节点 14.146.227.141:7001
+     * （上游因 121.8.177.212 偶发登录异常默认优先 14 节点），仅在主节点不可达时故障转移至备用节点。
+     */
+    private suspend fun selectFastestAuthServer(onLog: (String) -> Unit): String {
+        val primary = authServerHosts.first()
+        val primaryRtt = transport.probeTcpLatencyMs(primary, authServerPort, timeoutMs = 2000)
+        if (primaryRtt != null) {
+            onLog("连接主认证节点 $primary:$authServerPort（${primaryRtt} ms）")
+            return "http://$primary:$authServerPort"
         }
+        for (backup in authServerHosts.drop(1)) {
+            val rtt = transport.probeTcpLatencyMs(backup, authServerPort, timeoutMs = 2000)
+            if (rtt != null) {
+                onLog("主节点不可达，已切换备用节点 $backup:$authServerPort（${rtt} ms）")
+                return "http://$backup:$authServerPort"
+            }
+        }
+        onLog("认证节点测速超时，回退默认节点 $primary:$authServerPort")
+        return "http://$primary:$authServerPort"
     }
 
     private suspend fun postSigned(
@@ -607,10 +695,10 @@ class ESurfingClient(
             "Accept" to acceptHeader,
             "Client-ID" to clientId,
             "Algo-ID" to algoId,
-            "CDC-SchoolId" to schoolId,
-            "CDC-Domain" to domain,
-            "CDC-Area" to area,
         )
+        if (schoolId.isNotBlank()) headers["CDC-SchoolId"] = schoolId
+        if (domain.isNotBlank()) headers["CDC-Domain"] = domain
+        if (area.isNotBlank()) headers["CDC-Area"] = area
         return transport.post(url, headers = headers, body = bodyText.encodeToByteArray())
     }
 
@@ -756,18 +844,55 @@ class ESurfingClient(
             }
         }
 
+        internal fun extractHtmlRedirectUrl(html: String): String? {
+            if (html.isBlank()) return null
+            val meta = Regex("""<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]+content\s*=\s*["'][^"']*url\s*=\s*([^"'\s>]+)""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1)?.trim()
+            if (!meta.isNullOrBlank()) return meta.replace("&amp;", "&")
+            val js = Regex("""(?:window\.)?(?:top\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.getOrNull(1)?.trim()
+            if (!js.isNullOrBlank() && (js.startsWith("http://", true) || js.startsWith("https://", true) || js.startsWith("/"))) {
+                return js.replace("&amp;", "&")
+            }
+            return null
+        }
+
         internal fun extractQueryParam(url: String, key: String): String? {
-            val query = url.substringAfter('?', "")
+            val query = url.substringBefore('#').substringAfter('?', "").replace("&amp;", "&")
             if (query.isEmpty()) return null
             for (pair in query.split('&')) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) continue
-                if (pair.substring(0, eq).equals(key, ignoreCase = true)) {
-                    val value = pair.substring(eq + 1).trim()
+                if (pair.substring(0, eq).trim().equals(key, ignoreCase = true)) {
+                    val value = percentDecode(pair.substring(eq + 1).trim())
                     if (value.isNotEmpty()) return value
                 }
             }
             return null
+        }
+
+        private fun percentDecode(raw: String): String {
+            if ('%' !in raw) return raw
+            val bytes = ByteArray(raw.length)
+            var outLen = 0
+            var i = 0
+            while (i < raw.length) {
+                val c = raw[i]
+                if (c == '%' && i + 2 < raw.length) {
+                    val hi = raw[i + 1].digitToIntOrNull(16)
+                    val lo = raw[i + 2].digitToIntOrNull(16)
+                    if (hi != null && lo != null) {
+                        bytes[outLen++] = ((hi shl 4) or lo).toByte()
+                        i += 3
+                        continue
+                    }
+                }
+                val encoded = c.toString().encodeToByteArray()
+                encoded.copyInto(bytes, outLen)
+                outLen += encoded.size
+                i++
+            }
+            return bytes.copyOf(outLen).decodeToString()
         }
 
         internal fun extractUrlHost(url: String): String? {
@@ -784,15 +909,35 @@ class ESurfingClient(
             val scheme = if (schemeEnd > 0) base.substring(0, schemeEnd) else "http"
             if (r.startsWith("//")) return "$scheme:$r"
             val hostStart = if (schemeEnd > 0) schemeEnd + 3 else 0
-            val pathStart = base.indexOf('/', hostStart)
-            val origin = if (pathStart > 0) base.substring(0, pathStart) else base
+            val authorityEnd = sequenceOf(
+                base.indexOf('/', hostStart),
+                base.indexOf('?', hostStart),
+                base.indexOf('#', hostStart),
+            ).filter { it >= 0 }.minOrNull() ?: base.length
+            val origin = base.substring(0, authorityEnd)
             if (r.startsWith("/")) return origin + r
-            if (pathStart > 0) {
-                val cleanPath = base.substring(0, base.indexOf('?').takeIf { it >= 0 } ?: base.length)
-                val lastSlash = cleanPath.lastIndexOf('/')
-                if (lastSlash >= pathStart) return cleanPath.substring(0, lastSlash + 1) + r
+            if (r.startsWith("?")) {
+                val baseNoQuery = base.substringBefore('?').substringBefore('#')
+                return if (authorityEnd < baseNoQuery.length) baseNoQuery + r else "$origin/$r"
             }
+            val cleanBase = base.substringBefore('?').substringBefore('#')
+            val lastSlash = cleanBase.lastIndexOf('/')
+            if (lastSlash >= hostStart) return cleanBase.substring(0, lastSlash + 1) + r
             return "$origin/$r"
+        }
+
+        internal fun escapeXml(raw: String): String {
+            if (raw.none { it == '&' || it == '<' || it == '>' }) return raw
+            return buildString(raw.length + 8) {
+                for (c in raw) {
+                    when (c) {
+                        '&' -> append("&amp;")
+                        '<' -> append("&lt;")
+                        '>' -> append("&gt;")
+                        else -> append(c)
+                    }
+                }
+            }
         }
 
         internal fun buildGetTicketXml(
@@ -807,15 +952,15 @@ class ESurfingClient(
         ): String =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                 "<request>\n" +
-                "    <user-agent>$ua</user-agent>\n" +
-                "    <client-id>$clientId</client-id>\n" +
-                "    <local-time>$localTime</local-time>\n" +
-                "    <host-name>$hostName</host-name>\n" +
-                "    <ipv4>$ipv4</ipv4>\n" +
+                "    <user-agent>${escapeXml(ua)}</user-agent>\n" +
+                "    <client-id>${escapeXml(clientId)}</client-id>\n" +
+                "    <local-time>${escapeXml(localTime)}</local-time>\n" +
+                "    <host-name>${escapeXml(hostName)}</host-name>\n" +
+                "    <ipv4>${escapeXml(ipv4)}</ipv4>\n" +
                 "    <ipv6></ipv6>\n" +
-                "    <mac>$mac</mac>\n" +
-                "    <ostag>$osTag</ostag>\n" +
-                "    <gwip>$gwIp</gwip>\n" +
+                "    <mac>${escapeXml(mac)}</mac>\n" +
+                "    <ostag>${escapeXml(osTag)}</ostag>\n" +
+                "    <gwip>${escapeXml(gwIp)}</gwip>\n" +
                 "</request>\n"
 
         internal fun buildLoginXml(
@@ -828,12 +973,12 @@ class ESurfingClient(
         ): String =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                 "<request>\n" +
-                "    <user-agent>$ua</user-agent>\n" +
-                "    <client-id>$clientId</client-id>\n" +
-                "    <ticket>$ticket</ticket>\n" +
-                "    <local-time>$localTime</local-time>\n" +
-                "    <userid>$userId</userid>\n" +
-                "    <passwd>$password</passwd>\n" +
+                "    <user-agent>${escapeXml(ua)}</user-agent>\n" +
+                "    <client-id>${escapeXml(clientId)}</client-id>\n" +
+                "    <ticket>${escapeXml(ticket)}</ticket>\n" +
+                "    <local-time>${escapeXml(localTime)}</local-time>\n" +
+                "    <userid>${escapeXml(userId)}</userid>\n" +
+                "    <passwd>${escapeXml(password)}</passwd>\n" +
                 "</request>\n"
 
         internal fun buildKeepOrTermXml(
@@ -848,15 +993,15 @@ class ESurfingClient(
         ): String =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
                 "<request>\n" +
-                "    <user-agent>$ua</user-agent>\n" +
-                "    <client-id>$clientId</client-id>\n" +
-                "    <local-time>$localTime</local-time>\n" +
-                "    <host-name>$hostName</host-name>\n" +
-                "    <ipv4>$ipv4</ipv4>\n" +
-                "    <ticket>$ticket</ticket>\n" +
+                "    <user-agent>${escapeXml(ua)}</user-agent>\n" +
+                "    <client-id>${escapeXml(clientId)}</client-id>\n" +
+                "    <local-time>${escapeXml(localTime)}</local-time>\n" +
+                "    <host-name>${escapeXml(hostName)}</host-name>\n" +
+                "    <ipv4>${escapeXml(ipv4)}</ipv4>\n" +
+                "    <ticket>${escapeXml(ticket)}</ticket>\n" +
                 "    <ipv6></ipv6>\n" +
-                "    <mac>$mac</mac>\n" +
-                "    <ostag>$osTag</ostag>\n" +
+                "    <mac>${escapeXml(mac)}</mac>\n" +
+                "    <ostag>${escapeXml(osTag)}</ostag>\n" +
                 "</request>\n"
     }
 }

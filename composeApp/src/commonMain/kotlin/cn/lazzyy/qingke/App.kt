@@ -514,7 +514,10 @@ fun App() {
                     val p = stackProgress.value
                     translationX = -p * pageWidthPx * 0.25f
                     alpha = 1f - 0.1f * p
-                },
+                }
+                .then(
+                    if (nav.canPop) Modifier.clearAndSetSemantics {} else Modifier,
+                ),
             containerColor = Color.Transparent,
             bottomBar = {
                 if (!wide) {
@@ -542,11 +545,14 @@ fun App() {
                 LocalQingkeGlassBackdrop provides mainGlassBackdrop,
             ) {
             Box(
-                Modifier.fillMaxSize().then(
-                    if (snapshot.settings.blurEnabled && !wide) {
-                        Modifier.qingkeLayer(pageBackdrop)
-                    } else Modifier,
-                ),
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (snapshot.settings.blurEnabled && !wide) {
+                            Modifier.qingkeLayer(pageBackdrop)
+                        } else Modifier,
+                    )
+                    .imePadding(),
             ) {
                 // 按钮触发的同步：所有页面同一句结果提示；同步中各 tab 顶部的下拉指示器会自动撑开，
                 // 不用每页再自己画转圈。
@@ -620,11 +626,11 @@ fun App() {
                             firstLogin = firstLogin,
                             onOpenOfficialLogin = {
                                 val url = snapshot.resolved().loginUrl
-                                if (url.isBlank()) toast("请先在开发者选项中填写登录地址") else openUrl(url)
+                                if (url.isBlank()) toast("请先在「高级 → 自定义教务」中填写登录地址") else openUrl(url)
                             },
                             onOpenChangePassword = {
                                 val url = snapshot.resolved().changePasswordUrl
-                                if (url.isBlank()) toast("请先在开发者选项中填写改密地址") else openUrl(url)
+                                if (url.isBlank()) toast("请先在「高级 → 自定义教务」中填写改密地址") else openUrl(url)
                             },
                             captcha = captcha,
                             captchaError = captchaError,
@@ -861,7 +867,7 @@ fun App() {
                             ),
                     )
                     CompositionLocalProvider(
-                        LocalQingkeSurfaceBackdrop provides overlaySurfaceBackdrop,
+                        LocalQingkeSurfaceBackdrop provides if (snapshot.settings.blurEnabled) overlaySurfaceBackdrop else null,
                         LocalQingkeGlassBackdrop provides activeOverlayBackdrop,
                     ) {
                     Scaffold(

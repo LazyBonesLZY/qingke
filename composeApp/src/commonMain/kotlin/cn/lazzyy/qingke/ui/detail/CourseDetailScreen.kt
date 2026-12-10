@@ -134,12 +134,15 @@ fun CourseDetailScreen(
             hasShift = shifts.isNotEmpty(),
             grade = grade,
         )
-        if (onCopyText != null || onAdjustCourse != null || (detail.courseId.startsWith("custom:") && onEditCustomCourse != null)) {
+        val isCustomCourse = detail.courseId.startsWith("custom:") ||
+            detail.courseId.startsWith("ai-") ||
+            settings.customSlots.any { it.courseId == detail.courseId }
+        if (onCopyText != null || onAdjustCourse != null || (isCustomCourse && onEditCustomCourse != null)) {
             val actions = buildList<Pair<String, () -> Unit>> {
                 if (onAdjustCourse != null && detail.slots.isNotEmpty()) {
                     add("临时调课/停课" to onAdjustCourse)
                 }
-                if (detail.courseId.startsWith("custom:") && onEditCustomCourse != null) {
+                if (isCustomCourse && onEditCustomCourse != null) {
                     add("编辑自定义课程" to onEditCustomCourse)
                 }
                 if (onCopyText != null) {
@@ -149,7 +152,7 @@ fun CourseDetailScreen(
                     if (teachers.isNotBlank()) {
                         add("复制教师" to { onCopyText("教师", teachers) })
                     }
-                    if (detail.courseId.isNotBlank() && !detail.courseId.startsWith("custom:")) {
+                    if (detail.courseId.isNotBlank() && !isCustomCourse) {
                         add("复制课程号" to { onCopyText("课程号", detail.courseId) })
                     }
                 }
@@ -396,6 +399,7 @@ private fun CourseNoteCard(
                         if (savedNote.isNotBlank()) onSave("")
                     },
                     modifier = Modifier.weight(1f),
+                    minHeight = 44.dp,
                 )
             }
             Button(

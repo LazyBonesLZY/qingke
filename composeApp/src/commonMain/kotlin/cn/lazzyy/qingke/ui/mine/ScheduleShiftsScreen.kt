@@ -148,7 +148,15 @@ fun ScheduleShiftsScreen(
             .ifEmpty { listOf("1-2", "3-4", "5-6", "7-8", "9-10", "11-12", "13-14", "15-16") }
         (listOf("0") + base).distinct()
     }
-    var targetPeriodIdx by remember(targetPeriodOptions) { mutableIntStateOf(0) }
+    val defaultTargetPeriodIdx = remember(targetPeriodOptions, pickedCourse) {
+        val preferred = pickedCourse?.slots?.firstOrNull()?.period
+            ?.let { p -> targetPeriodOptions.indexOfFirst { it == p } }
+            ?.takeIf { it >= 0 }
+        preferred ?: targetPeriodOptions.indexOfFirst { it != "0" }.coerceAtLeast(0)
+    }
+    var targetPeriodIdx by remember(targetPeriodOptions, pickedCourse?.courseId) {
+        mutableIntStateOf(defaultTargetPeriodIdx)
+    }
     val roomState = remember { TextFieldState() }
     var singlePicking by remember { mutableStateOf<String?>(null) }
     var singleError by remember { mutableStateOf<String?>(null) }

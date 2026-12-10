@@ -1,6 +1,5 @@
 package cn.lazzyy.qingke.ui.campusnet
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -44,18 +44,18 @@ import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.copyToClipboard
 import cn.lazzyy.qingke.data.esurfing.CampusNetManager
 import cn.lazzyy.qingke.data.esurfing.CampusNetPhase
 import cn.lazzyy.qingke.data.esurfing.CampusNetUiState
 import cn.lazzyy.qingke.data.esurfing.ESurfingChannel
-import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
+import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
@@ -93,12 +93,12 @@ fun CampusNetScreen(
     onToast: (String) -> Unit = {},
 ) {
     val state by manager.state.collectAsState()
-    val accountState = remember { TextFieldState(state.config.account) }
-    val passwordState = remember { TextFieldState(state.savedPassword) }
-    var showPassword by remember { mutableStateOf(false) }
+    val accountState = remember(manager) { TextFieldState(state.config.account) }
+    val passwordState = remember(manager) { TextFieldState(state.savedPassword) }
+    var showPassword by remember(manager) { mutableStateOf(false) }
 
-    // 首次进入刷新 Wi-Fi 链路摘要，并同步历史已保存凭据（不覆盖用户正在编辑的内容）
-    LaunchedEffect(Unit) {
+    // 首次进入及从系统 Wi-Fi 设置切回前台时刷新链路状态；不覆盖用户正在编辑的输入内容
+    LaunchedEffect(manager) {
         manager.refreshWifi()
         if (accountState.text.isEmpty() && state.config.account.isNotBlank()) {
             accountState.setTextAndPlaceCursorAtEnd(state.config.account)
@@ -107,23 +107,37 @@ fun CampusNetScreen(
             passwordState.setTextAndPlaceCursorAtEnd(state.savedPassword)
         }
     }
-
-    var nowMs by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
-    LaunchedEffect(state.phase, state.session?.authedAtMillis) {
-        if (state.phase != CampusNetPhase.Online || state.session == null) return@LaunchedEffect
-        while (isActive) {
-            nowMs = Clock.System.now().toEpochMilliseconds()
-            delay(1_000L)
-        }
-    }
+    QingkeOnResume { manager.refreshWifi() }
 
     val busy = state.phase == CampusNetPhase.Probing ||
         state.phase == CampusNetPhase.Authenticating ||
         state.phase == CampusNetPhase.Disconnecting
     val online = state.phase == CampusNetPhase.Online && state.session != null
+    val restored = state.phase == CampusNetPhase.Restored && state.session != null
     val channels = ESurfingChannel.entries
     val selectedChannelIdx = channels.indexOfFirst { it.id == state.config.channelId }.coerceAtLeast(0)
     val glassBackdrop = LocalQingkeGlassBackdrop.current
+
+    val submitConnect = {
+        val acc = accountState.text.toString().trim()
+        val pwd = passwordState.text.toString()
+        if (acc.isBlank() || pwd.isEmpty()) {
+            onToast("请先输入天翼校园网账号和密码")
+        } else {
+            manager.connect(acc, pwd)
+        }
+    }
+
+    val (tagText, tagColor) = when (state.phase) {
+        CampusNetPhase.Online -> (if (state.heartbeatActive) "在线保活" else "已认证") to Tone.success()
+        CampusNetPhase.AlreadyOnline -> "已联网" to Tone.success()
+        CampusNetPhase.Restored -> "上次会话" to MiuixTheme.colorScheme.primary
+        CampusNetPhase.Authenticating -> "认证中" to MiuixTheme.colorScheme.primary
+        CampusNetPhase.Probing -> "探测中" to MiuixTheme.colorScheme.primary
+        CampusNetPhase.Disconnecting -> "下线中" to Tone.warning()
+        CampusNetPhase.Error -> "需处理" to Tone.danger()
+        CampusNetPhase.Idle -> "待认证" to Tone.muted()
+    }
 
     Column(
         modifier = Modifier
@@ -131,47 +145,35 @@ fun CampusNetScreen(
             .verticalScroll(rememberScrollState())
             .padding(tabPagePadding(contentPadding)),
     ) {
-        CampusNetHeader(state = state)
+        ScreenHeader(
+            eyebrow = "",
+            title = "校园网",
+            subtitle = "广东天翼校园网 · 快捷认证",
+            trailing = { StatusTag(tagText, color = tagColor) },
+        )
         Spacer(Modifier.height(Space.m))
 
         // 1. 状态与一键认证主卡
         CampusNetHeroCard(
             state = state,
-            nowMs = nowMs,
             busy = busy,
             online = online,
-            onConnect = {
-                val acc = accountState.text.toString().trim()
-                val pwd = passwordState.text.toString()
-                if (acc.isBlank() || pwd.isEmpty()) {
-                    onToast("请先输入天翼校园网账号和密码")
-                } else {
-                    manager.connect(acc, pwd)
-                }
-            },
+            restored = restored,
+            onConnect = submitConnect,
             onProbe = { manager.probeNetwork() },
             onHeartbeat = { manager.sendManualHeartbeat() },
             onDisconnect = { manager.disconnect() },
         )
 
         // 2. 账号与通道配置
-        val submitConnect = {
-            val acc = accountState.text.toString().trim()
-            val pwd = passwordState.text.toString()
-            if (acc.isBlank() || pwd.isEmpty()) {
-                onToast("请先输入天翼校园网账号和密码")
-            } else {
-                manager.connect(acc, pwd)
-            }
-        }
         SmallTitle(text = "账号与认证通道")
         QingkeCard(
-            modifier = CampusGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+            modifier = CampusGroupModifier,
             insideMargin = Inset.card,
         ) {
             GlassTextField(
                 state = accountState,
-                label = "天翼校园网账号（无需 @ 后缀）",
+                label = "天翼账号（无需 @ 后缀）",
                 inputTransformation = InputTransformation.maxLengthTrim(48),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(
@@ -189,9 +191,9 @@ fun CampusNetScreen(
                 outputTransformation = if (showPassword) null else CampusPasswordMaskTransformation,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
+                    imeAction = if (online) ImeAction.Done else ImeAction.Go,
                 ),
-                onKeyboardAction = KeyboardActionHandler { if (!busy) submitConnect() },
+                onKeyboardAction = if (online) null else KeyboardActionHandler { if (!busy) submitConnect() },
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.padding(end = Space.s)) {
                         Icon(
@@ -220,20 +222,17 @@ fun CampusNetScreen(
                     }
                 },
             )
-            HairlineDivider(startIndent = Inset.page)
             SwitchPreference(
                 title = "记住密码",
-                summary = "本地加密保存凭据，不包含在 JSON 备份中",
+                summary = "本地加密保存凭据，不包含在 JSON 备份与系统云备份中",
                 checked = state.config.rememberPassword,
                 onCheckedChange = { checked ->
                     manager.updateSettings(rememberPassword = checked)
-                    if (!checked) passwordState.setTextAndPlaceCursorAtEnd("")
                 },
             )
-            HairlineDivider(startIndent = Inset.page)
             SwitchPreference(
                 title = "自动心跳保活",
-                summary = "认证成功后按服务端周期发送 keep.cgi，防止掉线",
+                summary = "应用活跃期间按服务端周期发送 keep.cgi，防止掉线",
                 checked = state.config.autoKeepAlive,
                 onCheckedChange = { checked -> manager.updateSettings(autoKeepAlive = checked) },
             )
@@ -242,7 +241,7 @@ fun CampusNetScreen(
         // 3. 当前会话详情
         val session = state.session
         if (session != null && session.valid) {
-            SmallTitle(text = "当前会话详情")
+            SmallTitle(text = if (restored) "上次会话记录" else "当前会话详情")
             QingkeCard(
                 modifier = CampusGroupModifier,
                 insideMargin = Inset.card,
@@ -262,19 +261,25 @@ fun CampusNetScreen(
                 }
                 SessionFactRow(
                     "保活心跳",
-                    "已保活 ${state.heartbeatCount} 次 · 间隔 ${session.keepRetrySec} 秒",
+                    when {
+                        restored -> "待验证 · 可点「恢复保活」续期或直接重新认证"
+                        state.heartbeatActive -> "已保活 ${state.heartbeatCount} 次 · 间隔 ${session.keepRetrySec} 秒"
+                        else -> "自动保活已关闭 · 已发 ${state.heartbeatCount} 次"
+                    },
                 )
-                SessionFactRow(
-                    "上次 / 下次心跳",
-                    "${CampusNetManager.formatTimeShort(state.lastHeartbeatMillis)} / ${CampusNetManager.formatTimeShort(state.nextHeartbeatMillis)}",
-                )
+                if (!restored) {
+                    SessionFactRow(
+                        "上次 / 下次心跳",
+                        "${CampusNetManager.formatTimeShort(state.lastHeartbeatMillis)} / ${CampusNetManager.formatTimeShort(state.nextHeartbeatMillis)}",
+                    )
+                }
             }
         }
 
         // 4. 实时日志
         SmallTitle(text = if (state.logs.isEmpty()) "诊断日志" else "诊断日志 · ${state.logs.size} 条")
         QingkeCard(
-            modifier = CampusGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+            modifier = CampusGroupModifier,
             insideMargin = Inset.card,
         ) {
             if (state.logs.isEmpty()) {
@@ -317,73 +322,38 @@ fun CampusNetScreen(
                             onToast("已复制 ${state.logs.size} 条日志")
                         },
                         modifier = Modifier.weight(1f),
-                        minHeight = 36.dp,
+                        minHeight = 38.dp,
                     )
                     TextButton(
                         text = "清空",
                         onClick = { manager.clearLogs() },
                         modifier = Modifier.weight(1f),
-                        minHeight = 36.dp,
+                        minHeight = 38.dp,
                     )
                 }
             }
         }
         Spacer(Modifier.height(Space.m))
-        Text(
-            "协议参考 ESurfingClient-CVersion（广东天翼校园网）：固定 IP 并发探测不依赖校园网 DNS；Android 端定向绑定 Wi-Fi 网卡发包，开启移动数据时亦可直接一键认证。",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            style = MiuixTheme.textStyles.footnote1,
-            color = Tone.muted(),
-        )
-        Spacer(Modifier.height(Space.xl))
-    }
-}
-
-@Composable
-private fun CampusNetHeader(state: CampusNetUiState) {
-    val (tagText, tagColor) = when (state.phase) {
-        CampusNetPhase.Online -> "在线保活" to Tone.success()
-        CampusNetPhase.AlreadyOnline -> "已联网" to Tone.success()
-        CampusNetPhase.Authenticating -> "认证中" to MiuixTheme.colorScheme.primary
-        CampusNetPhase.Probing -> "探测中" to MiuixTheme.colorScheme.primary
-        CampusNetPhase.Disconnecting -> "下线中" to Tone.warning()
-        CampusNetPhase.Error -> "需处理" to Tone.danger()
-        CampusNetPhase.Idle -> "待认证" to Tone.muted()
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Inset.page)
-            .padding(top = Space.l),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
+        QingkeCard(
+            modifier = CampusGroupModifier,
+            insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.s),
+        ) {
             Text(
-                "校园网",
-                style = MiuixTheme.textStyles.title1,
-                fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onBackground,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "广东天翼校园网 · 快捷认证",
+                "协议参考 ESurfingClient-CVersion（广东天翼校园网）：固定 IP 并发探测不依赖校园网 DNS；Android 端定向绑定物理 Wi-Fi 网卡（自动绕过 VPN），开启移动数据时亦可直接一键认证。",
                 style = MiuixTheme.textStyles.footnote1,
                 color = Tone.muted(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-        StatusTag(tagText, color = tagColor)
+        Spacer(Modifier.height(Space.xl))
     }
 }
 
 @Composable
 private fun CampusNetHeroCard(
     state: CampusNetUiState,
-    nowMs: Long,
     busy: Boolean,
     online: Boolean,
+    restored: Boolean,
     onConnect: () -> Unit,
     onProbe: () -> Unit,
     onHeartbeat: () -> Unit,
@@ -393,24 +363,20 @@ private fun CampusNetHeroCard(
     val customBg = LocalQingkeCustomBackground.current
     val cardStyle = LocalQingkeCardStyle.current
     val primary = MiuixTheme.colorScheme.primary
-    val accentBg = when {
-        online -> if (dark) Color(0xFF1F7A52) else Color(0xFF189B62)
-        state.phase == CampusNetPhase.Error -> null
-        else -> null
-    }
+    val accentBg = if (online) Tone.success() else null
     val useColoredHero = accentBg != null
     val heroTint = accentBg?.copy(
         alpha = if (cardStyle == COURSE_STYLE_SOFT_GLASS || customBg) {
-            if (dark) 0.64f else 0.78f
+            if (dark) 0.64f else 0.80f
         } else {
-            1f
+            if (dark) 0.86f else 1f
         },
     )
     val ink = if (useColoredHero) Color(0xFFF6FAFF) else MiuixTheme.colorScheme.onBackground
-    val subInk = if (useColoredHero) Color(0xFFF6FAFF).copy(alpha = 0.84f) else Tone.muted()
+    val subInk = if (useColoredHero) Color(0xFFF6FAFF).copy(alpha = 0.86f) else Tone.muted()
 
     QingkeCard(
-        modifier = CampusGroupModifier.animateContentSize(QingkeMotion.sizeSpring()),
+        modifier = CampusGroupModifier,
         insideMargin = Inset.card,
         color = heroTint,
     ) {
@@ -467,46 +433,38 @@ private fun CampusNetHeroCard(
             }
         }
 
-        // Wi-Fi 与在线计时概要
-        val metaItems = buildList {
-            if (state.wifi.label.isNotBlank()) add(state.wifi.label)
-            val ip = state.session?.clientIp?.takeIf { it.isNotBlank() } ?: state.wifi.ipv4
-            if (ip.isNotBlank()) add("IP $ip")
-            if (online && (state.session?.authedAtMillis ?: 0L) > 0L) {
-                val sec = ((nowMs - state.session!!.authedAtMillis) / 1000L).coerceAtLeast(0L)
-                add("在线 ${formatDuration(sec)}")
-            }
-        }
-        if (metaItems.isNotEmpty()) {
-            Spacer(Modifier.height(Space.m))
-            Text(
-                metaItems.joinToString(" · "),
-                style = MiuixTheme.textStyles.footnote1,
-                color = subInk,
-                maxLines = 2,
-            )
-        }
+        // Wi-Fi 与在线计时概要（把每秒刷新隔离在独立叶节点，避免每秒重组整页卡片与输入框）
+        OnlineElapsedMeta(
+            wifiLabel = state.wifi.label,
+            ip = state.session?.clientIp?.takeIf { it.isNotBlank() } ?: state.wifi.ipv4,
+            authedAtMillis = if (online) state.session?.authedAtMillis ?: 0L else 0L,
+            color = subInk,
+        )
 
         Spacer(Modifier.height(Space.m))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            if (online) {
+        if (online) {
+            val disconnectBg = if (dark) Color(0xFF1A1F26).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
+            val disconnectText = if (dark) Tone.danger() else Color(0xFFB3261E)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
                 Button(
                     onClick = onDisconnect,
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
                     colors = ButtonDefaults.buttonColors(
-                        color = Color.White.copy(alpha = 0.92f),
-                        disabledColor = Color.White.copy(alpha = 0.45f),
+                        color = disconnectBg,
+                        disabledColor = disconnectBg.copy(alpha = 0.45f),
                     ),
                 ) {
                     Text(
                         "断开下线",
-                        color = Color(0xFFB3261E),
+                        color = disconnectText,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Button(
@@ -515,19 +473,26 @@ private fun CampusNetHeroCard(
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
                     colors = ButtonDefaults.buttonColors(
-                        color = Color.White.copy(alpha = 0.22f),
-                        disabledColor = Color.White.copy(alpha = 0.12f),
+                        color = Color.White.copy(alpha = if (dark) 0.18f else 0.24f),
+                        disabledColor = Color.White.copy(alpha = 0.10f),
                     ),
                 ) {
                     Text(
                         "手动心跳",
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            } else {
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
                 TextButton(
-                    text = if (busy) "正在处理..." else "一键认证",
+                    text = if (busy) "正在处理…" else "一键认证",
                     onClick = onConnect,
                     enabled = !busy,
                     modifier = Modifier.weight(1.35f),
@@ -542,7 +507,73 @@ private fun CampusNetHeroCard(
                     minHeight = 44.dp,
                 )
             }
+            if (restored) {
+                Spacer(Modifier.height(Space.s))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                ) {
+                    TextButton(
+                        text = "恢复保活",
+                        onClick = onHeartbeat,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        minHeight = 38.dp,
+                    )
+                    Button(
+                        onClick = onDisconnect,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        minHeight = 38.dp,
+                    ) {
+                        Text(
+                            "释放会话",
+                            color = Tone.danger(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun OnlineElapsedMeta(
+    wifiLabel: String,
+    ip: String,
+    authedAtMillis: Long,
+    color: Color,
+) {
+    var nowMs by remember(authedAtMillis) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+    LaunchedEffect(authedAtMillis) {
+        if (authedAtMillis <= 0L) return@LaunchedEffect
+        while (isActive) {
+            val current = Clock.System.now().toEpochMilliseconds()
+            nowMs = current
+            val elapsedSec = ((current - authedAtMillis) / 1000L).coerceAtLeast(0L)
+            // 超过 1 小时只显示“X小时Y分”，放慢到每 30 秒刷新一次以省电
+            delay(if (elapsedSec < 3600L) 1_000L else 30_000L)
+        }
+    }
+    val metaItems = buildList {
+        if (wifiLabel.isNotBlank()) add(wifiLabel)
+        if (ip.isNotBlank()) add("IP $ip")
+        if (authedAtMillis > 0L) {
+            val sec = ((nowMs - authedAtMillis) / 1000L).coerceAtLeast(0L)
+            add("在线 ${formatDuration(sec)}")
+        }
+    }
+    if (metaItems.isNotEmpty()) {
+        Spacer(Modifier.height(Space.m))
+        Text(
+            metaItems.joinToString(" · "),
+            style = MiuixTheme.textStyles.footnote1,
+            color = color,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -558,7 +589,7 @@ private fun SessionFactRow(label: String, value: String) {
             label,
             style = MiuixTheme.textStyles.footnote1,
             color = Tone.muted(),
-            modifier = Modifier.width(88.dp),
+            modifier = Modifier.widthIn(min = 88.dp).padding(end = Space.s),
             maxLines = 1,
         )
         Text(

@@ -247,14 +247,14 @@ private fun CardProgressRow(
 @Composable
 fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = emptyList()) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page).height(CanvasStatHeight),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         horizontalArrangement = Arrangement.spacedBy(TileGap),
     ) {
         items.forEachIndexed { index, (value, label) ->
             val click = onClicks.getOrNull(index)
             val tileBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 Column(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxWidth().heightIn(min = CanvasStatHeight - Space.s * 2),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -274,7 +274,7 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
                 }
             }
             QingkeCard(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f),
                 insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
                 pressFeedbackType = if (click != null) PressFeedbackType.Sink else PressFeedbackType.None,
                 onClick = click,

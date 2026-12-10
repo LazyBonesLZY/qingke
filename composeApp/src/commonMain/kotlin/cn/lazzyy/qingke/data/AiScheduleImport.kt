@@ -165,26 +165,23 @@ private fun parseAiWeekday(raw: String): Int {
 private fun parseSectionNumber(raw: String): Int? {
     val trimmed = raw.trim()
     if (trimmed == "早读" || trimmed == "早自习" || trimmed == "晨读") return 0
-    return Regex("""\d+""").find(trimmed)?.value?.toIntOrNull()
+    if (trimmed.startsWith("-")) return null
+    val num = Regex("""\d+""").find(trimmed)?.value?.toIntOrNull() ?: return null
+    return num.takeIf { it in 0..99 }
 }
 
 private fun normalizePeriodBlockLabel(raw: String): String? {
     val trimmed = raw.trim()
-    if (trimmed == "早读" || trimmed == "早自习" || trimmed == "晨读") return "0"
     if (trimmed == "中午") return "中午"
-    val nums = Regex("""\d+""").findAll(trimmed).mapNotNull { it.value.toIntOrNull() }.toList()
-    if (nums.isEmpty()) return null
-    val a = nums.first()
-    val b = nums.last()
-    if (a !in 0..99 || b !in a..99) return null
-    return if (a == b) "$a" else "$a-$b"
+    val span = parsePeriodSpan(trimmed) ?: return null
+    return canonicalPeriodLabel(if (span.start == span.end) "${span.start}" else "${span.start}-${span.end}")
 }
 
 private fun normalizeClockRange(raw: String): String? {
     val match = AiRangeClock.find(raw.trim()) ?: return null
     val start = normalizeClock(match.groupValues[1]) ?: return null
     val end = normalizeClock(match.groupValues[2]) ?: return null
-    return "$start-$end"
+    return if (end > start) "$start-$end" else null
 }
 
 private fun formatWeeksLabel(raw: String): String {

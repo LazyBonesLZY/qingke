@@ -4,4 +4,6 @@
     <exclude domain="file" path="qingke-cookies.json" />
     <exclude domain="file" path="qingke-snapshot.json" />
     <exclude domain="file" path="qingke-ecard-rooms.json" />
+    <exclude domain="file" path="campus_net_secret.bin" />
+    <exclude domain="file" path="campus_net_config.json" />
 </full-backup-content>

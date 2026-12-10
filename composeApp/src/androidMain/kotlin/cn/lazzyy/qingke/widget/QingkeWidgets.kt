@@ -25,6 +25,7 @@ import cn.lazzyy.qingke.MainActivity
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.PeriodBlock
+import cn.lazzyy.qingke.data.ResolvedSchool
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.adjustDayLabel
 import cn.lazzyy.qingke.data.clockKnown
@@ -628,12 +629,9 @@ object QingkeWidgets {
         val school = snap.resolved()
         val hasClock = school.hasPeriodClock
         val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
-        val slots = if (hasClock) {
-            rawSlots.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
-        } else {
-            rawSlots
-        }
+        val slots = sortDaySlotsForWidget(rawSlots, school)
         val now = nowDateTime()
+        val nowMinutes = now.hour * 60 + now.minute
         val live = if (hasClock) {
             nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks, snap.holidays)
         } else {
@@ -650,8 +648,8 @@ object QingkeWidgets {
             return
         }
 
-        val liveIndex = live?.let { l -> slots.indexOfFirst { sameLesson(l.slot, it) } } ?: -1
-        val remaining = if (liveIndex >= 0) slots.drop(liveIndex) else slots
+        val doneSet = finishedClockedSlots(slots, school, nowMinutes)
+        val remaining = slots.filterNot { it in doneSet }.ifEmpty { slots }
         val canShowTwoCards = remaining.size >= 2 && box.height() >= dp(context, 118f)
 
         if (canShowTwoCards) {
@@ -684,7 +682,7 @@ object QingkeWidgets {
                 val textW = (cardRect.right - textLeft - dp(context, 8f)).coerceAtLeast(24f)
                 val namePaint = paint(context, ink(dark), 13f, true)
                 val metaPaint = paint(context, muted(dark), 10.5f, false)
-                val startClock = if (hasClock) school.periodStartOf(slot.period).trim() else periodText(slot)
+                val startClock = (if (hasClock) school.periodStartOf(slot.period).trim() else "").ifBlank { periodText(slot) }
                 val room = compactRoomName(slot.room, snap.settings.roomAliases)
                 val metaLine = listOf(startClock, room).filter { it.isNotBlank() }.joinToString(" · ")
                 val name = displayCourseName(slot, snap.settings.courseAliases)
@@ -722,7 +720,7 @@ object QingkeWidgets {
         }
 
         val metaPaint = paint(context, muted(dark), if (large) 12f else 10.5f, false)
-        val clock = if (hasClock) school.clockRangeOf(focus.period).replace("-", "–") else periodText(focus)
+        val clock = (if (hasClock) school.clockRangeOf(focus.period).replace("-", "–") else "").ifBlank { periodText(focus) }
         val room = compactRoomName(focus.room, snap.settings.roomAliases)
         val metaLine = listOf(clock, room).filter { it.isNotBlank() }.joinToString(" · ")
         if (metaLine.isNotBlank() && y + dp(context, 4f) < box.bottom) {
@@ -779,21 +777,17 @@ object QingkeWidgets {
         }
         canvas.drawLine(dividerX, box.top + dp(context, 4f), dividerX, box.bottom - dp(context, 4f), dividerPaint)
 
+        val nowMinutes = now.hour * 60 + now.minute
         val todayRaw = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
-        val todaySlots = if (hasClock) {
-            todayRaw.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
-        } else todayRaw
+        val todaySlots = sortDaySlotsForWidget(todayRaw, school)
         val liveToday = if (hasClock) {
             nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks, snap.holidays)
         } else null
-        val todayLiveIdx = liveToday?.let { l -> todaySlots.indexOfFirst { sameLesson(l.slot, it) } } ?: -1
-        val todayOrdered = if (todayLiveIdx > 0) todaySlots.drop(todayLiveIdx) + todaySlots.take(todayLiveIdx) else todaySlots
-        val todayDone = if (todayLiveIdx > 0) todaySlots.take(todayLiveIdx).toSet() else emptySet()
+        val todayDone = finishedClockedSlots(todaySlots, school, nowMinutes)
+        val todayOrdered = todaySlots.filterNot { it in todayDone } + todaySlots.filter { it in todayDone }
 
         val tomorrowRaw = snap.allSlots().forDate(tomorrow, snap.settings, today, snap.scheduleAdjust, snap.holidays)
-        val tomorrowSlots = if (hasClock) {
-            tomorrowRaw.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
-        } else tomorrowRaw
+        val tomorrowSlots = sortDaySlotsForWidget(tomorrowRaw, school)
         val holidayHint = nextHolidayCountdown(today, snap.holidays)?.chipText.orEmpty()
 
         drawDualDayColumn(
@@ -930,14 +924,11 @@ object QingkeWidgets {
         context: Context,
     ) {
         val now = nowDateTime()
+        val nowMinutes = now.hour * 60 + now.minute
         val school = snap.resolved()
         val hasClock = school.hasPeriodClock
         val rawSlots = snap.allSlots().forDate(today, snap.settings, today, snap.scheduleAdjust, snap.holidays)
-        val slots = if (hasClock) {
-            rawSlots.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
-        } else {
-            rawSlots
-        }
+        val slots = sortDaySlotsForWidget(rawSlots, school)
         val live = if (hasClock) {
             nextLiveLesson(snap.allSlots(), today, snap.settings, today, now.time, snap.scheduleAdjust, school.periodBlocks, snap.holidays)
         } else {
@@ -957,14 +948,9 @@ object QingkeWidgets {
             return
         }
 
-        val liveIndex = live?.let { l -> slots.indexOfFirst { sameLesson(l.slot, it) } } ?: -1
-        val ordered = if (liveIndex > 0) {
-            // 优先展示当前及后续课程，已结束课程排在后方淡化，避免早上已上完的课把晚课顶出视野。
-            slots.drop(liveIndex) + slots.take(liveIndex)
-        } else {
-            slots
-        }
-        val doneSet = if (liveIndex > 0) slots.take(liveIndex).toSet() else emptySet()
+        val doneSet = finishedClockedSlots(slots, school, nowMinutes)
+        // 优先展示未结束/未设时钟的课程，已结束课程排在后方淡化，避免早上已上完的课把晚课顶出视野。
+        val ordered = slots.filterNot { it in doneSet } + slots.filter { it in doneSet }
 
         val gap = dp(context, 6f)
         val minRowH = dp(context, 46f)
@@ -999,18 +985,28 @@ object QingkeWidgets {
 
             val padH = dp(context, if (useGrid) 9f else 12f)
             val barInset = dp(context, if (cellH >= dp(context, 48f)) 9f else 6f)
-            val startTime = if (hasClock) school.periodStartOf(slot.period).trim() else ""
-            val endTime = if (hasClock) school.periodEndOf(slot.period).trim() else ""
-            val showTimeCol = !useGrid && hasClock && startTime.isNotBlank() && cardRect.width() >= dp(context, 210f)
+            val anyClockedRow = shown.any { hasClock && school.clockKnown(it.period) }
+            val startTime = if (hasClock && school.clockKnown(slot.period)) school.periodStartOf(slot.period).trim() else ""
+            val endTime = if (hasClock && school.clockKnown(slot.period)) school.periodEndOf(slot.period).trim() else ""
+            val showTimeCol = !useGrid && anyClockedRow && cardRect.width() >= dp(context, 210f)
 
             val barX: Float
             if (showTimeCol) {
                 val timeColW = dp(context, 42f)
-                val startPaint = paint(context, if (done) muted(dark) else ink(dark), 12.5f, true)
+                val startPaint = paint(context, if (done) muted(dark) else ink(dark), if (startTime.isNotBlank()) 12.5f else 11f, true)
                 val endPaint = paint(context, fade(muted(dark), if (done) 0x66 else 0xB8), 10.5f, false)
-                canvas.drawText(startTime, cardRect.left + padH, cardRect.top + cardRect.height() * 0.43f, startPaint)
-                if (endTime.isNotBlank()) {
-                    canvas.drawText(endTime, cardRect.left + padH, cardRect.top + cardRect.height() * 0.77f, endPaint)
+                if (startTime.isNotBlank()) {
+                    canvas.drawText(startTime, cardRect.left + padH, cardRect.top + cardRect.height() * 0.43f, startPaint)
+                    if (endTime.isNotBlank()) {
+                        canvas.drawText(endTime, cardRect.left + padH, cardRect.top + cardRect.height() * 0.77f, endPaint)
+                    }
+                } else {
+                    canvas.drawText(
+                        fitText(startPaint, periodText(slot), timeColW),
+                        cardRect.left + padH,
+                        cardRect.top + cardRect.height() * 0.58f,
+                        startPaint,
+                    )
                 }
                 barX = cardRect.left + padH + timeColW + dp(context, 6f)
             } else {
@@ -1116,7 +1112,8 @@ object QingkeWidgets {
         while (i < cells.size) {
             var j = i
             if (keys[i].isNotEmpty() && keys[i].all { it.isNotBlank() }) {
-                while (j + 1 < cells.size && keys[j + 1] == keys[i]) j++
+                // 仅当两行在完整节次表中相邻（block.index 连续）时才合并，防止跳过空行后误合并非连堂课。
+                while (j + 1 < cells.size && keys[j + 1] == keys[i] && blocks[j + 1].index == blocks[j].index + 1) j++
             }
             if (cells[i].isNotEmpty()) {
                 runs += WidgetDayRun(startRow = i, span = j - i + 1, slots = cells[i])
@@ -1168,11 +1165,12 @@ object QingkeWidgets {
         }.ifEmpty { periodBlocks.take(6) }
 
         val wideAxis = blocks.any { periodAxisLabel(it).length >= 4 || periodAxisLabel(it) == "早读" }
-        val periodColW = dp(context, if (wideAxis) 28f else 24f)
+        val periodColW = dp(context, if (wideAxis) 31f else 24f)
         val dayCount = visibleDays.count().coerceAtLeast(1)
         val cw = (box.width() - periodColW) / dayCount
         val headH = dp(context, 28f)
-        val rh = ((box.height() - headH) / blocks.size.coerceAtLeast(1)).coerceAtLeast(dp(context, 12f))
+        val availH = (box.height() - headH).coerceAtLeast(dp(context, 24f))
+        val rh = availH / blocks.size.coerceAtLeast(1)
 
         val headPaint = paint(context, muted(dark), 9.5f, true)
         val dayPaint = paint(context, muted(dark), 9f, false)
@@ -1219,11 +1217,14 @@ object QingkeWidgets {
             val cy = y0 + rh / 2f
             val activeNow = todayOffset >= 0 && school.hasPeriodClock && isBlockActiveNow(block, nowMinutes)
             if (activeNow) {
-                val pill = RectF(box.left + dp(context, 2f), cy - dp(context, 9f), box.left + periodColW - dp(context, 3f), cy + dp(context, 9f))
+                val halfH = minOf(dp(context, 9f), (rh - dp(context, 1.5f)).coerceAtLeast(dp(context, 6f)) / 2f)
+                val pill = RectF(box.left + dp(context, 2f), cy - halfH, box.left + periodColW - dp(context, 3f), cy + halfH)
                 canvas.drawRoundRect(pill, dp(context, 6f), dp(context, 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent })
             }
+            val axisText = periodAxisLabel(block)
+            labelPaint.textSize = dp(context, if (axisText.length >= 5) 7.5f else 8.5f)
             labelPaint.color = if (activeNow) Color.WHITE else muted(dark)
-            drawCentered(canvas, fitText(labelPaint, periodAxisLabel(block), periodColW - dp(context, 4f)), box.left + periodColW / 2f, cy, labelPaint)
+            drawCentered(canvas, fitText(labelPaint, axisText, periodColW - dp(context, 3f)), box.left + periodColW / 2f, cy, labelPaint)
         }
 
         val inset = dp(context, 1.8f)
@@ -1360,17 +1361,38 @@ object QingkeWidgets {
         }
     }
 
+    private fun sortDaySlotsForWidget(raw: List<LessonSlot>, school: ResolvedSchool): List<LessonSlot> =
+        if (school.hasPeriodClock && raw.all { school.clockKnown(it.period) }) {
+            raw.sortedBy { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
+        } else {
+            raw
+        }
+
+    private fun finishedClockedSlots(
+        slots: List<LessonSlot>,
+        school: ResolvedSchool,
+        nowMinutes: Int,
+    ): Set<LessonSlot> {
+        if (!school.hasPeriodClock) return emptySet()
+        return slots.filter { slot ->
+            school.clockKnown(slot.period) &&
+                (widgetClockMinutes(school.periodEndOf(slot.period))?.let { it <= nowMinutes } == true)
+        }.toSet()
+    }
+
     private fun tomorrowFirstPreview(snap: AppSnapshot, today: LocalDate): String {
         val school = snap.resolved()
         val tomorrow = today.plus(DatePeriod(days = 1))
-        val slots = snap.allSlots().forDate(tomorrow, snap.settings, today, snap.scheduleAdjust, snap.holidays)
-        if (slots.isEmpty()) return ""
-        val first = if (school.hasPeriodClock) {
-            slots.minByOrNull { widgetClockMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
+        val slots = sortDaySlotsForWidget(
+            snap.allSlots().forDate(tomorrow, snap.settings, today, snap.scheduleAdjust, snap.holidays),
+            school,
+        )
+        val first = slots.firstOrNull() ?: return ""
+        val clock = (if (school.hasPeriodClock && school.clockKnown(first.period)) {
+            school.periodStartOf(first.period).trim()
         } else {
-            slots.firstOrNull()
-        } ?: return ""
-        val clock = if (school.hasPeriodClock) school.periodStartOf(first.period).trim() else ""
+            ""
+        }).ifBlank { periodText(first) }
         val name = displayCourseName(first, snap.settings.courseAliases)
         val room = compactRoomName(first.room, snap.settings.roomAliases)
         return "明日 ${listOf(clock, name, room).filter { it.isNotBlank() }.joinToString(" · ")}"

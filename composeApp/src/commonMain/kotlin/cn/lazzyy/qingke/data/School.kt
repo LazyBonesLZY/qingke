@@ -318,47 +318,51 @@ private fun ResolvedSchool.expandBlocks(
         if (span != null) (span.start..span.end).toList() else emptyList()
     }.toSet()
 
-    // 1. 先按显式作息键补块（支持用户或教务自定义任意起止节次，如 "0"、"17"、"17-18"、"19-21"）
+    // 1. 先按显式作息键补块（支持用户或教务自定义任意起止节次，如 "0"、"17"、"17-18"、"19-21"）；
+    //    仅吸纳带合法起止时间的作息项，避免无效字符串凭空造出幽灵空块。
     for ((rawKey, rawVal) in times) {
+        val pair = parseClockPair(rawVal) ?: continue
         val canonical = canonicalPeriodLabel(rawKey)
         val span = parsePeriodSpan(canonical) ?: continue
         val covered = coveredSections()
         val overlaps = (span.start..span.end).any { it in covered }
         if (!overlaps) {
-            val pair = parseClockPair(rawVal)
             merged += PeriodBlock(
                 index = 0,
                 label = canonical,
-                start = pair?.first.orEmpty(),
-                end = pair?.second.orEmpty(),
-                band = inferBandForPeriod(canonical, pair?.first.orEmpty()),
+                start = pair.first,
+                end = pair.second,
+                band = inferBandForPeriod(canonical, pair.first),
             )
         }
     }
 
-    // 2. 再按实际课程与调课目标补足缺口（含第 0 节早读与任意超出上限的节次）
+    // 2. 再按实际课程与调课目标补足缺口（含第 0 节早读、稀疏自定义作息留下的中间空洞与任意超上限节次）
     val neededSpans = extraPeriods.mapNotNull(::parsePeriodSpan)
     if (neededSpans.isNotEmpty()) {
-        val covered = coveredSections()
+        val covered = coveredSections().toMutableSet()
         if (neededSpans.any { it.start == 0 } && 0 !in covered) {
             merged += PeriodBlock(index = 0, label = "0", start = "", end = "", band = "早读")
+            covered += 0
         }
-        val maxCovered = covered.filter { it > 0 }.maxOrNull() ?: 0
-        val maxNeeded = neededSpans.maxOfOrNull { it.end } ?: 0
-        if (maxNeeded > maxCovered) {
-            var cur = maxCovered + 1
-            while (cur <= maxNeeded) {
-                val nextEnd = if (cur + 1 <= maxNeeded) cur + 1 else cur
-                val label = if (cur == nextEnd) "$cur" else "$cur-$nextEnd"
-                merged += PeriodBlock(
-                    index = 0,
-                    label = label,
-                    start = "",
-                    end = "",
-                    band = inferBandForPeriod(label, ""),
-                )
-                cur = nextEnd + 1
-            }
+        val missingSections = neededSpans
+            .flatMap { s -> (s.start..s.end).asSequence().filter { it > 0 && it !in covered }.toList() }
+            .distinct()
+            .sorted()
+        var idx = 0
+        while (idx < missingSections.size) {
+            val cur = missingSections[idx]
+            val canPair = idx + 1 < missingSections.size && missingSections[idx + 1] == cur + 1
+            val nextEnd = if (canPair) cur + 1 else cur
+            val label = if (cur == nextEnd) "$cur" else "$cur-$nextEnd"
+            merged += PeriodBlock(
+                index = 0,
+                label = label,
+                start = "",
+                end = "",
+                band = inferBandForPeriod(label, ""),
+            )
+            idx += if (canPair) 2 else 1
         }
     }
 
@@ -374,7 +378,14 @@ private fun ResolvedSchool.expandBlocks(
  */
 private fun ResolvedSchool.applyPeriodTimes(times: Map<String, String>): Pair<ResolvedSchool, Boolean> {
     if (times.isEmpty()) return this to false
-    val expanded = expandBlocks(times = times)
+    // 若学校原本不自带作息（如广科/未勾作息的自定义学校），先清空占位预设里的广软时钟，
+    // 防止仅添加一个早读或单节时间时意外把其余 1-16 节泄露成广软时间。
+    val base = if (hasPeriodClock) {
+        this
+    } else {
+        copy(periodBlocks = periodBlocks.map { it.copy(start = "", end = "") })
+    }
+    val expanded = base.expandBlocks(times = times)
     var appliedClock = false
     val patched = expanded.periodBlocks.map { block ->
         val pair = lookupTimeForBlock(times, block.label)
@@ -385,7 +396,7 @@ private fun ResolvedSchool.applyPeriodTimes(times: Map<String, String>): Pair<Re
             block.copy(start = pair.first, end = pair.second)
         }
     }
-    return expanded.copy(periodBlocks = patched) to appliedClock
+    return if (appliedClock) expanded.copy(periodBlocks = patched) to true else this to false
 }
 
 /**

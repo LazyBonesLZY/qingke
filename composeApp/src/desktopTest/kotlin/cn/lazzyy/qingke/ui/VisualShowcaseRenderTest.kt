@@ -532,11 +532,58 @@ class VisualShowcaseRenderTest {
             CampusNetScreen(contentPadding = PaddingValues(), manager = onlineManager)
         }
 
+        val restoredManager = CampusNetManager(
+            client = ESurfingClient(previewTransport),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(account = "2640153101", channelId = ESurfingChannel.Android.id),
+                savedPassword = "••••••••",
+                phase = CampusNetPhase.Restored,
+                statusTitle = "发现上次校园网会话",
+                statusDetail = "上次 IP 10.66.18.42 · 可直接一键认证，或尝试恢复保活 / 释放旧会话",
+                wifi = previewWifi,
+                session = ESurfingSession(
+                    account = "2640153101",
+                    channelId = ESurfingChannel.Android.id,
+                    server = "http://14.146.227.141:7001",
+                    ticket = "TICKET-PREV",
+                    algoId = "45661533-5399-41B9-9F60-7150257B13E7",
+                    clientId = "demo-client",
+                    clientIp = "10.66.18.42",
+                    acIp = "10.0.0.1",
+                    keepRetrySec = 60,
+                ),
+            ),
+            persistToDisk = false,
+        )
+        renderPreview("showcase-campusnet-restored-dark", softGlassDark) {
+            CampusNetScreen(contentPadding = PaddingValues(), manager = restoredManager)
+        }
+
         renderPreview("showcase-bottombar-6tabs-narrow-dark", softGlassDark, width = 360, height = 780) {
             val barBackdrop = rememberQingkeBackdrop()
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().qingkeLayer(barBackdrop)) {
                     CampusNetScreen(contentPadding = PaddingValues(bottom = 88.dp), manager = idleManager)
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.CampusNet,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+
+        renderPreview("showcase-bottombar-6tabs-360-largefont-dark", softGlassDark, width = 360, height = 780, fontScale = 1.2f) {
+            val barBackdrop = rememberQingkeBackdrop()
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(barBackdrop)) {
+                    CampusNetScreen(contentPadding = PaddingValues(bottom = 88.dp), manager = restoredManager)
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     QingkeBottomBar(

@@ -60,8 +60,8 @@ class BottomBarRenderTest {
     @Test
     fun dragAcrossSwitchesTab() = onUiThread {
         val state = renderInteractive(Color(0xFF3482FF))
-        state.drag(fromX = 60f, toX = 340f, y = barY)
-        assertEquals(TabDest.Mine, state.selected.value, "按住从第一个划到第五个应切到我的页")
+        state.drag(fromX = 45f, toX = 365f, y = barY)
+        assertEquals(TabDest.Mine, state.selected.value, "按住从第一个划到第六个应切到我的页")
     }
 
     @Test

@@ -148,4 +148,65 @@ class FlexiblePeriodTest {
         assertTrue(ics.content.contains("DTSTART;TZID=Asia/Shanghai:20260909T220000"))
         assertTrue(ics.content.contains("SUMMARY:深夜讨论"))
     }
+
+    @Test
+    fun partialClockSpansSparseOverridesGzistIsolationAndIcsOrderAreSafe() {
+        // 1. 负数节次必须拒绝，跨早读正常解析
+        assertNull(parsePeriodSpan("-1"))
+        assertNull(parsePeriodSpan("-1-2"))
+        assertEquals(PeriodSpan(0, 2), parsePeriodSpan("早读-2"))
+        assertEquals("早读-2", periodAxisLabel(PeriodBlock(1, "0-2", "", "", "早读")))
+
+        // 2. 0-2 其中 0 未设时钟时，periodStartOf/periodEndOf 不得泄露 1-2 的部分时钟，liveTiming 拒绝 startMillis=0
+        val partialSnap = AppSnapshot(
+            settings = AppSettings(
+                schoolId = "gzus",
+                customSlots = listOf(slot("c-02", "早读连堂", 1, "0-2")),
+            ),
+        )
+        val partialSchool = partialSnap.resolved()
+        assertFalse(partialSchool.clockKnown("0-2"))
+        assertEquals("", partialSchool.periodStartOf("0-2"))
+        assertEquals("", partialSchool.periodEndOf("0-2"))
+        assertEquals("", partialSchool.clockRangeOf("0-2"))
+        assertNull(liveTiming(1_000_000L, 0L, 2_000_000L))
+
+        // 3. 稀疏覆盖 19-20 时，17-18 课程绝不能因为空洞而消失
+        val sparseSnap = AppSnapshot(
+            settings = AppSettings(
+                schoolId = "gzus",
+                periodTimeOverrides = mapOf("19-20" to "22:30-23:40"),
+                customSlots = listOf(slot("c-1718", "中间集训", 2, "17-18")),
+            ),
+        )
+        val sparseSchool = sparseSnap.resolved()
+        assertNotNull(sparseSchool.periodBlocks.firstOrNull { it.label == "17-18" })
+        assertNotNull(sparseSchool.periodBlocks.firstOrNull { it.label == "19-20" })
+
+        // 4. 无作息学校（广科）仅添加第 0 节早读作息时，不得泄露广软 1-16 节时钟
+        val gzistSnap = AppSnapshot(
+            settings = AppSettings(
+                schoolId = School.Gzist.id,
+                periodTimeOverrides = mapOf("0" to "07:30-08:15"),
+            ),
+        )
+        val gzistSchool = gzistSnap.resolved()
+        assertTrue(gzistSchool.clockKnown("0"))
+        assertFalse(gzistSchool.clockKnown("1-2"))
+
+        // 5. 15-18 跨未设时钟节次导出 ICS 绝不能产生 DTEND <= DTSTART
+        val span1518 = AppSnapshot(
+            settings = AppSettings(
+                schoolId = "gzus",
+                termStart = "2026-09-07",
+                customSlots = listOf(slot("c-1518", "晚间实验", 1, "15-18", "1")),
+            ),
+        )
+        val ics = exportScheduleIcs(span1518, LocalDate(2026, 9, 7)).content
+        val dtStart = Regex("""DTSTART[^:]*:(\d{8}T\d{6})""").find(ics)?.groupValues?.get(1)
+        val dtEnd = Regex("""DTEND[^:]*:(\d{8}T\d{6})""").find(ics)?.groupValues?.get(1)
+        assertNotNull(dtStart)
+        assertNotNull(dtEnd)
+        assertTrue(dtEnd > dtStart, "ICS DTEND ($dtEnd) must be strictly after DTSTART ($dtStart)")
+    }
 }

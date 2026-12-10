@@ -122,18 +122,29 @@ fun parsePeriodSpan(raw: String): PeriodSpan? {
         .replace("—", "-")
         .replace("–", "-")
         .replace("~", "-")
+        .replace("～", "-")
         .replace("到", "-")
-    if (clean.isEmpty()) return null
+        .replace("至", "-")
+        .replace(",", "-")
+        .replace("，", "-")
+        .replace("、", "-")
+    if (clean.isEmpty() || clean.startsWith("-")) return null
     if (clean == "早读" || clean == "早自习" || clean == "晨读") return PeriodSpan(0, 0)
     val normalized = clean
         .replace("早读", "0")
         .replace("早自习", "0")
         .replace("晨读", "0")
-    val parts = normalized.split("-").filter { it.isNotEmpty() }
-    if (parts.isEmpty() || parts.size > 2) return null
-    val start = parts[0].toIntOrNull() ?: return null
-    val end = if (parts.size == 1) start else (parts[1].toIntOrNull() ?: return null)
-    if (start < 0 || end < start || end > 99) return null
+    val rawParts = normalized.split("-")
+    if (rawParts.any { it.isEmpty() }) return null
+    val nums = rawParts.map { it.toIntOrNull() ?: return null }
+    if (nums.any { it < 0 || it > 99 }) return null
+    val start = nums.first()
+    val end = nums.last()
+    if (end < start) return null
+    // 多段输入（如 "10-11-12" 或 "1,2"）要求递增
+    for (i in 1 until nums.size) {
+        if (nums[i] < nums[i - 1]) return null
+    }
     return PeriodSpan(start, end)
 }
 
@@ -144,9 +155,15 @@ fun canonicalPeriodLabel(raw: String): String {
     return if (span.start == span.end) "${span.start}" else "${span.start}-${span.end}"
 }
 
-/** 课表左轴与小组件展示的紧凑节次标签：第 0 节显示「早读」，其余保持块标签。 */
-fun periodAxisLabel(block: PeriodBlock): String =
-    if (parsePeriodSpan(block.label)?.let { it.start == 0 && it.end == 0 } == true) "早读" else block.label
+/** 课表左轴与小组件展示的紧凑节次标签：第 0 节显示「早读」，跨早读显示「早读-b」，其余保持块标签。 */
+fun periodAxisLabel(block: PeriodBlock): String {
+    val span = parsePeriodSpan(block.label) ?: return block.label
+    return when {
+        span.start == 0 && span.end == 0 -> "早读"
+        span.start == 0 -> "早读-${span.end}"
+        else -> block.label
+    }
+}
 
 fun periodSortKey(period: String): Int {
     val span = parsePeriodSpan(period)
@@ -280,18 +297,28 @@ fun ResolvedSchool.clockKnown(period: String): Boolean =
  */
 fun ResolvedSchool.periodStartOf(period: String): String {
     val matched = blocksFor(periodBlocks, period)
-    if (coversFullPeriod(period, matched)) {
-        val first = matched.firstOrNull()
-        if (first != null && first.start.isNotBlank()) return first.start
+    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
+        val span = parsePeriodSpan(period)
+        val first = matched.first()
+        val firstSpan = parsePeriodSpan(first.label)
+        if (span != null && firstSpan != null && span.start > firstSpan.start) {
+            sectionTime(span.start)?.first?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return first.start
     }
     return if (anyBlockHasClock()) "" else periodStart(period)
 }
 
 fun ResolvedSchool.periodEndOf(period: String): String {
     val matched = blocksFor(periodBlocks, period)
-    if (coversFullPeriod(period, matched)) {
-        val last = matched.lastOrNull()
-        if (last != null && last.end.isNotBlank()) return last.end
+    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
+        val span = parsePeriodSpan(period)
+        val last = matched.last()
+        val lastSpan = parsePeriodSpan(last.label)
+        if (span != null && lastSpan != null && span.end < lastSpan.end) {
+            sectionTime(span.end)?.second?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return last.end
     }
     return if (anyBlockHasClock()) "" else periodEnd(period)
 }
@@ -299,7 +326,9 @@ fun ResolvedSchool.periodEndOf(period: String): String {
 fun ResolvedSchool.clockRangeOf(period: String): String {
     val matched = blocksFor(periodBlocks, period)
     if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
-        return "${matched.first().start}-${matched.last().end}"
+        val start = periodStartOf(period)
+        val end = periodEndOf(period)
+        if (start.isNotBlank() && end.isNotBlank()) return "$start-$end"
     }
     return if (anyBlockHasClock()) "" else periodClockRange(period)
 }
@@ -551,7 +580,7 @@ fun List<LessonSlot>.toCourseDetail(courseId: String): CourseDetail {
     }
     val first = items.first()
     val rooms = items.map { "${WeekdayNames.getOrElse(it.weekday - 1) { "?" }} ${it.room}" }.distinct().joinToString(" · ")
-    val times = items.map { "${WeekdayNames.getOrElse(it.weekday - 1) { "?" }} ${it.periodLabel}" }.distinct().joinToString(" · ")
+    val times = items.map { "${WeekdayNames.getOrElse(it.weekday - 1) { "?" }} ${periodText(it.period, it.periodLabel)}" }.distinct().joinToString(" · ")
     val weeks = items.map { it.weeks }.distinct().joinToString("，")
     val highlight = buildString {
         append(items.size)
@@ -831,7 +860,9 @@ private fun CourseAdjustment.matchesSlot(slot: LessonSlot): Boolean {
         (courseName.isNotBlank() && slot.courseName == courseName)
     if (!sameCourse) return false
     val targetPeriod = fromPeriod.trim()
-    return targetPeriod.isEmpty() || slot.period == targetPeriod
+    return targetPeriod.isEmpty() ||
+        slot.period == targetPeriod ||
+        canonicalPeriodLabel(slot.period) == canonicalPeriodLabel(targetPeriod)
 }
 
 fun AppSettings.shiftNoteFor(

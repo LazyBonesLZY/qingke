@@ -1,6 +1,7 @@
 package cn.lazzyy.qingke.nav
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,7 +23,7 @@ fun tabDestLabel(tab: TabDest): String = when (tab) {
 
 /**
  * 解析底栏/侧栏可见标签与顺序：
- * - 空配置退回默认全部 5 个标签；
+ * - 空配置退回默认全部 6 个标签；
  * - 过滤非法/重复名称；
  * - 始终保证「首页」与「我的」可见，防止用户把自己锁在设置外。
  */
@@ -108,18 +109,16 @@ class QingkeNavigator(start: TabDest = TabDest.Today) {
     /** 去「我的」并直接展开「第1周周一」的日期选择，不用再自己往下找。 */
     fun openTermStart() {
         termStartFocus = true
+        termStartRequestToken++
         goTab(TabDest.Mine)
     }
+
+    /** 递增版本号，确保「我的」页在 KeepAliveTabHost 保活期间也能再次响应该跳转。 */
+    var termStartRequestToken by mutableIntStateOf(0)
+        private set
 
     /** 「我的」页进场时取一次：是不是被 [openTermStart] 带过来的。 */
     fun consumeTermStartFocus(): Boolean = termStartFocus.also { termStartFocus = false }
 
     private var termStartFocus = false
-
-    fun swipeTab(delta: Int) {
-        val order = TabDest.entries
-        val next = (order.indexOf(tab) + delta).coerceIn(0, order.lastIndex)
-        goTab(order[next])
-    }
-
 }

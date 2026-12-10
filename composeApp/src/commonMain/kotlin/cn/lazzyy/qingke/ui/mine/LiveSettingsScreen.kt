@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.QingkeOnResume
@@ -161,11 +162,10 @@ fun LiveSettingsScreen(
     val quietMode = settings.resolvedClassQuietMode()
     val careTone = settings.resolvedCareToneMode()
     val isDesktop = platform() == Platform.Desktop
-    val today = remember { nowDateTime().date }
-    val glassBackdrop = LocalQingkeGlassBackdrop.current
-
     var resumeTick by remember { mutableIntStateOf(0) }
     QingkeOnResume { resumeTick++ }
+    val today = remember(resumeTick) { nowDateTime().date }
+    val glassBackdrop = LocalQingkeGlassBackdrop.current
     val liveStatus = remember(lead, styleMode, resumeTick) { liveUpdateStatus(lead) }
     val diagnostics = remember(styleMode, resumeTick) { liveDiagnostics() }
     val keepaliveStatus = remember(resumeTick) { liveKeepaliveStatus() }
@@ -526,9 +526,12 @@ private fun LiveHeroStatusCard(
             ) {
                 Text(
                     channelLabel,
+                    modifier = Modifier.weight(1f, fill = false),
                     style = MiuixTheme.textStyles.main,
                     fontWeight = FontWeight.SemiBold,
                     color = MiuixTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 StatusTag(romLabel, color = Tone.muted())
             }

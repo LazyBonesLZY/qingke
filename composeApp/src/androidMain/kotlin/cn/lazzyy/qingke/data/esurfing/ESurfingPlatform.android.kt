@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import cn.lazzyy.qingke.QingkeApp
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -15,6 +16,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -25,11 +27,16 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.net.SocketFactory
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 private const val CAMPUS_SECRET_ALIAS = "qingke_esurfing_secret_v1"
 private const val CAMPUS_SECRET_FILE = "campus_net_secret.bin"
+private const val MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024
 
 internal actual fun esurfingAesEcb(key16: ByteArray, data: ByteArray, encrypt: Boolean): ByteArray {
     val cipher = Cipher.getInstance("AES/ECB/NoPadding")
@@ -73,7 +80,7 @@ internal actual fun randomBytes(size: Int): ByteArray = ByteArray(size).also { S
 
 private fun campusSecretKey(): SecretKey? = runCatching {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getKey(CAMPUS_SECRET_ALIAS, null) as? SecretKey)?.let { return it }
+    (store.getKey(CAMPUS_SECRET_ALIAS, null) as? SecretKey)?.let { return@runCatching it }
     val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
     gen.init(
         KeyGenParameterSpec.Builder(
@@ -89,24 +96,34 @@ private fun campusSecretKey(): SecretKey? = runCatching {
 }.getOrNull()
 
 internal actual fun saveCampusNetSecret(account: String, password: String) {
-    val id = account.trim()
+    if (!QingkeApp.ready()) return
+    val id = account.replace("\r", "").replace("\n", "").trim()
     if (id.isBlank() || password.isEmpty()) return
     val key = campusSecretKey() ?: return
     try {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
-        File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE).writeBytes(packed)
+        val atomic = AtomicFile(File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE))
+        val out = atomic.startWrite()
+        try {
+            out.write(packed)
+            atomic.finishWrite(out)
+        } catch (t: Throwable) {
+            atomic.failWrite(out)
+            throw t
+        }
     } catch (_: Throwable) {
         // 忽略 KeyStore 写入异常
     }
 }
 
 internal actual fun loadCampusNetSecret(): Pair<String, String>? {
+    if (!QingkeApp.ready()) return null
     val file = File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE)
     if (!file.exists()) return null
     val key = campusSecretKey() ?: return null
-    val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
+    val raw = runCatching { AtomicFile(file).readFully() }.getOrNull() ?: return null
     if (raw.size <= 12) return null
     return runCatching {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -118,6 +135,7 @@ internal actual fun loadCampusNetSecret(): Pair<String, String>? {
 }
 
 internal actual fun clearCampusNetSecret() {
+    if (!QingkeApp.ready()) return
     File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE).delete()
     try {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -131,19 +149,35 @@ internal actual fun createDefaultESurfingTransport(): ESurfingTransport = Androi
 
 private class AndroidESurfingTransport : ESurfingTransport {
     private fun connectivityManager(): ConnectivityManager? =
-        QingkeApp.app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (!QingkeApp.ready()) null
+        else QingkeApp.app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
-    /** 优先找到当前连接的 Wi-Fi 网络（即便系统已标记无互联网并把默认路由切到了 4G/5G）。 */
+    /**
+     * 优先找到物理校园 Wi-Fi 网络：
+     * - 必须携带 TRANSPORT_WIFI 且排除 VPN 虚拟隧道（避免开启代理软件时探测和认证误发进死隧道）；
+     * - 当存在多个 Wi-Fi 接口时，优先 CAPTIVE_PORTAL > INTERNET > 其他非 VPN Wi-Fi。
+     */
     @Suppress("DEPRECATION")
     private fun findWifiNetwork(): Network? {
         val cm = connectivityManager() ?: return null
-        val active = cm.activeNetwork
-        if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-            return active
+        fun score(net: Network): Int {
+            val caps = cm.getNetworkCapabilities(net) ?: return -1
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return -1
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return -1
+            return when {
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) -> 3
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> 2
+                else -> 1
+            }
         }
-        return cm.allNetworks.firstOrNull { net ->
-            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val candidates = buildList {
+            cm.activeNetwork?.let(::add)
+            cm.allNetworks.forEach { if (it !in this) add(it) }
         }
+        return candidates
+            .mapNotNull { net -> score(net).takeIf { it > 0 }?.let { net to it } }
+            .maxByOrNull { it.second }
+            ?.first
     }
 
     private fun socketFactoryForRequest(): Pair<SocketFactory, Network?> {
@@ -158,12 +192,18 @@ private class AndroidESurfingTransport : ESurfingTransport {
         val props = cm.getLinkProperties(wifi)
         val ipv4 = props?.linkAddresses
             ?.mapNotNull { it.address as? Inet4Address }
-            ?.firstOrNull { !it.isLoopbackAddress }
+            ?.firstOrNull { !it.isLoopbackAddress && !it.isAnyLocalAddress }
             ?.hostAddress.orEmpty()
         val gw = props?.routes
-            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+            ?.firstOrNull { r ->
+                val g = r.gateway as? Inet4Address
+                r.isDefaultRoute && g != null && !g.isAnyLocalAddress && !g.isLoopbackAddress
+            }
             ?.gateway?.hostAddress
-            ?: props?.routes?.mapNotNull { it.gateway as? Inet4Address }?.firstOrNull { !it.isAnyLocalAddress }?.hostAddress
+            ?: props?.routes
+                ?.mapNotNull { it.gateway as? Inet4Address }
+                ?.firstOrNull { !it.isAnyLocalAddress && !it.isLoopbackAddress }
+                ?.hostAddress
             ?: ""
         val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val captive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
@@ -192,12 +232,18 @@ private class AndroidESurfingTransport : ESurfingTransport {
     }
 
     override suspend fun probeTcpLatencyMs(host: String, port: Int, timeoutMs: Int): Long? = withContext(Dispatchers.IO) {
+        val job = coroutineContext[Job]
         runCatching {
             val (factory, wifi) = socketFactoryForRequest()
             val addr = resolveTargetAddress(host, wifi)
             val start = System.nanoTime()
             factory.createSocket().use { sock ->
-                sock.connect(InetSocketAddress(addr, port), timeoutMs)
+                val handle = job?.invokeOnCompletion { try { sock.close() } catch (_: Throwable) {} }
+                try {
+                    sock.connect(InetSocketAddress(addr, port), timeoutMs)
+                } finally {
+                    handle?.dispose()
+                }
             }
             ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
         }.getOrNull()
@@ -209,7 +255,7 @@ private class AndroidESurfingTransport : ESurfingTransport {
         connectIpOverride: String?,
         timeoutMs: Int,
     ): ESurfingHttpResponse = withContext(Dispatchers.IO) {
-        executeRawHttp("GET", url, headers, ByteArray(0), connectIpOverride, timeoutMs)
+        executeRawHttp("GET", url, headers, ByteArray(0), connectIpOverride, timeoutMs, coroutineContext[Job])
     }
 
     override suspend fun post(
@@ -219,13 +265,18 @@ private class AndroidESurfingTransport : ESurfingTransport {
         connectIpOverride: String?,
         timeoutMs: Int,
     ): ESurfingHttpResponse = withContext(Dispatchers.IO) {
-        executeRawHttp("POST", url, headers, body, connectIpOverride, timeoutMs)
+        executeRawHttp("POST", url, headers, body, connectIpOverride, timeoutMs, coroutineContext[Job])
     }
 
     private fun resolveTargetAddress(hostOrIp: String, wifi: Network?): InetAddress {
         val numeric = parseIpv4Literal(hostOrIp)
         if (numeric != null) return InetAddress.getByAddress(hostOrIp, numeric)
-        return wifi?.getByName(hostOrIp) ?: InetAddress.getByName(hostOrIp)
+        // 对齐 C 端 CURL_IPRESOLVE_V4：优先选用 IPv4 地址，避开校园网不可达 IPv6
+        val all = runCatching { wifi?.getAllByName(hostOrIp) ?: InetAddress.getAllByName(hostOrIp) }.getOrNull()
+        return all?.firstOrNull { it is Inet4Address }
+            ?: all?.firstOrNull()
+            ?: wifi?.getByName(hostOrIp)
+            ?: InetAddress.getByName(hostOrIp)
     }
 
     private fun executeRawHttp(
@@ -235,49 +286,94 @@ private class AndroidESurfingTransport : ESurfingTransport {
         body: ByteArray,
         connectIpOverride: String?,
         timeoutMs: Int,
+        job: Job?,
     ): ESurfingHttpResponse {
-        val uri = runCatching { URI(url) }.getOrNull()
+        val sanitizedUrl = sanitizeRawUrl(url)
+        val uri = runCatching { URI(sanitizedUrl) }.getOrNull()
             ?: return ESurfingHttpResponse(0, error = "URL 格式无效：$url")
         val host = uri.host?.takeIf { it.isNotBlank() }
             ?: return ESurfingHttpResponse(0, error = "URL 缺少主机名：$url")
-        val port = if (uri.port > 0) uri.port else if (uri.scheme.equals("https", true)) 443 else 80
+        val isHttps = uri.scheme.equals("https", ignoreCase = true)
+        val port = if (uri.port > 0) uri.port else if (isHttps) 443 else 80
         val path = buildString {
             append(uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/")
             if (!uri.rawQuery.isNullOrEmpty()) append("?").append(uri.rawQuery)
         }
-        val hostHeader = if ((port == 80 && !uri.scheme.equals("https", true)) || port == 443) host else "$host:$port"
+        val defaultPort = (isHttps && port == 443) || (!isHttps && port == 80)
+        val hostHeader = if (defaultPort) host else "$host:$port"
         val connectTarget = connectIpOverride?.takeIf { it.isNotBlank() } ?: host
         return runCatching {
             val (factory, wifi) = socketFactoryForRequest()
             val addr = resolveTargetAddress(connectTarget, wifi)
-            val socket: Socket = factory.createSocket()
-            socket.use { sock ->
-                sock.soTimeout = timeoutMs
-                sock.connect(InetSocketAddress(addr, port), timeoutMs)
-                val out = sock.getOutputStream()
-                val reqHead = buildString {
-                    append("$method $path HTTP/1.1\r\n")
-                    append("Host: $hostHeader\r\n")
-                    append("Connection: close\r\n")
-                    headers.forEach { (k, v) ->
-                        if (!k.equals("Host", true) && !k.equals("Connection", true) && !k.equals("Content-Length", true)) {
-                            append("$k: $v\r\n")
+            val rawSocket: Socket = factory.createSocket()
+            val handle = job?.invokeOnCompletion { try { rawSocket.close() } catch (_: Throwable) {} }
+            try {
+                rawSocket.soTimeout = timeoutMs
+                rawSocket.connect(InetSocketAddress(addr, port), timeoutMs)
+                val sock: Socket = if (isHttps) {
+                    (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                        .createSocket(rawSocket, host, port, true)
+                        .apply {
+                            soTimeout = timeoutMs
+                            if (this is SSLSocket) startHandshake()
                         }
-                    }
-                    if (method == "POST") {
-                        append("Content-Length: ${body.size}\r\n")
-                    }
-                    append("\r\n")
-                }.toByteArray(Charsets.ISO_8859_1)
-                out.write(reqHead)
-                if (method == "POST" && body.isNotEmpty()) out.write(body)
-                out.flush()
-                readRawHttpResponse(BufferedInputStream(sock.getInputStream()))
+                } else {
+                    rawSocket
+                }
+                sock.use { active ->
+                    val out = active.getOutputStream()
+                    val reqHead = buildString {
+                        append("$method $path HTTP/1.1\r\n")
+                        append("Host: $hostHeader\r\n")
+                        append("Connection: close\r\n")
+                        headers.forEach { (k, v) ->
+                            if (!k.equals("Host", true) && !k.equals("Connection", true) && !k.equals("Content-Length", true)) {
+                                append("$k: $v\r\n")
+                            }
+                        }
+                        if (method == "POST") {
+                            append("Content-Length: ${body.size}\r\n")
+                        }
+                        append("\r\n")
+                    }.toByteArray(Charsets.ISO_8859_1)
+                    out.write(reqHead)
+                    if (method == "POST" && body.isNotEmpty()) out.write(body)
+                    out.flush()
+                    readRawHttpResponse(BufferedInputStream(active.getInputStream()))
+                }
+            } finally {
+                handle?.dispose()
+                try {
+                    rawSocket.close()
+                } catch (_: Throwable) {
+                    // ignore
+                }
             }
         }.getOrElse { err ->
             ESurfingHttpResponse(0, error = err.message ?: err::class.simpleName ?: "网络请求失败")
         }
     }
+}
+
+private fun sanitizeRawUrl(raw: String): String {
+    val trimmed = raw.trim()
+    val sb = StringBuilder(trimmed.length)
+    for (c in trimmed) {
+        when {
+            c == ' ' -> sb.append("%20")
+            c == '|' -> sb.append("%7C")
+            c == '{' -> sb.append("%7B")
+            c == '}' -> sb.append("%7D")
+            c.code > 0x7E -> {
+                for (b in c.toString().toByteArray(Charsets.UTF_8)) {
+                    sb.append('%')
+                    sb.append(((b.toInt() and 0xFF) + 0x100).toString(16).substring(1).uppercase())
+                }
+            }
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
 }
 
 private fun parseIpv4Literal(text: String): ByteArray? {
@@ -304,52 +400,87 @@ private fun readHeaderLine(input: InputStream): String? {
 }
 
 private fun readRawHttpResponse(input: InputStream): ESurfingHttpResponse {
-    val statusLine = readHeaderLine(input)
-        ?: return ESurfingHttpResponse(0, error = "服务器返回空响应")
-    val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 0
+    var statusCode: Int
     val headers = LinkedHashMap<String, MutableList<String>>()
+    // 跳过 1xx 临时响应头（如 100 Continue）
     while (true) {
-        val line = readHeaderLine(input) ?: break
-        if (line.isEmpty()) break
-        val sep = line.indexOf(':')
-        if (sep > 0) {
-            val name = line.substring(0, sep).trim()
-            val value = line.substring(sep + 1).trim()
-            headers.getOrPut(name) { mutableListOf() }.add(value)
+        val statusLine = readHeaderLine(input)
+            ?: return ESurfingHttpResponse(0, error = "服务器返回空响应")
+        statusCode = statusLine.trim().split(Regex("\\s+")).getOrNull(1)?.toIntOrNull() ?: 0
+        headers.clear()
+        while (true) {
+            val line = readHeaderLine(input) ?: break
+            if (line.isEmpty()) break
+            val sep = line.indexOf(':')
+            if (sep > 0) {
+                val name = line.substring(0, sep).trim()
+                val value = line.substring(sep + 1).trim()
+                headers.getOrPut(name) { mutableListOf() }.add(value)
+            }
         }
+        if (statusCode in 100..199) continue
+        break
     }
+    if (statusCode <= 0) return ESurfingHttpResponse(0, headers = headers, error = "无法解析 HTTP 状态码")
     val transferEncoding = headers.entries.firstOrNull { it.key.equals("Transfer-Encoding", true) }?.value?.firstOrNull()
     val contentLength = headers.entries.firstOrNull { it.key.equals("Content-Length", true) }?.value?.firstOrNull()?.toIntOrNull()
+    val hasLocation = headers.entries.any { it.key.equals("Location", true) && it.value.any(String::isNotBlank) }
     val body = when {
         statusCode == 204 || statusCode == 304 -> ByteArray(0)
+        // 校园网 AC 网关发 302 跳转常省略 Content-Length 且不主动断连接，有 Location 时直接放行避免死等超时丢弃 302
+        statusCode in listOf(301, 302, 303, 307, 308) && hasLocation &&
+            contentLength == null && transferEncoding?.contains("chunked", ignoreCase = true) != true -> ByteArray(0)
         transferEncoding?.contains("chunked", ignoreCase = true) == true -> readChunkedBody(input)
-        contentLength != null && contentLength >= 0 -> readExactBody(input, contentLength)
-        else -> input.readBytes()
+        contentLength != null && contentLength >= 0 -> readExactBody(input, contentLength.coerceAtMost(MAX_HTTP_BODY_BYTES))
+        else -> readUntilEofOrTimeout(input, MAX_HTTP_BODY_BYTES)
     }
     return ESurfingHttpResponse(statusCode = statusCode, headers = headers, body = body)
 }
 
 private fun readExactBody(input: InputStream, length: Int): ByteArray {
-    if (length == 0) return ByteArray(0)
+    if (length <= 0) return ByteArray(0)
     val out = ByteArray(length)
     var read = 0
     while (read < length) {
-        val n = input.read(out, read, length - read)
+        val n = try {
+            input.read(out, read, length - read)
+        } catch (_: SocketTimeoutException) {
+            break
+        }
         if (n <= 0) break
         read += n
     }
     return if (read == length) out else out.copyOf(read)
 }
 
+private fun readUntilEofOrTimeout(input: InputStream, maxBytes: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(4096)
+    while (out.size() < maxBytes) {
+        val toRead = minOf(buf.size, maxBytes - out.size())
+        val n = try {
+            input.read(buf, 0, toRead)
+        } catch (_: SocketTimeoutException) {
+            break
+        }
+        if (n <= 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
 private fun readChunkedBody(input: InputStream): ByteArray {
     val out = ByteArrayOutputStream()
-    while (true) {
-        val sizeLine = readHeaderLine(input)?.trim() ?: break
+    while (out.size() < MAX_HTTP_BODY_BYTES) {
+        var sizeLine = readHeaderLine(input)?.trim() ?: break
+        while (sizeLine.isEmpty()) {
+            sizeLine = readHeaderLine(input)?.trim() ?: return out.toByteArray()
+        }
         val sizeHex = sizeLine.substringBefore(';').trim()
         val chunkSize = sizeHex.toIntOrNull(16) ?: break
         if (chunkSize <= 0) break
-        val chunk = readExactBody(input, chunkSize)
-        out.write(chunk)
+        val capped = chunkSize.coerceAtMost(MAX_HTTP_BODY_BYTES - out.size())
+        out.write(readExactBody(input, capped))
         readHeaderLine(input) // trailing CRLF
     }
     return out.toByteArray()

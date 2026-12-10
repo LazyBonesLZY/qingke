@@ -139,7 +139,7 @@ fun EmptyRoomScreen(
         HubColumn(contentPadding) {
             EmptyState(
                 title = "暂不支持空教室查询",
-                detail = "${school.jwxtName}的教务没有空教室接口，换回广软才能查。",
+                detail = "${school.jwxtName}未开启空教室接口，可切换至支持空教室的学校或在自定义教务中开启。",
             )
         }
         return
@@ -148,7 +148,7 @@ fun EmptyRoomScreen(
     val todayIndex = (weekdayIndex(now.date) - 1).coerceIn(0, 6)
     val queryBlocks = remember(school.periodBlocks) {
         school.periodBlocks.filter { block ->
-            parsePeriodSpan(block.label)?.let { it.start >= 1 } == true
+            parsePeriodSpan(block.label)?.let { it.start in 1..16 && it.end <= 16 } == true
         }.ifEmpty { MajorPeriods }
     }
     var dayIndex by remember { mutableIntStateOf(todayIndex) }

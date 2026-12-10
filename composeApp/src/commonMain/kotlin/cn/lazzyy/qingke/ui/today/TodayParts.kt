@@ -30,10 +30,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
@@ -95,17 +98,30 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val dark = LocalQingkeDark.current
     val customBg = LocalQingkeCustomBackground.current
     val cardStyle = LocalQingkeCardStyle.current
-    val translucentDarkHero = dark && (cardStyle == COURSE_STYLE_SOFT_GLASS || customBg)
-    // 深色玻璃/壁纸模式下主色卡会透出深蓝宝石玻璃底，若继续用深色 onPrimary（#001B44）会与深蓝底融为一体；
-    // 统一切换为高对比清亮白字，确保任何深浅主题与材质下均可一眼看清。
-    val heroInk = if (translucentDarkHero) Color(0xFFF6FAFF) else onPrimary
+    val fontScale = LocalDensity.current.fontScale
+    // 深色柔光玻璃（PlusDarker 宝石底）或深色高饱和主色使用清亮白字；
+    // 深色莫奈粉彩主色（luminance 高）在轻透磨砂壁纸下不能用白字叠浅粉彩，按实际底色亮度自适应或压暗底色。
+    val useDeepGlassTint = dark && cardStyle == COURSE_STYLE_SOFT_GLASS
     val heroTint = when {
         cardStyle == COURSE_STYLE_SOFT_GLASS -> primary.copy(
             alpha = if (dark) (if (customBg) 0.62f else 0.68f) else (if (customBg) 0.64f else 0.80f),
         )
-        customBg -> primary.copy(alpha = 0.80f)
+        customBg && dark && primary.luminance() > 0.42f -> Color(
+            red = primary.red * 0.42f,
+            green = primary.green * 0.42f,
+            blue = primary.blue * 0.42f,
+            alpha = 0.82f,
+        )
+        customBg -> primary.copy(alpha = 0.82f)
         else -> primary
     }
+    val heroInk = when {
+        useDeepGlassTint -> Color(0xFFF6FAFF)
+        customBg && dark -> Color(0xFFF6FAFF)
+        else -> onPrimary
+    }
+    val countdownSize = if (fontScale > 1.15f) 32.sp else Type.display
+    val countdownLine = if (fontScale > 1.15f) 36.sp else Type.displayLine
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
@@ -157,8 +173,8 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                         Text(
                             value,
                             modifier = Modifier.alignByBaseline(),
-                            fontSize = Type.display,
-                            lineHeight = Type.displayLine,
+                            fontSize = countdownSize,
+                            lineHeight = countdownLine,
                             fontWeight = FontWeight.SemiBold,
                             color = heroInk,
                             maxLines = 1,
@@ -179,6 +195,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                         style = MiuixTheme.textStyles.body2,
                         color = heroInk.copy(alpha = 0.84f),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

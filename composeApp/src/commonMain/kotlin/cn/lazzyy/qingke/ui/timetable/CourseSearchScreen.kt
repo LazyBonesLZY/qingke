@@ -106,11 +106,14 @@ fun CourseSearchScreen(
                             add("备注：${hit.note}")
                         }
                     }
+                    val isCustom = detail.courseId.startsWith("custom:") ||
+                        detail.courseId.startsWith("ai-") ||
+                        snapshot.settings.customSlots.any { it.courseId == detail.courseId }
                     ListRow(
                         title = detail.courseName.ifBlank { key },
                         summary = summaryLines.joinToString("\n"),
-                        badge = hit.alias.ifBlank { if (detail.courseId.startsWith("custom:")) "自定义" else "" },
-                        tone = if (detail.courseId.startsWith("custom:")) BadgeTone.Accent else BadgeTone.Muted,
+                        badge = hit.alias.ifBlank { if (isCustom) "自定义" else "" },
+                        tone = if (isCustom) BadgeTone.Accent else BadgeTone.Muted,
                         onClick = { nav.open(Route.Course(key)) },
                     )
                 },

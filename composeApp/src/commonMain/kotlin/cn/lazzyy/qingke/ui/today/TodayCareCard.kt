@@ -1,7 +1,6 @@
 package cn.lazzyy.qingke.ui.today
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,11 +20,13 @@ import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.CareMood
 import cn.lazzyy.qingke.data.DailyCareHint
+import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassCardDefaults
@@ -66,20 +67,17 @@ internal fun TodayCareCard(hint: DailyCareHint) {
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            accent.copy(alpha = if (dark) 0.14f else 0.08f),
+                            accent.copy(alpha = if (dark) 0.12f else 0.07f),
                             Color.Transparent,
                         ),
                     ),
                 )
-                .border(
-                    width = 0.6.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            accent.copy(alpha = if (dark) 0.28f else 0.18f),
-                            Color.Transparent,
-                        ),
-                    ),
+                .qingkeGlassEdge(
                     shape = shape,
+                    dark = dark,
+                    size = GlassEdgeSize.Middle,
+                    alpha = if (dark) 0.65f else 0.45f,
+                    lightOutlineHint = accent.copy(alpha = 0.12f),
                 )
                 .padding(Inset.card),
         ) {

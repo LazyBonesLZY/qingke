@@ -1,5 +1,7 @@
 package cn.lazzyy.qingke.data
 
+import androidx.compose.ui.graphics.Color
+import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import cn.lazzyy.qingke.ui.mine.createCustomLessonSlot
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -7,6 +9,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -70,6 +73,7 @@ class CustomCoursesAndThemeTest {
         assertEquals(0f, decoded.resolvedWallpaperBlur())
         assertEquals(0.20f, decoded.resolvedWallpaperDim())
         assertEquals(8f, decoded.resolvedCourseCornerRadius())
+        assertEquals(COURSE_STYLE_SOFT_GLASS, decoded.resolvedCourseCardStyle())
         assertEquals(LIVE_CHIP_COUNTDOWN, decoded.resolvedLiveChipMode())
         assertTrue(decoded.liveDuringClass)
         assertEquals(emptyList(), decoded.customSlots)
@@ -79,10 +83,46 @@ class CustomCoursesAndThemeTest {
             wallpaperBlur = 99f,
             wallpaperDim = -1f,
             courseCornerRadius = 30f,
+            courseCardStyle = "unknown_material",
         )
         assertEquals(THEME_SYSTEM, extreme.resolvedThemeMode())
         assertEquals(24f, extreme.resolvedWallpaperBlur())
         assertEquals(0f, extreme.resolvedWallpaperDim())
         assertEquals(14f, extreme.resolvedCourseCornerRadius())
+        assertEquals(COURSE_STYLE_SOFT_GLASS, extreme.resolvedCourseCardStyle())
+        assertEquals(COURSE_STYLE_FROSTED, decoded.copy(courseCardStyle = COURSE_STYLE_FROSTED).resolvedCourseCardStyle())
+        assertEquals(COURSE_STYLE_SOLID, decoded.copy(courseCardStyle = COURSE_STYLE_SOLID).resolvedCourseCardStyle())
+    }
+
+    @Test
+    fun courseVisualToneSupportsSoftGlassFrostedAndExactGlobalHex() {
+        val soft = resolveCourseVisualTone(
+            settings = AppSettings(courseCardStyle = COURSE_STYLE_SOFT_GLASS),
+            key = "cs101",
+            dark = true,
+            backdrop = Color(0xFF1E1E1E),
+        )
+        assertEquals(COURSE_STYLE_SOFT_GLASS, soft.style)
+        assertFalse(soft.exactSolid)
+        assertTrue(soft.fillTop.alpha in 0.20f..0.40f)
+
+        val frosted = resolveCourseVisualTone(
+            settings = AppSettings(courseCardStyle = COURSE_STYLE_FROSTED),
+            key = "cs101",
+            dark = false,
+            backdrop = Color(0xFFFFFFFF),
+        )
+        assertEquals(COURSE_STYLE_FROSTED, frosted.style)
+        assertFalse(frosted.exactSolid)
+        assertTrue(frosted.fillTop.alpha < soft.fillTop.alpha)
+
+        val exact = resolveCourseVisualTone(
+            settings = AppSettings(courseTintHex = "#78B56B", courseTintAlpha = 1f),
+            key = "cs101",
+            dark = false,
+            backdrop = Color(0xFFFFFFFF),
+        )
+        assertTrue(exact.exactSolid)
+        assertEquals(Color(0xFF78B56B), exact.fillTop)
     }
 }

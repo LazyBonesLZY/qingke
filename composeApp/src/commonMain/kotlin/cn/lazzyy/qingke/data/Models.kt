@@ -149,6 +149,9 @@ const val THEME_DARK = "dark"
 const val BACKGROUND_SYSTEM = "system"
 const val BACKGROUND_WALLPAPER = "wallpaper"
 const val BACKGROUND_CUSTOM = "custom"
+const val COURSE_STYLE_SOFT_GLASS = "soft_glass"
+const val COURSE_STYLE_FROSTED = "frosted"
+const val COURSE_STYLE_SOLID = "solid"
 const val JIANGMEN_WATER_PRICE = 1.7
 const val JIANGMEN_ELECTRIC_PRICE = 0.629
 const val GZUS_AREA_GUANGZHOU = "81"
@@ -211,6 +214,8 @@ data class AppSettings(
     val showTimetableGridLines: Boolean = false,
     /** 课程色块圆角半径（dp，4~14）。 */
     val courseCornerRadius: Float = 8f,
+    /** 课程色块材质：soft_glass 柔光玻璃、frosted 轻透磨砂、solid 经典纯色。 */
+    val courseCardStyle: String = COURSE_STYLE_SOFT_GLASS,
     /** 单门课程自定义底色（#RRGGBB），键为 courseId（缺则 courseName）。 */
     val courseColors: Map<String, String> = emptyMap(),
     /** 单门课程个人备注（作业/考试/要求等），键为 courseId（缺则 courseName）。 */
@@ -365,6 +370,11 @@ fun AppSettings.resolvedThemeMode(): String = when (themeMode) {
 }
 
 fun AppSettings.resolvedCourseCornerRadius(): Float = courseCornerRadius.coerceIn(4f, 14f)
+
+fun AppSettings.resolvedCourseCardStyle(): String = when (courseCardStyle) {
+    COURSE_STYLE_FROSTED, COURSE_STYLE_SOLID -> courseCardStyle
+    else -> COURSE_STYLE_SOFT_GLASS
+}
 
 fun AppSettings.resolvedWallpaperBlur(): Float = wallpaperBlur.coerceIn(0f, 24f)
 

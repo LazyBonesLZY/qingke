@@ -32,15 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -52,7 +47,11 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.squircle.addSquircleRect
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.edgeStroke
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -148,21 +147,50 @@ object Radius {
     /** 侧栏选中块、浮层面板。卡片本身用 miuix Card 的默认圆角，不要另设。 */
     val large = RoundedCornerShape(16.dp)
 
-    /** 基于 Miuix squircle 路径的轻量平滑圆角，用于课程色块与预览卡片（无离屏着色器开销）。 */
-    fun squircle(radius: Dp): Shape = SquircleCornerShape(radius)
+    /** 基于 Miuix OS4 原生 [GlassShape] 的连续超椭圆，兼容 edgeStroke / glass / textureBlur。 */
+    fun squircle(radius: Dp): GlassShape = GlassShape(cornerRadius = radius)
 }
 
-private data class SquircleCornerShape(val radius: Dp) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val px = with(density) { radius.toPx() }.coerceAtLeast(0f)
-        val path = Path().apply {
-            addSquircleRect(
-                width = size.width,
-                height = size.height,
-                cornerRadius = px,
-            )
+enum class GlassEdgeSize { Small, Middle, Big }
+
+/**
+ * 统一的 Miuix OS4 玻璃高光描边：
+ * - 支持 RuntimeShader（Android 13+ / Desktop Skiko）时直接调用 Miuix 原生双光源 AGSL/SkSL [edgeStroke]；
+ * - 低版本自动退回柔和中性细高光边，绝不使用刺眼的饱和彩色描边。
+ */
+fun Modifier.qingkeGlassEdge(
+    shape: GlassShape,
+    dark: Boolean,
+    size: GlassEdgeSize = GlassEdgeSize.Middle,
+    frosted: Boolean = false,
+    alpha: Float = 1f,
+    lightOutlineHint: Color? = null,
+): Modifier {
+    val clamped = alpha.coerceIn(0f, 1f)
+    if (clamped <= 0.005f) return this
+    val stroke = if (frosted) {
+        when (size) {
+            GlassEdgeSize.Small -> if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight
+            GlassEdgeSize.Middle -> if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight
+            GlassEdgeSize.Big -> if (dark) EdgeStrokes.BigDark else EdgeStrokes.BigLight
         }
-        return Outline.Generic(path)
+    } else {
+        when (size) {
+            GlassEdgeSize.Small -> GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark)
+            GlassEdgeSize.Middle -> GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.MiddleLight, GlassEdgeStrokes.MiddleDark)
+            GlassEdgeSize.Big -> GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.BigLight, GlassEdgeStrokes.BigDark)
+        }
+    }
+    val base = if (lightOutlineHint != null && !dark) {
+        this.border(0.5.dp, lightOutlineHint.copy(alpha = lightOutlineHint.alpha * clamped), shape)
+    } else {
+        this
+    }
+    return if (isRuntimeShaderSupported()) {
+        base.edgeStroke(shape = shape, stroke = stroke, alpha = clamped)
+    } else {
+        val fallbackColor = if (dark) Color.White.copy(alpha = 0.14f * clamped) else Color.White.copy(alpha = 0.65f * clamped)
+        base.border(0.6.dp, fallbackColor, shape)
     }
 }
 
@@ -228,20 +256,17 @@ fun SettingsIconBadge(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        tint.copy(alpha = if (dark) 0.24f else 0.16f),
-                        tint.copy(alpha = if (dark) 0.13f else 0.09f),
+                        tint.copy(alpha = if (dark) 0.22f else 0.14f),
+                        tint.copy(alpha = if (dark) 0.12f else 0.08f),
                     ),
                 ),
             )
-            .border(
-                width = 0.6.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        tint.copy(alpha = if (dark) 0.34f else 0.22f),
-                        tint.copy(alpha = 0.04f),
-                    ),
-                ),
+            .qingkeGlassEdge(
                 shape = shape,
+                dark = dark,
+                size = GlassEdgeSize.Small,
+                alpha = if (dark) 0.72f else 0.55f,
+                lightOutlineHint = tint.copy(alpha = 0.12f),
             ),
         contentAlignment = Alignment.Center,
     ) {

@@ -5,11 +5,16 @@ package cn.lazzyy.qingke.ui
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
 import cn.lazzyy.qingke.QingkeTheme
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.ExamItem
 import cn.lazzyy.qingke.data.GradeItem
 import cn.lazzyy.qingke.data.LessonSlot
@@ -28,6 +33,9 @@ import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
 import cn.lazzyy.qingke.ui.mine.MineScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.TodayScreen
+import java.awt.Color as AwtColor
+import java.awt.GradientPaint
+import java.awt.image.BufferedImage
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -35,7 +43,7 @@ import kotlin.test.assertTrue
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
 
-/** 渲染核心页面（5天/7天课表、今日、我的、实况设置、服务）离屏预览并校验无崩溃与非空输出。 */
+/** 渲染核心页面（柔光玻璃 / 轻透磨砂 / 壁纸折射 / 5天 / 7天课表、今日、我的、实况设置、服务）离屏预览并校验无崩溃与非空输出。 */
 class VisualShowcaseRenderTest {
     @Test
     fun rendersAllRedesignedOs4ScreensCleanly() = onUiThread {
@@ -46,6 +54,42 @@ class VisualShowcaseRenderTest {
         val lightFive = base.copy(settings = base.settings.copy(themeMode = THEME_LIGHT))
         renderPreview("showcase-timetable-5day-light", lightFive) {
             TimetableScreen(lightFive, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val frostedDark = base.copy(settings = base.settings.copy(courseCardStyle = COURSE_STYLE_FROSTED))
+        renderPreview("showcase-timetable-frosted-dark", frostedDark) {
+            TimetableScreen(frostedDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val frostedLight = lightFive.copy(settings = lightFive.settings.copy(courseCardStyle = COURSE_STYLE_FROSTED))
+        renderPreview("showcase-timetable-frosted-light", frostedLight) {
+            TimetableScreen(frostedLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val wallpaperDark = base.copy(
+            settings = base.settings.copy(
+                backgroundMode = BACKGROUND_CUSTOM,
+                wallpaperDim = 0.18f,
+                courseCardStyle = COURSE_STYLE_SOFT_GLASS,
+            ),
+        )
+        renderPreview(
+            name = "showcase-timetable-wallpaper-dark",
+            snapshot = wallpaperDark,
+            backgroundImage = sampleWallpaper(dark = true),
+        ) {
+            TimetableScreen(wallpaperDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        val wallpaperFrostedLight = lightFive.copy(
+            settings = lightFive.settings.copy(
+                backgroundMode = BACKGROUND_CUSTOM,
+                wallpaperDim = 0.14f,
+                courseCardStyle = COURSE_STYLE_FROSTED,
+            ),
+        )
+        renderPreview(
+            name = "showcase-timetable-wallpaper-frosted-light",
+            snapshot = wallpaperFrostedLight,
+            backgroundImage = sampleWallpaper(dark = false),
+        ) {
+            TimetableScreen(wallpaperFrostedLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
         }
         val darkSeven = base.copy(settings = base.settings.copy(showWeekend = true))
         renderPreview("showcase-timetable-7day-dark", darkSeven) {
@@ -93,13 +137,32 @@ class VisualShowcaseRenderTest {
         }
     }
 
+    private fun sampleWallpaper(dark: Boolean): ImageBitmap {
+        val img = BufferedImage(412, 892, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        try {
+            val top = if (dark) AwtColor(0x1D, 0x2B, 0x53) else AwtColor(0xC7, 0xE2, 0xFF)
+            val bottom = if (dark) AwtColor(0x47, 0x22, 0x4E) else AwtColor(0xFF, 0xD6, 0xEC)
+            g.paint = GradientPaint(0f, 0f, top, 412f, 892f, bottom)
+            g.fillRect(0, 0, 412, 892)
+            g.color = if (dark) AwtColor(0x3B, 0x82, 0xF6, 120) else AwtColor(0x7C, 0xC6, 0xFF, 130)
+            g.fillOval(-60, 120, 320, 320)
+            g.color = if (dark) AwtColor(0xEC, 0x48, 0x99, 100) else AwtColor(0xFF, 0xB3, 0xD9, 140)
+            g.fillOval(180, 420, 300, 300)
+        } finally {
+            g.dispose()
+        }
+        return img.toComposeImageBitmap()
+    }
+
     private fun renderPreview(
         name: String,
         snapshot: AppSnapshot,
+        backgroundImage: ImageBitmap? = null,
         content: @androidx.compose.runtime.Composable () -> Unit,
     ) {
         val scene = ImageComposeScene(width = 412, height = 892, density = Density(1f)) {
-            QingkeTheme(snapshot.settings) {
+            QingkeTheme(settings = snapshot.settings, backgroundImage = backgroundImage) {
                 CompositionLocalProvider(LocalQingkeWide provides false) {
                     content()
                 }

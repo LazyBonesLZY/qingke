@@ -71,6 +71,7 @@ import cn.lazzyy.qingke.data.resolvedLiveStyleMode
 import cn.lazzyy.qingke.data.resolvedRemindLead
 import cn.lazzyy.qingke.data.smartTomorrowReminderScheduleLabel
 import cn.lazzyy.qingke.ui.components.ExpandPanel
+import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
@@ -78,6 +79,7 @@ import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -470,20 +472,17 @@ private fun LiveHeroStatusCard(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            primary.copy(alpha = if (dark) 0.14f else 0.08f),
+                            primary.copy(alpha = if (dark) 0.12f else 0.07f),
                             Color.Transparent,
                         ),
                     ),
                 )
-                .border(
-                    width = 0.65.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            primary.copy(alpha = if (dark) 0.30f else 0.18f),
-                            Color.Transparent,
-                        ),
-                    ),
+                .qingkeGlassEdge(
                     shape = shape,
+                    dark = dark,
+                    size = GlassEdgeSize.Middle,
+                    alpha = if (dark) 0.65f else 0.45f,
+                    lightOutlineHint = primary.copy(alpha = 0.12f),
                 )
                 .padding(Inset.card),
         ) {

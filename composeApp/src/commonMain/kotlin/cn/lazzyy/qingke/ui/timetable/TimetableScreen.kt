@@ -47,9 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,10 +57,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.CloudScheduleAdjust
 import cn.lazzyy.qingke.data.HolidayCalendar
 import cn.lazzyy.qingke.data.LessonSlot
@@ -99,8 +100,10 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
+import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
@@ -109,6 +112,8 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.courseCardSurface
+import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
@@ -121,12 +126,20 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
@@ -1132,7 +1145,7 @@ private fun ColumnScope.WeekGrid(
         fiveDayMode -> (baseRadius + 2f).coerceAtMost(14f).dp
         else -> baseRadius.dp
     }
-    val shape: Shape = remember(radiusDp) { Radius.squircle(radiusDp) }
+    val shape: GlassShape = remember(radiusDp) { Radius.squircle(radiusDp) }
     val isCurrentWeekGrid = today >= monday && today <= monday.plus(DatePeriod(days = 6))
     val offColor = Tone.success()
     val workColor = Tone.warning()
@@ -1197,13 +1210,15 @@ private fun ColumnScope.WeekGrid(
         val useFit = fit && bySpace >= minReadable
         val primary = MiuixTheme.colorScheme.primary
         val onPrimary = MiuixTheme.colorScheme.onPrimary
+        val dark = LocalQingkeDark.current
+        val gridShape = remember { Radius.squircle(GlassCardDefaults.CornerRadius) }
+        val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+        val useFrostedSheet = LocalQingkeCustomBackground.current &&
+            LocalQingkeBlurEnabled.current &&
+            surfaceBackdrop != null &&
+            isRuntimeShaderSupported()
 
-        GlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (fit) Modifier.fillMaxHeight() else Modifier),
-            insideMargin = PaddingValues(inside),
-        ) {
+        val gridBody: @Composable ColumnScope.() -> Unit = {
             Column(
                 modifier = when {
                     useFit -> Modifier.fillMaxSize()
@@ -1412,6 +1427,54 @@ private fun ColumnScope.WeekGrid(
                 }
             }
         }
+        if (useFrostedSheet) {
+            val sheetColors = remember(dark) {
+                BlurColors(
+                    blendColors = listOf(
+                        BlendColorEntry(
+                            color = if (dark) Color(0xFF181A20).copy(alpha = 0.52f)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.62f),
+                            mode = BlurBlendMode.SrcOver,
+                        ),
+                    ),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fit) Modifier.fillMaxHeight() else Modifier)
+                    .textureBlur(
+                        backdrop = surfaceBackdrop,
+                        shape = gridShape,
+                        blurRadius = 24f,
+                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                        colors = sheetColors,
+                    )
+                    .qingkeGlassEdge(
+                        shape = gridShape,
+                        dark = dark,
+                        size = GlassEdgeSize.Big,
+                        frosted = true,
+                        alpha = if (dark) 0.65f else 0.45f,
+                    )
+                    .padding(inside),
+                content = gridBody,
+            )
+        } else {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fit) Modifier.fillMaxHeight() else Modifier)
+                    .qingkeGlassEdge(
+                        shape = gridShape,
+                        dark = dark,
+                        size = GlassEdgeSize.Big,
+                        alpha = if (dark) 0.45f else 0.25f,
+                    ),
+                insideMargin = PaddingValues(inside),
+                content = gridBody,
+            )
+        }
     }
 }
 
@@ -1419,7 +1482,7 @@ private fun ColumnScope.WeekGrid(
 private fun WeekCell(
     slots: List<LessonSlot>,
     ghostSlots: List<LessonSlot> = emptyList(),
-    shape: Shape,
+    shape: GlassShape,
     aliases: Map<String, String>,
     roomAliases: Map<String, String>,
     settings: AppSettings,
@@ -1519,66 +1582,68 @@ private fun WeekCell(
         else -> 2
     }
     val totalDistinct = slots.distinctBy { it.courseKey() }.size
-    val surfaceModifier = if (visual.useGlassGradient) {
-        Modifier
-            .background(Brush.verticalGradient(listOf(visual.fillTop, visual.fillBottom)))
-            .border(
-                width = 0.75.dp,
-                brush = Brush.verticalGradient(listOf(visual.rimTop, visual.rimBottom)),
-                shape = shape,
-            )
-    } else {
-        Modifier.background(visual.fillTop)
-    }
+    val isFrosted = visual.style == COURSE_STYLE_FROSTED && !visual.exactSolid
     val padH = if (fiveDayMode) 6.dp else if (compact) 2.5.dp else 3.5.dp
     val padV = if (fiveDayMode) 5.dp else if (compact) 3.dp else 4.dp
 
     Box(
         modifier = modifier
-            .clip(shape)
-            .then(surfaceModifier)
+            .courseCardSurface(visual = visual, shape = shape, dark = dark)
             .clickable { onOpen(slots) }
             .padding(horizontal = padH, vertical = padV),
     ) {
         if (fiveDayMode) {
-            // 五列宽卡：顶对齐排布完整课程名，底部锚定教室与老师，观感舒展自然、绝无“空盒小字”感。
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.Start,
-            ) {
-                Text(
-                    displayTitle,
-                    fontSize = nameSize,
-                    lineHeight = nameSize * 1.18f,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ink,
-                    textAlign = TextAlign.Start,
-                    maxLines = maxNameLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (room.isNotBlank() || showTeacher) {
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        if (room.isNotBlank()) {
-                            Text(
-                                "@$room",
-                                fontSize = metaSize,
-                                lineHeight = metaSize * 1.15f,
-                                fontWeight = FontWeight.Medium,
-                                color = ink.copy(alpha = 0.80f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (showTeacher) {
-                            Text(
-                                first.teacher,
-                                fontSize = (metaSize.value - 0.5f).sp,
-                                lineHeight = metaSize * 1.1f,
-                                color = ink.copy(alpha = 0.60f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+            // 五列宽卡：顶对齐排布完整课程名，底部锚定教室与老师；轻透磨砂模式下附带细色条保持一眼辨识。
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (isFrosted) {
+                    Box(
+                        modifier = Modifier
+                            .width(2.5.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 1.dp)
+                            .clip(Radius.pill)
+                            .background(visual.accent.copy(alpha = if (dark) 0.85f else 0.78f)),
+                    )
+                    Spacer(Modifier.width(4.5.dp))
+                }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    Text(
+                        displayTitle,
+                        fontSize = nameSize,
+                        lineHeight = nameSize * 1.18f,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ink,
+                        textAlign = TextAlign.Start,
+                        maxLines = maxNameLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (room.isNotBlank() || showTeacher) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            if (room.isNotBlank()) {
+                                Text(
+                                    "@$room",
+                                    fontSize = metaSize,
+                                    lineHeight = metaSize * 1.15f,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isFrosted) visual.accent.copy(alpha = if (dark) 0.92f else 0.86f) else ink.copy(alpha = 0.80f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (showTeacher) {
+                                Text(
+                                    first.teacher,
+                                    fontSize = (metaSize.value - 0.5f).sp,
+                                    lineHeight = metaSize * 1.1f,
+                                    color = ink.copy(alpha = 0.60f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -1590,22 +1655,34 @@ private fun WeekCell(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    displayTitle,
-                    fontSize = nameSize,
-                    lineHeight = nameSize * 1.16f,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ink,
-                    textAlign = TextAlign.Center,
-                    maxLines = maxNameLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (isFrosted) {
+                        Box(
+                            modifier = Modifier
+                                .width(14.dp)
+                                .height(2.dp)
+                                .clip(Radius.pill)
+                                .background(visual.accent.copy(alpha = if (dark) 0.85f else 0.78f)),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                    }
+                    Text(
+                        displayTitle,
+                        fontSize = nameSize,
+                        lineHeight = nameSize * 1.16f,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ink,
+                        textAlign = TextAlign.Center,
+                        maxLines = maxNameLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (room.isNotBlank()) {
                     Text(
                         room,
                         fontSize = metaSize,
                         lineHeight = metaSize * 1.15f,
-                        color = ink.copy(alpha = 0.78f),
+                        color = if (isFrosted) visual.accent.copy(alpha = if (dark) 0.92f else 0.86f) else ink.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

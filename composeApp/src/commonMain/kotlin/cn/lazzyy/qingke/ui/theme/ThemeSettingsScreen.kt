@@ -1,6 +1,5 @@
 package cn.lazzyy.qingke.ui.theme
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,12 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,8 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,12 +39,16 @@ import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.BACKGROUND_SYSTEM
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.data.HomeWidgetKind
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.THEME_SYSTEM
 import cn.lazzyy.qingke.data.canPinHomeWidgets
 import cn.lazzyy.qingke.data.requestPinHomeWidget
+import cn.lazzyy.qingke.data.resolvedCourseCardStyle
 import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.resolvedWallpaperBlur
@@ -59,10 +62,16 @@ import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.courseCardSurface
+import cn.lazzyy.qingke.ui.components.parseCourseHexColor
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
@@ -71,6 +80,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -296,6 +306,10 @@ fun ThemeSettingsScreen(
                     .padding(horizontal = Inset.page),
             ) {
                 CourseTintPreview(settings)
+                CourseCardStyleSelector(
+                    selected = settings.resolvedCourseCardStyle(),
+                    onSelect = { style -> onUpdate { it.copy(courseCardStyle = style) } },
+                )
                 SettingTriggerRow(
                     label = "色块底色",
                     value = tintLabel(settings.courseTintHex),
@@ -626,17 +640,16 @@ private fun CustomBackgroundActions(
 }
 
 /**
- * 课程色块预览：口径与 TimetableScreen 的 resolveTint / resolveInk 一致
- * （自动配色取默认调色板前三色，透明度下限 0.2，自动字色按叠在卡片底色上的合成亮度判断）。
+ * 课程色块实时预览：直接复用 TimetableScreen 同一套 [resolveCourseVisualTone] + [courseCardSurface]，
+ * 柔光玻璃 / 轻透磨砂 / 经典纯色与圆角、不透明度、文字色均实时联动。
  */
 @Composable
 private fun CourseTintPreview(settings: AppSettings) {
     val dark = LocalQingkeDark.current
     val backdrop = MiuixTheme.colorScheme.surfaceContainer
-    val fixed = parsePreviewHex(settings.courseTintHex)
-    val autoTints = if (dark) PreviewTintsDark else PreviewTintsLight
-    val alpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
-    val previewShape = remember(settings.courseCornerRadius) { Radius.squircle(settings.resolvedCourseCornerRadius().dp) }
+    val previewShape = remember(settings.courseCornerRadius) {
+        Radius.squircle((settings.resolvedCourseCornerRadius() + 2f).coerceAtMost(14f).dp)
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -644,64 +657,108 @@ private fun CourseTintPreview(settings: AppSettings) {
             .padding(top = Space.m, bottom = Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        PreviewNames.forEachIndexed { index, name ->
-            val targetTint = (fixed ?: autoTints[index]).copy(alpha = alpha)
-            val tint by animateColorAsState(
-                targetValue = targetTint,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "preview-tint-$index",
+        PreviewCourses.forEach { sample ->
+            val visual = resolveCourseVisualTone(
+                settings = settings,
+                key = sample.key,
+                dark = dark,
+                backdrop = backdrop,
             )
-            val autoInk = if (targetTint.compositeOver(backdrop).luminance() > 0.6f) PreviewInkLight else PreviewInkDark
-            val targetInk = when (settings.courseInkMode) {
-                "light" -> PreviewInkLight
-                "dark" -> PreviewInkDark
-                "custom" -> parsePreviewHex(settings.courseInkHex) ?: autoInk
-                else -> autoInk
-            }
-            val ink by animateColorAsState(
-                targetValue = targetInk,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "preview-ink-$index",
-            )
+            val isFrosted = visual.style == COURSE_STYLE_FROSTED && !visual.exactSolid
             Box(
                 Modifier
                     .weight(1f)
-                    .height(52.dp)
-                    .clip(previewShape)
-                    .background(tint),
-                contentAlignment = Alignment.Center,
+                    .height(58.dp)
+                    .courseCardSurface(visual = visual, shape = previewShape, dark = dark)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
             ) {
-                Text(
-                    name,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ink,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
+                Row(Modifier.fillMaxSize()) {
+                    if (isFrosted) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.5.dp)
+                                .fillMaxHeight()
+                                .padding(vertical = 1.dp)
+                                .clip(Radius.pill)
+                                .background(visual.accent.copy(alpha = if (dark) 0.85f else 0.78f)),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            sample.name,
+                            style = MiuixTheme.textStyles.body2,
+                            fontWeight = FontWeight.SemiBold,
+                            color = visual.defaultInk,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                        )
+                        Text(
+                            sample.room,
+                            fontSize = Type.tiny,
+                            color = if (isFrosted) visual.accent.copy(alpha = if (dark) 0.92f else 0.86f)
+                            else visual.defaultInk.copy(alpha = 0.78f),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private val PreviewNames = listOf("高数", "英语", "体育")
-
-/** 与 TimetableScreen 的 CourseTintsLight / CourseTintsDark 前三色一致。 */
-private val PreviewTintsLight = listOf(Color(0xFFDCE9FF), Color(0xFFD8F3E4), Color(0xFFFFE6CC))
-private val PreviewTintsDark = listOf(Color(0xFF2B4570), Color(0xFF2A5340), Color(0xFF6A4A28))
-
-/** 与 TimetableScreen 的 CourseInkLight / CourseInkDark 一致。 */
-private val PreviewInkLight = Color(0xFF1A1A1A)
-private val PreviewInkDark = Color(0xFFF3F3F3)
-
-/** 解析 "#RRGGBB" / "#AARRGGBB"（可不带 #），非法返回 null；规则同 TimetableScreen.parseHexColor。 */
-private fun parsePreviewHex(hex: String): Color? {
-    val raw = hex.trim().removePrefix("#").trim()
-    if (raw.length != 6 && raw.length != 8) return null
-    if (!raw.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) return null
-    val value = raw.toLongOrNull(16) ?: return null
-    return if (raw.length == 6) Color(0xFF000000L or value) else Color(value)
+@Composable
+private fun CourseCardStyleSelector(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val selectedIndex = CourseStyleChoices.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Inset.page, vertical = Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Text(
+            "色块材质",
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onBackground,
+        )
+        GlassSegmentedTabRow(
+            tabs = CourseStyleChoices.map { it.label },
+            selectedIndex = selectedIndex,
+            onSelect = { idx -> CourseStyleChoices.getOrNull(idx)?.let { onSelect(it.id) } },
+            backdrop = surfaceBackdrop,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            CourseStyleChoices[selectedIndex].summary,
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+        )
+    }
 }
+
+private data class PreviewCourseSample(val key: String, val name: String, val room: String)
+
+private val PreviewCourses = listOf(
+    PreviewCourseSample("cs101", "高数", "@H2-510"),
+    PreviewCourseSample("c101", "C语言", "@H3-104"),
+    PreviewCourseSample("math101", "英语", "@H3-407"),
+)
+
+private data class CourseStyleChoice(val id: String, val label: String, val summary: String)
+
+private val CourseStyleChoices = listOf(
+    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "Miuix OS4 柔光漫射与双光源玻璃边光，壁纸模式下自动实时折射模糊"),
+    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "极轻薄雾面质感配细色条标识，通透清雅不压视觉"),
+    CourseStyleChoice(COURSE_STYLE_SOLID, "经典纯色", "柔和无框哑光平涂，极简干净"),
+)
 
 /** 打开选择弹窗的设置行：左侧文字、右侧当前值与色块预览。 */
 @Composable
@@ -849,7 +906,7 @@ private fun normalizeTintHex(hex: String): String = hex.trim().removePrefix("#")
 private fun tintSwatch(hex: String): Color? = CourseTintChoices
     .firstOrNull { it.hex.isNotEmpty() && normalizeTintHex(it.hex) == normalizeTintHex(hex) }
     ?.swatch
-    ?: parsePreviewHex(hex)
+    ?: parseCourseHexColor(hex)
 
 private data class InkChoice(
     val mode: String,

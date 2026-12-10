@@ -6,7 +6,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ProgressTrack
@@ -45,6 +45,7 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import androidx.compose.ui.graphics.lerp
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -114,15 +115,11 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                         ),
                     ),
                 )
-                .border(
-                    width = 0.75.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.36f),
-                            Color.White.copy(alpha = 0.04f),
-                        ),
-                    ),
+                .qingkeGlassEdge(
                     shape = heroShape,
+                    dark = true,
+                    size = GlassEdgeSize.Middle,
+                    alpha = 0.80f,
                 )
                 .padding(Inset.card),
         ) {

@@ -44,6 +44,12 @@ val LocalQingkeUiScale = staticCompositionLocalOf { 1f }
 /** 当前主题是否处于深色模式，全应用统一从此读取，避免各处分散调用 isSystemInDarkTheme()。 */
 val LocalQingkeDark = staticCompositionLocalOf { false }
 
+/** 当前是否处于壁纸/自定义图片背景模式（决定玻璃材质是否实时采样模糊根壁纸图层）。 */
+val LocalQingkeCustomBackground = staticCompositionLocalOf { false }
+
+/** 当前是否启用了实时液态玻璃模糊效果。 */
+val LocalQingkeBlurEnabled = staticCompositionLocalOf { true }
+
 /**
  * 主题入口。
  * - [settings.backgroundMode] != system 且有 [backgroundImage]：根处画壁纸 + scrim，
@@ -133,6 +139,8 @@ fun QingkeTheme(
             LocalDensity provides Density(base.density * uiScale, base.fontScale),
             LocalQingkeUiScale provides uiScale,
             LocalQingkeDark provides dark,
+            LocalQingkeCustomBackground provides customBg,
+            LocalQingkeBlurEnabled provides settings.blurEnabled,
             LocalQingkeSurfaceBackdrop provides surfaceBackdrop,
         ) {
             ApplySystemBars()

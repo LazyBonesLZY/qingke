@@ -2,7 +2,6 @@ package cn.lazzyy.qingke.ui.grades
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +60,7 @@ import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.GlassEdgeSize
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
@@ -68,6 +68,7 @@ import cn.lazzyy.qingke.ui.components.ProgressTrack
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
+import cn.lazzyy.qingke.ui.components.qingkeGlassEdge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatRow
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -527,20 +528,17 @@ private fun GpaHero(
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            primary.copy(alpha = if (dark) 0.16f else 0.08f),
+                            primary.copy(alpha = if (dark) 0.14f else 0.07f),
                             Color.Transparent,
                         ),
                     ),
                 )
-                .border(
-                    width = 0.65.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            primary.copy(alpha = if (dark) 0.30f else 0.18f),
-                            Color.Transparent,
-                        ),
-                    ),
+                .qingkeGlassEdge(
                     shape = shape,
+                    dark = dark,
+                    size = GlassEdgeSize.Middle,
+                    alpha = if (dark) 0.65f else 0.45f,
+                    lightOutlineHint = primary.copy(alpha = 0.12f),
                 )
                 .padding(Inset.card),
         ) {

@@ -450,6 +450,8 @@ interface SchoolPortal {
         captchaId: String = "",
     ): Result<Unit>
     suspend fun fetchTermCalendar(): TermCalendar
+    /** 查询指定学年学期的周历（第 1 周周一与教学周数）；不支持按学期查询的教务返回 null。 */
+    suspend fun fetchTermCalendar(year: String, term: String): TermCalendar? = null
     suspend fun fetchTimetable(year: String, term: String): Triple<StudentProfile, List<LessonSlot>, List<PracticeCourse>>
     suspend fun fetchGrades(): List<GradeItem>
     suspend fun fetchExams(year: String, term: String): List<ExamItem>

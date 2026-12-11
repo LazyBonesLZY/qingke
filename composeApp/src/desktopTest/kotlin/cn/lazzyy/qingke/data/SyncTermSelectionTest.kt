@@ -143,12 +143,83 @@ class SyncTermSelectionTest {
         assertEquals("12", restored.settings.termCode)
     }
 
+    @Test
+    fun resolvesTermStartAutomaticallyWhenZhengfangDropdownFlipsEarly() = runBlocking {
+        val dec11 = LocalDate(2026, 12, 11)
+        // 场景 A：正方周历下拉框已切到第 2 学期，但返回的第 1 周周一 / dqzc 仍是第 1 学期（2026-08-31）
+        val flippedHeaderWithTerm1Date = TermCalendar(
+            yearCode = "2026",
+            termCode = "12",
+            currentWeek = 15,
+            termStart = "2026-08-31",
+            weekCount = 20,
+        )
+        val matchedDirectly = matchCalendarForTerm(flippedHeaderWithTerm1Date, "2026", "3", today = dec11)
+        assertEquals("2026-08-31", matchedDirectly?.termStart)
+        assertEquals(15, matchedDirectly?.currentWeek)
+        assertEquals("3", matchedDirectly?.termCode)
+
+        // 场景 B：正方默认周历已经换成第 2 学期未来日期（2027-03-01），定向查询第 1 学期周历自动找回 2026-08-31
+        val queriedTerms = mutableListOf<Pair<String, String>>()
+        val portal = FakePortal(
+            timetableHandler = { y, t -> Triple(StudentProfile(yearCode = y, termCode = t), emptyList(), emptyList()) },
+            termCalendarHandler = { year, term ->
+                queriedTerms += year to term
+                if (year == "2026" && term == "3") {
+                    TermCalendar(yearCode = "2026", termCode = "3", currentWeek = 15, termStart = "2026-08-31", weekCount = 20)
+                } else {
+                    null
+                }
+            },
+        )
+        val term2FutureCalendar = TermCalendar(
+            yearCode = "2026",
+            termCode = "12",
+            currentWeek = 1,
+            termStart = "2027-03-01",
+            weekCount = 20,
+        )
+        val resolved = resolveCalendarForSyncedTerm(
+            source = portal,
+            defaultCalendar = term2FutureCalendar,
+            targetYear = "2026",
+            targetTerm = "3",
+            today = dec11,
+        )
+        assertEquals(listOf("2026" to "3"), queriedTerms)
+        assertEquals("2026-08-31", resolved?.termStart)
+        assertEquals(15, resolved?.currentWeek)
+        assertEquals(20, resolved?.weekCount)
+    }
+
+    @Test
+    fun parsesZhengfangWeekSpansJsonFormats() {
+        val objectArray = """[{"zs":"1","ksrq":"2026-08-31","jsrq":"2026-09-06"},{"zs":"15","ksrq":"2026-12-07","jsrq":"2026-12-13"}]"""
+        val spansA = parseWeekSpansJson(objectArray)
+        assertEquals(2, spansA.size)
+        assertEquals(1, spansA.first().week)
+        assertEquals(LocalDate(2026, 8, 31), spansA.first().start)
+
+        val wrappedLabel = """{"items":[{"dm":"1","mc":"1(2026-08-31至2026-09-06)"}]}"""
+        val spansB = parseWeekSpansJson(wrappedLabel)
+        assertEquals(1, spansB.size)
+        assertEquals(LocalDate(2026, 8, 31), spansB.first().start)
+        assertEquals(LocalDate(2026, 9, 6), spansB.first().end)
+
+        val stringArray = """["第1周(2026-08-31至2026-09-06)"]"""
+        val spansC = parseWeekSpansJson(stringArray)
+        assertEquals(1, spansC.size)
+        assertEquals(LocalDate(2026, 8, 31), spansC.first().start)
+    }
+
     private class FakePortal(
         private val timetableHandler: (String, String) -> Triple<StudentProfile, List<LessonSlot>, List<PracticeCourse>>,
+        private val termCalendarHandler: (String, String) -> TermCalendar? = { _, _ -> null },
     ) : SchoolPortal {
         override val supportsFreeRooms: Boolean = false
         override suspend fun login(studentId: String, password: String, captcha: String, captchaId: String) = Result.success(Unit)
         override suspend fun fetchTermCalendar() = TermCalendar()
+        override suspend fun fetchTermCalendar(year: String, term: String) = termCalendarHandler(year, term)
         override suspend fun fetchTimetable(year: String, term: String) = timetableHandler(year, term)
         override suspend fun fetchGrades() = emptyList<GradeItem>()
         override suspend fun fetchExams(year: String, term: String) = emptyList<ExamItem>()

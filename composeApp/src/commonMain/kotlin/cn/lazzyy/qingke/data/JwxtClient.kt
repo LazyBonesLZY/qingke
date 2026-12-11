@@ -163,6 +163,85 @@ class JwxtClient(
         )
     }
 
+    override suspend fun fetchTermCalendar(year: String, term: String): TermCalendar? {
+        val targetYear = year.trim()
+        val targetTerm = term.trim()
+        if (targetYear.isBlank() || targetTerm.isBlank()) return null
+        val today = nowDateTime().date
+
+        // 1. 正方 V9 周课表切换学年学期时调用的周次查询接口（JSON 或 HTML 选项）
+        val ajaxBody = requestResult {
+            client.submitForm(
+                url = api("calendarWeeks", "kbcx/xskbcxZccx_cxZcByXnxq.html?gnmkdm=N2154"),
+                formParameters = Parameters.build {
+                    append("xnm", targetYear)
+                    append("xqm", targetTerm)
+                },
+            ) {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                header(HttpHeaders.Referrer, "$BASE/kbcx/xskbcxZccx_cxXskbcxIndex.html?gnmkdm=N2154")
+                header("X-Requested-With", "XMLHttpRequest")
+            }.bodyAsText()
+        }.onFailure { err ->
+            if (isSessionLost(err.message.orEmpty())) throw err
+        }.getOrNull()
+        if (!ajaxBody.isNullOrBlank()) {
+            requireSession(ajaxBody)
+            val ajaxWeeks = parseWeekSpansJson(ajaxBody).ifEmpty { parseWeekSpans(ajaxBody) }
+            buildTermCalendarFromWeeks(targetYear, targetTerm, ajaxWeeks, today)?.let { return it }
+        }
+
+        // 2. 部分正方版本支持直接在周课表页携带 xnm / xqm 返回对应学期周次表
+        val pageBody = requestResult {
+            client.submitForm(
+                url = api("calendar", "kbcx/xskbcxZccx_cxXskbcxIndex.html"),
+                formParameters = Parameters.build {
+                    append("gnmkdm", "N2154")
+                    append("layout", "default")
+                    append("xnm", targetYear)
+                    append("xqm", targetTerm)
+                },
+            ) {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
+            }.bodyAsText()
+        }.onFailure { err ->
+            if (isSessionLost(err.message.orEmpty())) throw err
+        }.getOrNull()
+        if (!pageBody.isNullOrBlank()) {
+            requireSession(pageBody)
+            val pageWeeks = parseWeekSpans(pageBody)
+            buildTermCalendarFromWeeks(targetYear, targetTerm, pageWeeks, today)?.let { return it }
+        }
+
+        // 3. 兜底：若目标正是当前在读学期，读取正方首页实时当前教学周（dqzc）反推精确的第 1 周周一
+        val homeBody = requestResult {
+            client.get("$BASE/xtgl/index_cxAreaOne.html") {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                header("X-Requested-With", "XMLHttpRequest")
+            }.bodyAsText()
+        }.onFailure { err ->
+            if (isSessionLost(err.message.orEmpty())) throw err
+        }.getOrNull()
+        if (!homeBody.isNullOrBlank()) {
+            val liveWeek = htmlInputValue(homeBody, "dqzc").toIntOrNull()
+                ?: htmlInputValue(homeBody, "dqzc_hide").toIntOrNull()
+                ?: 0
+            if (liveWeek > 0) {
+                val inferredStart = termStartFromCurrentWeek(today, liveWeek).toString()
+                if (termStartMatchesTerm(inferredStart, targetYear, targetTerm)) {
+                    return TermCalendar(
+                        yearCode = targetYear,
+                        termCode = targetTerm,
+                        currentWeek = liveWeek,
+                        termStart = inferredStart,
+                    )
+                }
+            }
+        }
+        return null
+    }
+
     override suspend fun fetchTimetable(year: String, term: String): Triple<StudentProfile, List<LessonSlot>, List<PracticeCourse>> {
         val text = client.submitForm(
             url = api("timetable", "kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151"),
@@ -864,7 +943,77 @@ private fun htmlSelectedValue(html: String, id: String): String {
             .orEmpty()
 }
 
-private data class WeekSpan(val week: Int, val start: LocalDate, val end: LocalDate)
+internal data class WeekSpan(val week: Int, val start: LocalDate, val end: LocalDate)
+
+private fun buildTermCalendarFromWeeks(
+    year: String,
+    term: String,
+    weeks: List<WeekSpan>,
+    today: LocalDate,
+): TermCalendar? {
+    if (weeks.isEmpty()) return null
+    val weekOneStart = weeks.firstOrNull { it.week == 1 }?.start
+        ?: weeks.minBy { it.week }.let { known -> known.start.minus(DatePeriod(days = (known.week - 1) * 7)) }
+    val termStart = weekOneStart.toString()
+    if (!termStartMatchesTerm(termStart, year, term)) return null
+    val current = weeks.firstOrNull { today >= it.start && today <= it.end }?.week
+        ?: teachingWeekFromStart(today, mondayOf(weekOneStart)).coerceAtLeast(0)
+    return TermCalendar(
+        yearCode = year,
+        termCode = term,
+        currentWeek = current,
+        termStart = termStart,
+        weekCount = weeks.maxOfOrNull { it.week } ?: 0,
+    )
+}
+
+internal fun parseWeekSpansJson(text: String): List<WeekSpan> {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty() || (!trimmed.startsWith("[") && !trimmed.startsWith("{"))) return emptyList()
+    val element = runCatching { NoticeJson.parseToJsonElement(trimmed) }.getOrNull() ?: return emptyList()
+    val array = when (element) {
+        is JsonArray -> element
+        is JsonObject -> listOf("items", "list", "zcList", "data", "rows")
+            .firstNotNullOfOrNull { key -> element[key] as? JsonArray }
+            ?: return emptyList()
+        else -> return emptyList()
+    }
+    val datePattern = Regex("""\d{4}-\d{2}-\d{2}""")
+    return array.mapNotNull { entry ->
+        when (entry) {
+            is JsonPrimitive -> {
+                val raw = entry.contentOrNull?.trim().orEmpty()
+                val week = Regex("""^\D*(\d+)""").find(raw)?.groupValues?.get(1)?.toIntOrNull()
+                    ?: return@mapNotNull null
+                if (week !in 1..30) return@mapNotNull null
+                val dates = datePattern.findAll(raw).mapNotNull { parseIsoDate(it.value) }.toList()
+                val start = dates.firstOrNull() ?: return@mapNotNull null
+                val end = dates.getOrNull(1) ?: start.plus(DatePeriod(days = 6))
+                WeekSpan(week = week, start = start, end = end)
+            }
+            is JsonObject -> {
+                val weekText = entry.str("zs").ifBlank { entry.str("zc") }.ifBlank { entry.str("zcd") }.ifBlank { entry.str("dm") }
+                val week = weekText.toIntOrNull()
+                    ?: Regex("""\d+""").find(weekText)?.value?.toIntOrNull()
+                    ?: return@mapNotNull null
+                if (week !in 1..30) return@mapNotNull null
+                val startRaw = entry.str("ksrq").ifBlank { entry.str("qsrq") }.ifBlank { entry.str("kssj") }.ifBlank { entry.str("rq") }
+                val endRaw = entry.str("jsrq").ifBlank { entry.str("jssj") }
+                val labelRaw = entry.str("mc").ifBlank { entry.str("zcmc") }.ifBlank { entry.str("rq") }
+                val datesFromStart = datePattern.findAll(startRaw).mapNotNull { parseIsoDate(it.value) }.toList()
+                val datesFromEnd = datePattern.findAll(endRaw).mapNotNull { parseIsoDate(it.value) }.toList()
+                val datesFromLabel = datePattern.findAll(labelRaw).mapNotNull { parseIsoDate(it.value) }.toList()
+                val start = datesFromStart.firstOrNull() ?: datesFromLabel.firstOrNull() ?: return@mapNotNull null
+                val end = datesFromEnd.firstOrNull()
+                    ?: datesFromStart.getOrNull(1)
+                    ?: datesFromLabel.getOrNull(1)
+                    ?: start.plus(DatePeriod(days = 6))
+                WeekSpan(week = week, start = start, end = end)
+            }
+            else -> null
+        }
+    }.distinctBy { it.week }.sortedBy { it.week }
+}
 
 private fun parseWeekSpans(html: String): List<WeekSpan> {
     val block = Regex(

@@ -122,6 +122,28 @@ class ZscClient(
         )
     }
 
+    override suspend fun fetchTermCalendar(year: String, term: String): TermCalendar? {
+        val xnxq = zhkuTermId(year, term)
+        if (xnxq.isBlank()) return null
+        val page = post("$BASE/jxzl/jxzl_query", mapOf("xnxq01id" to xnxq))
+        requireSession(page)
+        val weeks = parseZscWeeks(page)
+        val termStart = weeks.firstOrNull { it.week == 1 }?.monday?.toString().orEmpty()
+        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term)) return null
+        val today = nowDateTime().date
+        val current = weeks
+            .firstOrNull { today >= it.monday && today <= it.monday.plus(DatePeriod(days = 6)) }
+            ?.week
+            ?: 0
+        return TermCalendar(
+            yearCode = year,
+            termCode = term,
+            currentWeek = current,
+            termStart = termStart,
+            weekCount = weeks.maxOfOrNull { it.week } ?: 0,
+        )
+    }
+
     override suspend fun fetchTimetable(
         year: String,
         term: String,

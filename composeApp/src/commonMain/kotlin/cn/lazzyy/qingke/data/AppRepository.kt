@@ -547,22 +547,27 @@ class AppRepository(
         try {
             withLiveSession(probe = false) {
                 val school = stamp()
-                val calendar = portal().fetchTermCalendar()
+                val snap = _state.value
+                val source = portal()
+                val calendar = source.fetchTermCalendar()
+                val preserveTerm = snap.settings.manualTermSync || snap.hasTimetable
+                val resolvedCalendar = if (preserveTerm && snap.settings.yearCode.isNotBlank() && snap.settings.termCode.isNotBlank()) {
+                    resolveCalendarForSyncedTerm(
+                        source = source,
+                        defaultCalendar = calendar,
+                        targetYear = snap.settings.yearCode,
+                        targetTerm = snap.settings.termCode,
+                    )
+                } else {
+                    calendar
+                }
                 commit {
                     if (!it.sameSync(school)) {
                         it
-                    } else if (it.settings.manualTermSync) {
-                        // 手动锁定同步学期时，仅当教务周历与已选学期一致才更新当前周/开学日，绝不覆盖已选学年学期。
-                        if (calendarMatchesTerm(calendar, it.settings.yearCode, it.settings.termCode)) {
-                            it.copy(settings = it.settings.mergeCalendar(calendar, keepTermCodes = true))
-                        } else {
-                            it
-                        }
-                    } else if (it.hasTimetable && !calendarMatchesTerm(calendar, it.settings.yearCode, it.settings.termCode)) {
-                        // 自动模式下若本地已有当前学期课表而教务提前切到下学期周历，启动静默拉周历不覆盖当前学期。
-                        it
+                    } else if (resolvedCalendar != null) {
+                        it.copy(settings = it.settings.mergeCalendar(resolvedCalendar, keepTermCodes = preserveTerm))
                     } else {
-                        it.copy(settings = it.settings.mergeCalendar(calendar))
+                        it
                     }
                 }
                 refreshLive()
@@ -598,11 +603,21 @@ class AppRepository(
         val profile = synced.profile
         val slots = synced.slots
         val practices = synced.practices
+        val finalYear = if (manualTerm) year else profile.yearCode.ifBlank { year }
+        val finalTerm = if (manualTerm) term else profile.termCode.ifBlank { term }
+        // 自动识别并补齐所同步学期的第 1 周周一：先校验默认周历日期是否已对应目标学期，
+        // 若教务周历已切到下学期，再按 (finalYear, finalTerm) 定向查询对应学期周历或首页实时教学周。
+        val calendarForSyncedTerm = resolveCalendarForSyncedTerm(
+            source = source,
+            defaultCalendar = calendar,
+            targetYear = finalYear,
+            targetTerm = finalTerm,
+        )
         val gradeResult = activeRequest { source.fetchGrades() }
         val grades = gradeResult.getOrElse {
             if (keepGradesIfFail) snap.grades else emptyList()
         }
-        val examResult = activeRequest { source.fetchExams(year, term) }
+        val examResult = activeRequest { source.fetchExams(finalYear, finalTerm) }
         val exams = examResult.getOrElse {
             if (keepGradesIfFail) snap.exams else emptyList()
         }
@@ -614,9 +629,6 @@ class AppRepository(
         if (!_state.value.sameSync(school)) throw kotlinx.coroutines.CancellationException("Account changed")
         commit {
             if (!it.sameSync(school)) return@commit it
-            val finalYear = if (manualTerm) year else profile.yearCode.ifBlank { year }
-            val finalTerm = if (manualTerm) term else profile.termCode.ifBlank { term }
-            val calendarForSyncedTerm = calendar.takeIf { cal -> calendarMatchesTerm(cal, finalYear, finalTerm) }
             val mergedSettings = it.settings.mergeCalendar(calendarForSyncedTerm, keepTermCodes = manualTerm)
             val cleanedTermStart = if (
                 calendarForSyncedTerm == null &&
@@ -1487,6 +1499,64 @@ internal suspend fun fetchTimetableForSync(
         practices = practices,
         usedFallback = usedFallback,
     )
+}
+
+/**
+ * 判断一份教务周历是否可直接用于目标学年学期：
+ * 1. 学年学期码与目标一致且日期（若有）落在目标学期月份窗口内；
+ * 2. 或教务下拉框提前切到下学期（termCode 偏后），但返回的开学日/当前周实际上仍属于目标在读学期。
+ */
+internal fun matchCalendarForTerm(
+    calendar: TermCalendar?,
+    targetYear: String,
+    targetTerm: String,
+    today: kotlinx.datetime.LocalDate = nowDateTime().date,
+): TermCalendar? {
+    if (calendar == null) return null
+    val rawStart = calendar.termStart.trim()
+    val effectiveStart = rawStart.ifBlank {
+        if (calendar.currentWeek > 0) termStartFromCurrentWeek(today, calendar.currentWeek).toString()
+        else ""
+    }
+    val startDate = parseIsoDate(effectiveStart)
+    val normalizedStart = startDate?.toString().orEmpty()
+    val startMatches = normalizedStart.isNotBlank() && termStartMatchesTerm(normalizedStart, targetYear, targetTerm)
+    if (calendarMatchesTerm(calendar, targetYear, targetTerm)) {
+        if (normalizedStart.isNotBlank() && !startMatches) return null
+        return calendar.copy(
+            yearCode = targetYear,
+            termCode = targetTerm,
+            termStart = normalizedStart.ifBlank { calendar.termStart },
+        )
+    }
+    if (startMatches) {
+        val computedWeek = startDate?.let { teachingWeekFromStart(today, mondayOf(it)) }?.takeIf { it > 0 }
+            ?: calendar.currentWeek.takeIf { it > 0 }
+            ?: 0
+        return calendar.copy(
+            yearCode = targetYear,
+            termCode = targetTerm,
+            currentWeek = computedWeek,
+            termStart = normalizedStart,
+        )
+    }
+    return null
+}
+
+/** 为实际同步到的学年学期解析第 1 周周一：先复核默认周历，不匹配时定向请求该学期的教务周历。 */
+internal suspend fun resolveCalendarForSyncedTerm(
+    source: SchoolPortal,
+    defaultCalendar: TermCalendar?,
+    targetYear: String,
+    targetTerm: String,
+    today: kotlinx.datetime.LocalDate = nowDateTime().date,
+): TermCalendar? {
+    matchCalendarForTerm(defaultCalendar, targetYear, targetTerm, today)?.let { return it }
+    if (targetYear.isBlank() || targetTerm.isBlank()) return null
+    val termSpecific = activeRequest { source.fetchTermCalendar(targetYear, targetTerm) }
+        .onFailure { err -> if (isSessionLost(err.message.orEmpty())) throw err }
+        .getOrNull()
+    return matchCalendarForTerm(termSpecific, targetYear, targetTerm, today)
 }
 
 private fun AppSettings.mergeCalendar(

@@ -1619,23 +1619,6 @@ private fun UpdateBlock(
             onCheckedChange = onToggleAutoCheck,
         )
     }
-    val notes = update?.notes.orEmpty()
-    if (notes.isNotBlank()) {
-        Spacer(Modifier.height(Space.s))
-        QingkeCard(modifier = GroupModifier, insideMargin = Inset.card) {
-            Text(
-                if (update?.newer == true) "${update.versionName} 更新内容" else "更新内容",
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
-            )
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                notes,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onBackground,
-            )
-        }
-    }
 }
 
 /**

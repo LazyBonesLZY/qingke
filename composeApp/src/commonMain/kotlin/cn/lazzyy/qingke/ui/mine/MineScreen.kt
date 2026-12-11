@@ -261,7 +261,12 @@ fun MineScreen(
     val pickAvatar = rememberQingkeAvatarPicker(onPicked = onUpdateAvatar)
     val avatarImage = rememberQingkeAvatarImage(snapshot.settings.avatarUri)
     val selected = remember(snapshot.settings.schoolId) { snapshot.school() }
-    val school = remember(snapshot) { snapshot.resolved() }
+    val school = remember(
+        snapshot.settings.schoolId,
+        snapshot.settings.customJwxt,
+        snapshot.settings.periodTimeOverrides,
+        snapshot.profile.periodTimes,
+    ) { snapshot.resolved() }
     val hasLocalData = snapshot.session.loggedIn || snapshot.hasTimetable
     val mergedSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
     val courses = remember(mergedSlots) { uniqueCourses(mergedSlots) }
@@ -271,7 +276,7 @@ fun MineScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = tabPagePadding(contentPadding),
     ) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Spacer(Modifier.height(Space.l))
             ScreenHeader(
                 "",
@@ -297,7 +302,7 @@ fun MineScreen(
                 )
             }
         }
-        item(key = "account") {
+        item(key = "account", contentType = "settings-group") {
             SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
             QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                 ArrowPreference(
@@ -373,7 +378,7 @@ fun MineScreen(
             }
         }
         if (!snapshot.session.loggedIn) {
-            item(key = "login-form") {
+            item(key = "login-form", contentType = "login") {
                 Column(Modifier.fillMaxWidth()) {
                     LoggedOutMine(
                         snapshot = snapshot,
@@ -392,7 +397,7 @@ fun MineScreen(
                 }
             }
         }
-        item(key = "semester") {
+        item(key = "semester", contentType = "settings-group") {
             SemesterBlock(
                 snapshot = snapshot,
                 school = school,
@@ -430,7 +435,7 @@ fun MineScreen(
             )
         }
         // 顺序按使用频率：学期 → 课表 → 提醒与贴士 → 外观 → 更新 → 高级，退出登录单独放最底下。
-        item(key = "timetable-manage") {
+        item(key = "timetable-manage", contentType = "settings-group") {
             SmallTitle(text = "课表管理")
             QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                 val customCount = snapshot.settings.customSlots.size
@@ -510,7 +515,7 @@ fun MineScreen(
                 )
             }
         }
-        item(key = "remind") {
+        item(key = "remind", contentType = "settings-group") {
             RemindSummaryBlock(
                 snapshot = snapshot,
                 school = school,
@@ -520,7 +525,7 @@ fun MineScreen(
                 onPickCareTone = onPickCareTone,
             )
         }
-        item(key = "appearance") {
+        item(key = "appearance", contentType = "settings-group") {
             SmallTitle(text = "外观与个性")
             QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                 ArrowPreference(
@@ -531,7 +536,7 @@ fun MineScreen(
                 )
             }
         }
-        item(key = "update") {
+        item(key = "update", contentType = "settings-group") {
             UpdateBlock(
                 update = update,
                 busy = updateBusy,
@@ -543,14 +548,14 @@ fun MineScreen(
                 onOpenDrive = onOpenDriveUpdate,
             )
         }
-        item(key = "developer") {
+        item(key = "developer", contentType = "settings-group") {
             DeveloperBlock(
                 snapshot = snapshot,
                 onSave = onSaveCustom,
             )
         }
         if (snapshot.session.loggedIn) {
-            item(key = "logout") {
+            item(key = "logout", contentType = "action") {
                 Spacer(Modifier.height(Space.xl))
                 QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                     Box(
@@ -573,7 +578,7 @@ fun MineScreen(
                 }
             }
         }
-        item(key = "bottom-space") {
+        item(key = "bottom-space", contentType = "spacer") {
             Spacer(Modifier.height(Space.l))
         }
     }

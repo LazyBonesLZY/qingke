@@ -1,5 +1,6 @@
 package cn.lazzyy.qingke.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -8,6 +9,7 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class StudentProfile(
     val name: String = "",
@@ -27,6 +29,7 @@ data class StudentProfile(
     val periodTimes: Map<String, String> = emptyMap(),
 )
 
+@Immutable
 @Serializable
 data class LessonSlot(
     val courseId: String,
@@ -50,6 +53,7 @@ data class LessonSlot(
     val hours: String = "",
 )
 
+@Immutable
 @Serializable
 data class PracticeCourse(
     val name: String,
@@ -58,6 +62,7 @@ data class PracticeCourse(
     val note: String = "",
 )
 
+@Immutable
 @Serializable
 data class GradeItem(
     val courseId: String,
@@ -69,6 +74,7 @@ data class GradeItem(
     val assess: String = "",
 )
 
+@Immutable
 @Serializable
 data class ExamItem(
     val courseName: String,
@@ -78,6 +84,7 @@ data class ExamItem(
     val status: String = "未安排",
 )
 
+@Immutable
 @Serializable
 sealed class NoticePart {
     @Serializable
@@ -92,6 +99,7 @@ sealed class NoticePart {
     ) : NoticePart()
 }
 
+@Immutable
 @Serializable
 data class NoticeItem(
     val id: String,
@@ -108,6 +116,7 @@ data class NoticeItem(
         parts.ifEmpty { if (content.isBlank()) emptyList() else listOf(NoticePart.Text(content)) }
 }
 
+@Immutable
 @Serializable
 data class FreeRoom(
     val name: String,
@@ -117,6 +126,7 @@ data class FreeRoom(
     val type: String = "",
 )
 
+@Immutable
 @Serializable
 data class TermCalendar(
     val yearCode: String = "",
@@ -274,6 +284,7 @@ fun fallbackSyncTerms(
     return candidates.take(2)
 }
 
+@Immutable
 @Serializable
 data class AppSettings(
     val remindBeforeClass: Boolean = true,
@@ -398,6 +409,7 @@ data class AppSettings(
     val coursePickOwner: String = "",
 )
 
+@Immutable
 @Serializable
 data class CourseAdjustment(
     val id: String = "",
@@ -412,6 +424,7 @@ data class CourseAdjustment(
     val note: String = "",
 )
 
+@Immutable
 @Serializable
 data class CustomJwxt(
     val name: String = "自定义教务",
@@ -541,6 +554,7 @@ fun AppSettings.courseNoteFor(courseId: String, courseName: String = ""): String
     courseNotes[courseId]?.trim().orEmpty()
         .ifBlank { courseNotes[courseName]?.trim().orEmpty() }
 
+@Immutable
 @Serializable
 data class ScheduleShift(
     val id: String,
@@ -548,12 +562,14 @@ data class ScheduleShift(
     val toDate: String,
 )
 
+@Immutable
 @Serializable
 data class CloudOffDay(
     val date: String = "",
     val name: String = "",
 )
 
+@Immutable
 @Serializable
 data class CloudShiftRule(
     val id: String = "",
@@ -563,6 +579,7 @@ data class CloudShiftRule(
     val name: String = "",
 )
 
+@Immutable
 @Serializable
 data class CloudScheduleAdjust(
     val version: Int = 0,
@@ -574,6 +591,7 @@ data class CloudScheduleAdjust(
     val fetchedAt: Long = 0L,
 )
 
+@Immutable
 @Serializable
 data class HolidayDay(
     val date: String,
@@ -581,6 +599,7 @@ data class HolidayDay(
     val off: Boolean,
 )
 
+@Immutable
 @Serializable
 data class HolidayCalendar(
     val days: List<HolidayDay> = emptyList(),
@@ -588,6 +607,7 @@ data class HolidayCalendar(
     val fetchedAt: Long = 0L,
 )
 
+@Immutable
 @Serializable
 data class SessionState(
     val loggedIn: Boolean = false,
@@ -596,6 +616,7 @@ data class SessionState(
     val studentId: String = "",
 )
 
+@Immutable
 @Serializable
 data class AppSnapshot(
     val profile: StudentProfile = StudentProfile(),
@@ -808,6 +829,7 @@ private fun utilityLine(name: String, amount: String, unit: String, price: Doubl
     }
 }
 
+@Immutable
 @Serializable
 data class UtilitySnapshot(
     val ready: Boolean = false,
@@ -863,6 +885,7 @@ data class HallEvent(
     val place: String = "",
 )
 
+@Immutable
 @Serializable
 data class HallSnapshot(
     val ready: Boolean = false,
@@ -913,6 +936,7 @@ data class CoursePickSection(
     val params: Map<String, String> = emptyMap(),
 )
 
+@Immutable
 @Serializable
 data class CoursePickTask(
     val id: String = "",
@@ -1037,6 +1061,7 @@ data class CourseDetail(
     val highlight: String,
 )
 
+@Immutable
 data class PeriodBlock(
     val index: Int,
     val label: String,

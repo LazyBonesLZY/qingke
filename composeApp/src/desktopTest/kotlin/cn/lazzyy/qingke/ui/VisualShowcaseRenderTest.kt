@@ -26,6 +26,7 @@ import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.data.CourseAdjustment
 import cn.lazzyy.qingke.data.ExamItem
 import cn.lazzyy.qingke.data.GradeItem
@@ -52,6 +53,7 @@ import cn.lazzyy.qingke.data.esurfing.ESurfingTransport
 import cn.lazzyy.qingke.data.esurfing.ESurfingWifiInfo
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
 import cn.lazzyy.qingke.ui.campusnet.CampusNetScreen
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
@@ -571,9 +573,11 @@ class VisualShowcaseRenderTest {
         }
 
         renderPreview("showcase-bottombar-6tabs-narrow-dark", softGlassDark, width = 360, height = 780) {
-            val barBackdrop = rememberQingkeBackdrop()
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().qingkeLayer(barBackdrop)) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
                     CampusNetScreen(contentPadding = PaddingValues(bottom = 88.dp), manager = idleManager)
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -591,14 +595,116 @@ class VisualShowcaseRenderTest {
         }
 
         renderPreview("showcase-bottombar-6tabs-360-largefont-dark", softGlassDark, width = 360, height = 780, fontScale = 1.2f) {
-            val barBackdrop = rememberQingkeBackdrop()
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().qingkeLayer(barBackdrop)) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
                     CampusNetScreen(contentPadding = PaddingValues(bottom = 88.dp), manager = restoredManager)
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     QingkeBottomBar(
                         selected = TabDest.CampusNet,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+
+        // 底栏材质与卡片统一回归：轻透磨砂（深/浅）、经典纯色（深）与壁纸轻透磨砂
+        renderPreview("showcase-bottombar-frosted-dark", frostedDark, width = 390, height = 820) {
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                    TodayScreen(frostedDark, QingkeNavigator(TabDest.Today), PaddingValues(bottom = 88.dp), onSync = {})
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.Today,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+        renderPreview("showcase-bottombar-frosted-light", frostedLight, width = 390, height = 820) {
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                    TodayScreen(frostedLight, QingkeNavigator(TabDest.Today), PaddingValues(bottom = 88.dp), onSync = {})
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.Today,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+        val solidDark = base.copy(settings = base.settings.copy(courseCardStyle = COURSE_STYLE_SOLID))
+        renderPreview("showcase-bottombar-solid-dark", solidDark, width = 390, height = 820) {
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                    TodayScreen(solidDark, QingkeNavigator(TabDest.Today), PaddingValues(bottom = 88.dp), onSync = {})
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.Today,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+        val wallpaperFrostedDark = frostedDark.copy(
+            settings = frostedDark.settings.copy(
+                backgroundMode = BACKGROUND_CUSTOM,
+                wallpaperBlur = 0f,
+                wallpaperDim = 0.20f,
+            ),
+        )
+        renderPreview(
+            "showcase-bottombar-wallpaper-frosted",
+            wallpaperFrostedDark,
+            width = 390,
+            height = 820,
+            backgroundImage = sampleHighContrastWallpaper(),
+        ) {
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                    TodayScreen(wallpaperFrostedDark, QingkeNavigator(TabDest.Today), PaddingValues(bottom = 88.dp), onSync = {})
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.Today,
                         backdrop = barBackdrop,
                         floating = true,
                         blurEnabled = true,

@@ -84,7 +84,12 @@ fun TodayScreen(
     val weekCount = snapshot.settings.resolvedWeekCount(allSlots)
     val weekday = weekdayIndex(now.date)
     // 这几个只跟「哪一天/哪份数据」有关，跟秒无关，按天缓存，免得每秒重算。
-    val school = remember(snapshot) { snapshot.resolved() }
+    val school = remember(
+        snapshot.settings.schoolId,
+        snapshot.settings.customJwxt,
+        snapshot.settings.periodTimeOverrides,
+        snapshot.profile.periodTimes,
+    ) { snapshot.resolved() }
     val todaySlots = remember(snapshot, allSlots, now.date) {
         val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)
         // 保持节次逻辑顺序（早读 0 在最前、中午居中、17+ 在后），避免未设作息的早读因 clock==null 被沉到晚课后面；
@@ -160,27 +165,108 @@ fun TodayScreen(
     // 「第N周周X」：没开学/没选开学日时 week 可能是 0，别显示「第0周」。
     val dayLabel = "${if (week >= 1) "第${week}周" else ""}$weekdayLabel"
 
-    val smartHint = smartDailyCareHint(
-        snapshot = snapshot,
-        todaySlots = todaySlots,
-        hero = hero,
-        inClass = inClass,
-        now = now,
-        soonestExam = soonestExam,
-        remainingMinutes = timing?.remainingMinutes?.toInt() ?: remain,
-    )
-    val stats = buildList {
-        add(todaySlots.size.toString() to "今天课程")
-        add(courseCount.toString() to "学期课程")
-        add(termWeeks.toString() to "教学周")
-        if (snapshot.exams.isNotEmpty()) {
-            val days = soonestExam?.second
-            add(
-                when {
-                    days == null -> snapshot.exams.size.toString() to "考试"
-                    days == 0 -> "今天" to "最近考试"
-                    else -> days.toString() to "天后考试"
+    val remainingForHint = timing?.remainingMinutes?.toInt() ?: remain
+    val smartHint = remember(snapshot, todaySlots, hero, inClass, now.date, now.hour, now.minute, soonestExam, remainingForHint) {
+        smartDailyCareHint(
+            snapshot = snapshot,
+            todaySlots = todaySlots,
+            hero = hero,
+            inClass = inClass,
+            now = now,
+            soonestExam = soonestExam,
+            remainingMinutes = remainingForHint,
+        )
+    }
+    val stats = remember(todaySlots.size, courseCount, termWeeks, snapshot.exams.size, soonestExam) {
+        buildList {
+            add(todaySlots.size.toString() to "今天课程")
+            add(courseCount.toString() to "学期课程")
+            add(termWeeks.toString() to "教学周")
+            if (snapshot.exams.isNotEmpty()) {
+                val days = soonestExam?.second
+                add(
+                    when {
+                        days == null -> snapshot.exams.size.toString() to "考试"
+                        days == 0 -> "今天" to "最近考试"
+                        else -> days.toString() to "天后考试"
+                    },
+                )
+            }
+        }
+    }
+    val nowMinutes = now.hour * 60 + now.minute
+    val timelineRows = remember(todaySlots, hasClock, school, hero, remain, inClass, nowMinutes, snapshot.settings.roomAliases, nav) {
+        val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
+        todaySlots.map { slot ->
+            val range = if (hasClock) school.clockRangeOf(slot.period) else ""
+            val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)
+            val endMinutes = range.substringAfter("-", "").let(::clockToMinutes)
+            val slotKey = slot.courseId.ifBlank { slot.courseName }
+            val isHero = hero != null && slotKey == heroKey && slot.period == hero.period
+            val room = snapshot.settings.roomAliases[slot.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: slot.room
+            val band = lessonTimeBand(startMinutes, slot.period, school.periodBlocks)
+            TimelineRow(
+                title = slot.courseName,
+                detail = listOf(
+                    if (slot.isSingleAdjusted()) "临时调课" else "",
+                    if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
+                    room,
+                    slot.teacher,
+                ).filter { it.isNotBlank() }.joinToString(" · "),
+                startClock = range.substringBefore("-", "").ifBlank { periodText(slot.period, slot.periodLabel) },
+                endClock = range.substringAfter("-", ""),
+                state = when {
+                    isHero && remain != null && inClass -> LessonState.Now
+                    isHero && remain != null -> LessonState.Next
+                    endMinutes != null && endMinutes <= nowMinutes -> LessonState.Past
+                    else -> LessonState.Later
                 },
+                accentKey = slotKey,
+                band = band,
+                onClick = { nav.open(Route.Course(slotKey)) },
+            )
+        }
+    }
+    val examRows = remember(sortedExams, now.date, nav) {
+        val todayKey = now.date.toEpochDays().toLong()
+        sortedExams.take(5).map { exam ->
+            val key = examSortKey(exam.time)
+            val days = if (key == Long.MAX_VALUE) null else (key - todayKey).toInt()
+            BriefRow(
+                title = exam.courseName,
+                lines = listOf(
+                    listOf(exam.time, exam.room, exam.seat)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                        .ifBlank { exam.status },
+                ),
+                tag = when {
+                    days == null -> exam.status.takeIf { it != "未安排" }.orEmpty()
+                    days < 0 -> "已考"
+                    days == 0 -> "今天"
+                    days == 1 -> "明天"
+                    else -> "$days 天"
+                },
+                tagTone = when {
+                    days == null || days < 0 -> TagTone.Muted
+                    days == 0 -> TagTone.Danger
+                    days <= 3 -> TagTone.Warning
+                    else -> TagTone.Accent
+                },
+                dimmed = days != null && days < 0,
+                onClick = { nav.open(Route.Exams) },
+            )
+        }
+    }
+    val practiceRows = remember(weekPractices) {
+        weekPractices.map { item ->
+            ListRow(
+                title = item.name,
+                summary = listOf(
+                    item.weeks.takeIf { it.isNotBlank() }?.let { if (it.endsWith("周")) it else "${it}周" },
+                    item.teacher,
+                    item.note,
+                ).filter { !it.isNullOrBlank() }.joinToString(" · "),
             )
         }
     }
@@ -189,7 +275,7 @@ fun TodayScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = tabPagePadding(contentPadding),
     ) {
-        item(key = "header-hero") {
+        item(key = "header-hero", contentType = "hero") {
             Spacer(Modifier.height(Space.l))
             ScreenHeader(
                 eyebrow = "",
@@ -318,54 +404,24 @@ fun TodayScreen(
             }
         }
         if (smartHint != null) {
-            item(key = "smart-hint") {
+            item(key = "smart-hint", contentType = "care") {
                 Spacer(Modifier.height(Space.m))
                 TodayCareCard(smartHint)
             }
         }
         // 今天没课时上面的空状态已经说清楚了，这里不再重复一张空卡。
-        if (todaySlots.isNotEmpty()) {
-            item(key = "today-timeline") {
-                SmallTitle(text = "今天的课 · ${todaySlots.size} 节")
-                val nowMinutes = now.hour * 60 + now.minute
+        if (timelineRows.isNotEmpty()) {
+            item(key = "today-timeline", contentType = "timeline") {
+                SmallTitle(text = "今天的课 · ${timelineRows.size} 节")
                 TodayTimeline(
                     customTintHex = snapshot.settings.courseTintHex,
                     courseColors = snapshot.settings.courseColors,
-                    rows = todaySlots.map { slot ->
-                        val range = if (hasClock) school.clockRangeOf(slot.period) else ""
-                        val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)
-                        val endMinutes = range.substringAfter("-", "").let(::clockToMinutes)
-                        val slotKey = slot.courseId.ifBlank { slot.courseName }
-                        val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
-                        val isHero = hero != null && slotKey == heroKey && slot.period == hero.period
-                        val room = snapshot.settings.roomAliases[slot.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: slot.room
-                        val band = lessonTimeBand(startMinutes, slot.period, school.periodBlocks)
-                        TimelineRow(
-                            title = slot.courseName,
-                            detail = listOf(
-                                if (slot.isSingleAdjusted()) "临时调课" else "",
-                                if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
-                                room,
-                                slot.teacher,
-                            ).filter { it.isNotBlank() }.joinToString(" · "),
-                            startClock = range.substringBefore("-", "").ifBlank { periodText(slot.period, slot.periodLabel) },
-                            endClock = range.substringAfter("-", ""),
-                            state = when {
-                                isHero && remain != null && inClass -> LessonState.Now
-                                isHero && remain != null -> LessonState.Next
-                                endMinutes != null && endMinutes <= nowMinutes -> LessonState.Past
-                                else -> LessonState.Later
-                            },
-                            accentKey = slotKey,
-                            band = band,
-                            onClick = { nav.open(Route.Course(slotKey)) },
-                        )
-                    },
+                    rows = timelineRows,
                 )
             }
         }
         if (snapshot.showsGzusHall()) {
-            item(key = "gzus-hall") {
+            item(key = "gzus-hall", contentType = "brief-group") {
                 val hallTodo = snapshot.hall.todos.firstOrNull()
                 SmallTitle(text = if (hallTodo != null) "宿舍与待办" else "宿舍")
                 val utility = snapshot.utility
@@ -404,7 +460,7 @@ fun TodayScreen(
                 )
             }
         }
-        item(key = "stats") {
+        item(key = "stats", contentType = "stats") {
             Spacer(Modifier.height(Space.m))
             StatRow(
                 items = stats,
@@ -417,63 +473,23 @@ fun TodayScreen(
             )
         }
         if (snapshot.exams.isNotEmpty()) {
-            item(key = "exams") {
+            item(key = "exams", contentType = "brief-group") {
                 SmallTitle(text = "考试 · ${snapshot.exams.size} 场")
-                val todayKey = now.date.toEpochDays().toLong()
                 val more = (sortedExams.size - 5).coerceAtLeast(0)
                 BriefGroup(
-                    rows = sortedExams.take(5).map { exam ->
-                        val key = examSortKey(exam.time)
-                        val days = if (key == Long.MAX_VALUE) null else (key - todayKey).toInt()
-                        BriefRow(
-                            title = exam.courseName,
-                            lines = listOf(
-                                listOf(exam.time, exam.room, exam.seat)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · ")
-                                    .ifBlank { exam.status },
-                            ),
-                            tag = when {
-                                days == null -> exam.status.takeIf { it != "未安排" }.orEmpty()
-                                days < 0 -> "已考"
-                                days == 0 -> "今天"
-                                days == 1 -> "明天"
-                                else -> "$days 天"
-                            },
-                            // 当天标红，三天内标橙，已考和待定的退成灰色，其余用主色。
-                            tagTone = when {
-                                days == null || days < 0 -> TagTone.Muted
-                                days == 0 -> TagTone.Danger
-                                days <= 3 -> TagTone.Warning
-                                else -> TagTone.Accent
-                            },
-                            dimmed = days != null && days < 0,
-                            onClick = { nav.open(Route.Exams) },
-                        )
-                    },
+                    rows = examRows,
                     footer = if (more > 0) "查看全部考试 · 还有 $more 场" else "",
                     onFooter = { nav.open(Route.Exams) },
                 )
             }
         }
-        if (weekPractices.isNotEmpty()) {
-            item(key = "practices") {
-                SmallTitle(text = "本周实践 · ${weekPractices.size} 项")
-                ListGroup(
-                    rows = weekPractices.map { item ->
-                        ListRow(
-                            title = item.name,
-                            summary = listOf(
-                                item.weeks.takeIf { it.isNotBlank() }?.let { if (it.endsWith("周")) it else "${it}周" },
-                                item.teacher,
-                                item.note,
-                            ).filter { !it.isNullOrBlank() }.joinToString(" · "),
-                        )
-                    },
-                )
+        if (practiceRows.isNotEmpty()) {
+            item(key = "practices", contentType = "list-group") {
+                SmallTitle(text = "本周实践 · ${practiceRows.size} 项")
+                ListGroup(rows = practiceRows)
             }
         }
-        item(key = "bottom-space") {
+        item(key = "bottom-space", contentType = "spacer") {
             Spacer(Modifier.height(Space.l))
         }
     }

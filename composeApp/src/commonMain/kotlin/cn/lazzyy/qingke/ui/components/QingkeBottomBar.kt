@@ -6,11 +6,9 @@ import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,14 +28,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +44,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,10 +52,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -70,7 +66,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -81,25 +76,28 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.blur.DampedDragAnimation
-import cn.lazzyy.qingke.ui.blur.InnerShadow
-import cn.lazzyy.qingke.ui.blur.InteractiveHighlight
-import cn.lazzyy.qingke.ui.blur.innerShadow
-import cn.lazzyy.qingke.ui.blur.lens
-import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
-import cn.lazzyy.qingke.ui.blur.vibrancy
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.blur
-import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.glass.glassShadow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Contacts
 import top.yukonga.miuix.kmp.icon.symbol.GridView
@@ -107,10 +105,16 @@ import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Weeks
 import top.yukonga.miuix.kmp.icon.symbol.Wlan
-import top.yukonga.miuix.kmp.material.EdgeLightSource
-import top.yukonga.miuix.kmp.material.EdgePeak
-import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassColorBlendMode
+import top.yukonga.miuix.kmp.material.GlassColorLayer
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterial
+import top.yukonga.miuix.kmp.material.GlassMaterials
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.edgeStroke
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -120,8 +124,6 @@ import top.yukonga.miuix.kmp.utils.platform
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
-
-private val LocalIosTabScale = staticCompositionLocalOf { { 1f } }
 
 /** 平板横屏（或更宽的窗口）用侧栏，不再把底部胶囊拉满。 */
 val LocalQingkeWide = staticCompositionLocalOf { false }
@@ -143,27 +145,6 @@ private val QingkeTabItemsByDest = QingkeTabItems.toMap()
 private fun resolveBarItems(tabs: List<TabDest>) =
     tabs.mapNotNull { dest -> QingkeTabItemsByDest[dest]?.let { dest to it } }
         .ifEmpty { QingkeTabItems }
-
-private val iosIndicatorEdgeStroke: EdgeStroke = EdgeStroke(
-    width = 1.dp,
-    bevel = 2.0.dp,
-    color = Color.White.copy(alpha = 0.12f),
-    primary = EdgeLightSource(
-        x = 0.5f,
-        y = -0.3f,
-        z = -0.05f,
-        color = Color.White,
-        intensity = 1f,
-    ),
-    secondary = EdgeLightSource(
-        x = 0.5f,
-        y = 0.8f,
-        z = -0.5f,
-        color = Color.White,
-        intensity = 0.4f,
-    ),
-    peak = EdgePeak.Dual,
-)
 
 @Composable
 fun rememberQingkeBackdrop(): LayerBackdrop = rememberLayerBackdrop()
@@ -217,6 +198,14 @@ fun QingkeSideRail(
     val items = remember(tabs) { resolveBarItems(tabs) }
     val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val blurEnabled = LocalQingkeBlurEnabled.current
+    val cardBackdrop = LocalQingkeCardBackdrop.current
+    val activeBackdrop = cardBackdrop ?: LocalQingkeSurfaceBackdrop.current
+    val hasPreBlurred = cardBackdrop != null
+    val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
+    val useSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
+    val useFrosted = cardStyle == COURSE_STYLE_FROSTED && customBg && canShader
     val layoutDirection = LocalLayoutDirection.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -225,17 +214,84 @@ fun QingkeSideRail(
         .only(WindowInsetsSides.Start)
         .asPaddingValues()
         .calculateStartPadding(layoutDirection)
-    val railBg = if (customBg) {
-        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (dark) 0.72f else 0.80f)
-    } else {
-        MiuixTheme.colorScheme.surfaceContainer
+
+    val railShape = remember { Radius.squircle(0.dp) }
+    val itemShape = remember { Radius.squircle(16.dp) }
+    val railSurfaceMod = when {
+        useSoftGlass -> {
+            val material = remember(dark, customBg, hasPreBlurred) {
+                if (dark && !customBg) {
+                    GlassMaterial(
+                        blurRadius = 0.dp,
+                        first = GlassColorLayer(Color(0xFF283246).copy(alpha = 0.26f), GlassColorBlendMode.PlusLighter),
+                        second = GlassColorLayer(Color.White.copy(alpha = 0.08f), GlassColorBlendMode.SoftLight),
+                    )
+                } else {
+                    val preset = if (customBg && dark) GlassMaterials.popupViewGlass(isDark = true)
+                    else GlassMaterials.puredThinGlass(isDark = dark)
+                    preset.copy(blurRadius = if (customBg && !hasPreBlurred) 24.dp else 0.dp)
+                }
+            }
+            val style = remember(dark, customBg) {
+                if (dark) {
+                    GlassStyles.CommonMediumRegularDark.copy(
+                        inner = GlassStyles.CommonMediumRegularDark.inner.copy(bottom = if (customBg) 0.045f else 0.06f),
+                    )
+                } else {
+                    GlassStyles.CommonMediumRegularHighLight.copy(
+                        inner = GlassStyles.CommonMediumRegularHighLight.inner.copy(bottom = 0.045f),
+                    )
+                }
+            }
+            Modifier.glass(
+                backdrop = activeBackdrop,
+                shape = railShape,
+                style = style,
+                tint = Color.Unspecified,
+                material = material,
+                stroke = null,
+            )
+        }
+        useFrosted -> {
+            val blurColors = remember(dark) {
+                BlurColors(
+                    blendColors = listOf(
+                        BlendColorEntry(
+                            color = if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.68f),
+                            mode = BlurBlendMode.SrcOver,
+                        ),
+                    ),
+                )
+            }
+            Modifier.textureBlur(
+                backdrop = activeBackdrop,
+                shape = railShape,
+                blurRadius = if (hasPreBlurred) 0f else 24f,
+                noiseCoefficient = 0f,
+                colors = blurColors,
+            )
+        }
+        else -> {
+            val railBg = if (customBg) {
+                MiuixTheme.colorScheme.surfaceContainer.copy(
+                    alpha = when {
+                        cardStyle == COURSE_STYLE_SOLID -> if (dark) 0.90f else 0.94f
+                        else -> if (dark) 0.78f else 0.84f
+                    },
+                )
+            } else {
+                MiuixTheme.colorScheme.surfaceContainer
+            }
+            Modifier.background(railBg)
+        }
     }
+
     Row(Modifier.fillMaxHeight()) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(96.dp + startInset)
-                .background(railBg)
+                .then(railSurfaceMod)
                 .selectableGroup()
                 .verticalScroll(rememberScrollState())
                 .padding(start = startInset, top = top + 12.dp, bottom = bottom + 12.dp),
@@ -245,7 +301,7 @@ fun QingkeSideRail(
             items.forEach { (dest, item) ->
                 val on = dest == selected
                 val bgColor by animateColorAsState(
-                    targetValue = if (on) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                    targetValue = if (on) MiuixTheme.colorScheme.primary.copy(alpha = if (dark) 0.20f else 0.13f) else Color.Transparent,
                     animationSpec = QingkeMotion.colorSpring(),
                     label = "rail-bg",
                 )
@@ -254,12 +310,30 @@ fun QingkeSideRail(
                     animationSpec = QingkeMotion.colorSpring(),
                     label = "rail-tint",
                 )
+                val activeRim = if (on && blurEnabled && cardStyle != COURSE_STYLE_SOLID && isRuntimeShaderSupported()) {
+                    if (cardStyle == COURSE_STYLE_SOFT_GLASS) {
+                        Modifier.edgeStroke(
+                            shape = itemShape,
+                            stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark),
+                            alpha = if (dark) 0.50f else 0.44f,
+                        )
+                    } else {
+                        Modifier.edgeStroke(
+                            shape = itemShape,
+                            stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
+                            alpha = if (dark) 0.40f else 0.34f,
+                        )
+                    }
+                } else {
+                    Modifier
+                }
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 8.dp)
                         .fillMaxWidth()
-                        .clip(Radius.large)
+                        .clip(itemShape)
                         .background(bgColor)
+                        .then(activeRim)
                         .semantics(mergeDescendants = true) {
                             this.selected = on
                             this.role = Role.Tab
@@ -300,6 +374,15 @@ fun QingkeSideRail(
     }
 }
 
+/**
+ * 全应用统一材质底栏（与 [QingkeCard] 共享同一套 Miuix OS4 材质体系）：
+ * - [COURSE_STYLE_SOFT_GLASS]（柔光玻璃）：原生 [Modifier.glassShadow] + [Modifier.glass]，
+ *   采用与模块卡片一致的光学玻璃材质、深浅色基底与双光源高光边，柔和扩散下方滚动内容，不扭曲重影；
+ * - [COURSE_STYLE_FROSTED]（轻透磨砂）：原生 [Modifier.textureBlur] + [EdgeStrokes] 细磨砂，
+ *   与全应用磨砂卡片视觉无缝统一；
+ * - [COURSE_STYLE_SOLID]（经典纯色）或关闭模糊：干净哑光 [surfaceContainer] + 细描边，零模糊损耗。
+ * 保留单击切页与按住横向滑动切换 Tab 的阻尼跟手物理动效。
+ */
 @Composable
 fun QingkeBottomBar(
     selected: TabDest,
@@ -314,12 +397,13 @@ fun QingkeBottomBar(
     val matchedIndex = items.indexOfFirst { it.first == selected }
     val hasSelected = matchedIndex >= 0
     val selectedIndex = matchedIndex.coerceAtLeast(0)
-    val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val dark = LocalQingkeDark.current
-    val containerColor = if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f)
-    val tabsBackdrop = rememberLayerBackdrop()
+    val customBg = LocalQingkeCustomBackground.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val cardBackdrop = LocalQingkeCardBackdrop.current
+    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val animationScope = rememberCoroutineScope()
@@ -370,33 +454,20 @@ fun QingkeBottomBar(
             .coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
     }
 
-    // 常态与点击切页只跑 1 层背景模糊，不挂载离屏 tabsBackdrop 与放大镜折射着色器；
-    // 仅在用户按住并横向拖动切 tab 时激活液态放大镜，松手归位后立刻卸载。
-    val dragSlopPx = with(density) { 6.dp.toPx() }
-    var dragDistancePx by remember { mutableFloatStateOf(0f) }
-    var draggingLens by remember { mutableStateOf(false) }
-    var lensTail by remember { mutableStateOf(false) }
-
-    val dampedDrag = remember(animationScope, tabsCount, density, isLtr, dragSlopPx) {
+    val dampedDrag = remember(animationScope, tabsCount, density, isLtr) {
         DampedDragAnimation(
             animationScope = animationScope,
             initialValue = selectedIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat(),
             valueRange = 0f..(tabsCount - 1).coerceAtLeast(0).toFloat(),
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 78f / 56f,
-            canDrag = { position ->
-                position.x in 0f..totalWidthPx
-            },
-            trackLensPhysics = { draggingLens || lensTail },
+            pressedScale = 1.04f,
+            canDrag = { position -> position.x in 0f..totalWidthPx },
+            trackLensPhysics = { false },
             onDragStarted = { position ->
-                dragDistancePx = 0f
-                draggingLens = false
                 updateValue(indexAt(position.x).toFloat())
             },
             onDragStopped = {
-                if (draggingLens) lensTail = true
-                draggingLens = false
                 val targetIndex = targetValue.roundToInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
                 val targetDest = itemsUpdated.getOrNull(targetIndex)?.first
                 if (currentIndex != targetIndex || targetDest != selectedUpdated) {
@@ -409,8 +480,6 @@ fun QingkeBottomBar(
                 }
             },
             onDragCancelled = {
-                if (draggingLens) lensTail = true
-                draggingLens = false
                 updateValue(currentIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat())
                 animationScope.launch {
                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
@@ -419,12 +488,6 @@ fun QingkeBottomBar(
             onDrag = { _, dragAmount ->
                 val w = tabWidthPxState.value
                 if (w > 0f && dragAmount.x != 0f) {
-                    dragDistancePx += abs(dragAmount.x)
-                    if (!draggingLens && dragDistancePx >= dragSlopPx) {
-                        draggingLens = true
-                        lensTail = true
-                        press()
-                    }
                     updateValue(
                         (targetValue + dragAmount.x / w * if (isLtr) 1f else -1f)
                             .coerceIn(0f, (tabsCount - 1).coerceAtLeast(0).toFloat()),
@@ -435,15 +498,6 @@ fun QingkeBottomBar(
                 }
             },
         )
-    }
-
-    val lensActive by remember(dampedDrag, floating, blurEnabled) {
-        derivedStateOf {
-            floating && blurEnabled && (draggingLens || (lensTail && dampedDrag.pressProgress > 0.005f))
-        }
-    }
-    LaunchedEffect(lensActive, draggingLens) {
-        if (!draggingLens && !lensActive) lensTail = false
     }
 
     LaunchedEffect(selectedIndex, tabsCount, items) {
@@ -464,25 +518,6 @@ fun QingkeBottomBar(
         dampedDrag.animateToValue(safe.toFloat())
     }
 
-    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag, tabWidthPxState, density) {
-        InteractiveHighlight(
-            animationScope = animationScope,
-            position = { layerSize, _ ->
-                val w = tabWidthPxState.value
-                val insetPx = with(density) { 4.dp.toPx() }
-                // Layer 1/4 已通过 graphicsLayer { translationX = panelOffset } 平移，此处不再重复叠加 panelOffset
-                Offset(
-                    x = if (isLtr) {
-                        insetPx + (dampedDrag.value + 0.5f) * w
-                    } else {
-                        layerSize.width - insetPx - (dampedDrag.value + 0.5f) * w
-                    },
-                    y = layerSize.height / 2f,
-                )
-            },
-        )
-    }
-
     val navBarBottomPadding = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
     val bottomPaddingValue = when {
         !floating -> navBarBottomPadding
@@ -497,16 +532,170 @@ fun QingkeBottomBar(
         denseSixTabs -> 8.dp
         else -> 24.dp
     }
-    val dockedShape = if (floating) pillShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    val dockedContainer = MiuixTheme.colorScheme.surfaceContainer
 
-    val renderTabs: @Composable RowScope.(highlightSelected: Boolean) -> Unit = { highlightSelected ->
+    val barShape = remember { Radius.squircle(32.dp) }
+    val dockedShape = remember { Radius.squircle(0.dp) }
+    val indicatorHeight = if (floating) (if (denseSixTabs) 52.dp else 56.dp) else 52.dp
+    val indicatorShape = remember(indicatorHeight) { Radius.squircle(indicatorHeight / 2f) }
+
+    val shaderSupported = isRuntimeShaderSupported()
+    val canShader = blurEnabled && shaderSupported
+    val useSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
+    val useFrosted = cardStyle == COURSE_STYLE_FROSTED && canShader
+
+    // 与 QingkeCard 同源的柔光玻璃参数，兼顾悬浮盖在滚动卡片上方时的清晰度与色温统一。
+    val floatingGlassMaterial = remember(dark, customBg) {
+        if (dark) {
+            GlassMaterial(
+                blurRadius = 22.dp,
+                first = GlassColorLayer(
+                    color = Color(0xFF0A0D14).copy(alpha = if (customBg) 0.44f else 0.50f),
+                    mode = GlassColorBlendMode.PlusDarker,
+                ),
+                second = GlassColorLayer(
+                    color = Color(0xFF283246).copy(alpha = if (customBg) 0.28f else 0.30f),
+                    mode = GlassColorBlendMode.PlusLighter,
+                ),
+                third = GlassColorLayer(
+                    color = Color.White.copy(alpha = 0.08f),
+                    mode = GlassColorBlendMode.SoftLight,
+                ),
+            )
+        } else {
+            GlassMaterials.puredThinGlass(isDark = false).copy(blurRadius = 22.dp)
+        }
+    }
+    val floatingGlassStyle = remember(dark, customBg) {
+        if (dark) {
+            val base = GlassStyles.CommonMediumRegularDark
+            base.copy(inner = base.inner.copy(bottom = if (customBg) 0.055f else 0.070f))
+        } else {
+            val base = GlassStyles.CommonMediumRegularHighLight
+            base.copy(inner = base.inner.copy(bottom = if (customBg) 0.045f else 0.055f))
+        }
+    }
+    val glassStroke = remember(dark) {
+        GlassEdgeStrokes.forTheme(
+            isDark = dark,
+            light = GlassEdgeStrokes.MiddleLight,
+            dark = GlassEdgeStrokes.MiddleDark,
+        )
+    }
+    val floatingFrostedColors = remember(dark, customBg) {
+        BlurColors(
+            blendColors = listOf(
+                BlendColorEntry(
+                    color = if (dark) {
+                        Color(0xFF10131C).copy(alpha = if (customBg) 0.56f else 0.62f)
+                    } else {
+                        Color(0xFFFFFFFF).copy(alpha = 0.48f)
+                    },
+                    mode = BlurBlendMode.SrcOver,
+                ),
+            ),
+        )
+    }
+
+    val solidFloatingBg = MiuixTheme.colorScheme.surfaceContainer.copy(
+        alpha = when {
+            !blurEnabled -> if (dark) 0.92f else 0.94f
+            customBg -> if (dark) 0.90f else 0.94f
+            else -> 1f
+        },
+    )
+    val outlineBorder = MiuixTheme.colorScheme.outline.copy(alpha = if (dark) 0.42f else 0.55f)
+
+    // 贴底模式同样对齐全局卡片材质，避免壁纸/玻璃模式下底部生硬断层。
+    val dockBackdrop = cardBackdrop ?: surfaceBackdrop
+    val dockHasPreBlurred = cardBackdrop != null
+    val dockSurfaceMod = if (floating) {
+        Modifier
+    } else {
+        when {
+            useSoftGlass && dockBackdrop != null -> {
+                val dockMaterial = remember(dark, customBg, dockHasPreBlurred) {
+                    if (dark && !customBg) {
+                        GlassMaterial(
+                            blurRadius = 0.dp,
+                            first = GlassColorLayer(Color(0xFF283246).copy(alpha = 0.26f), GlassColorBlendMode.PlusLighter),
+                            second = GlassColorLayer(Color.White.copy(alpha = 0.08f), GlassColorBlendMode.SoftLight),
+                        )
+                    } else {
+                        val preset = if (customBg && dark) GlassMaterials.popupViewGlass(isDark = true)
+                        else GlassMaterials.puredThinGlass(isDark = dark)
+                        preset.copy(blurRadius = if (customBg && !dockHasPreBlurred) 24.dp else 0.dp)
+                    }
+                }
+                Modifier.glass(
+                    backdrop = dockBackdrop,
+                    shape = dockedShape,
+                    style = floatingGlassStyle,
+                    tint = Color.Unspecified,
+                    material = dockMaterial,
+                    stroke = null,
+                )
+            }
+            useFrosted && customBg && dockBackdrop != null -> {
+                val dockBlurColors = remember(dark) {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.68f),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                    )
+                }
+                Modifier.textureBlur(
+                    backdrop = dockBackdrop,
+                    shape = dockedShape,
+                    blurRadius = if (dockHasPreBlurred) 0f else 24f,
+                    noiseCoefficient = 0f,
+                    colors = dockBlurColors,
+                )
+            }
+            else -> Modifier.background(
+                if (customBg) {
+                    MiuixTheme.colorScheme.surfaceContainer.copy(
+                        alpha = when {
+                            cardStyle == COURSE_STYLE_SOLID -> if (dark) 0.90f else 0.94f
+                            else -> if (dark) 0.80f else 0.86f
+                        },
+                    )
+                } else {
+                    MiuixTheme.colorScheme.surfaceContainer
+                },
+            )
+        }
+    }
+
+    val indicatorFill = when {
+        useSoftGlass -> accentColor.copy(alpha = if (dark) 0.22f else 0.14f)
+        useFrosted -> accentColor.copy(alpha = if (dark) 0.20f else 0.13f)
+        else -> accentColor.copy(alpha = if (dark) 0.20f else 0.13f)
+    }
+    val indicatorRimMod = when {
+        useSoftGlass -> Modifier.edgeStroke(
+            shape = indicatorShape,
+            stroke = remember(dark) {
+                GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark)
+            },
+            alpha = if (dark) 0.54f else 0.46f,
+        )
+        useFrosted -> Modifier.edgeStroke(
+            shape = indicatorShape,
+            stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
+            alpha = if (dark) 0.42f else 0.36f,
+        )
+        else -> Modifier
+    }
+
+    val renderTabs: @Composable RowScope.() -> Unit = {
         items.forEachIndexed { index, item ->
             BottomBarTabItem(
                 symbol = item.second.first,
                 label = item.second.second,
                 isSelected = hasSelected && index == currentIndex,
-                highlightSelected = highlightSelected,
                 accentColor = accentColor,
                 showLabels = showLabels,
                 denseSixTabs = denseSixTabs,
@@ -518,9 +707,8 @@ fun QingkeBottomBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (floating) Modifier else Modifier.background(dockedContainer)),
+            .then(dockSurfaceMod),
     ) {
-        // 贴底模式与内容之间用一条细线分界，而不是靠底色差硬切。
         if (!floating) HairlineDivider()
         Box(
             modifier = Modifier
@@ -533,68 +721,71 @@ fun QingkeBottomBar(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            // Layer 1：胶囊底层背景（常态与点击切页全栏仅 1 次 backdrop 模糊采样）
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { translationX = panelOffset }
-                    .then(
-                        if (floating) {
-                            Modifier.dropShadow(
-                                shape = pillShape,
-                                shadow = Shadow(
-                                    radius = 16.dp,
-                                    color = Color.Black,
-                                    alpha = if (dark) 0.28f else 0.05f,
-                                ),
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .then(
-                        when {
-                            floating && blurEnabled -> Modifier
-                                .drawBackdrop(
-                                    backdrop = backdrop,
-                                    shape = { pillShape },
-                                    effects = {
-                                        padding = maxOf(padding, 28.dp.toPx())
-                                        vibrancy()
-                                        blur(4.dp.toPx(), 4.dp.toPx())
-                                        lens(
-                                            refractionHeight = 20.dp.toPx(),
-                                            refractionAmount = 20.dp.toPx(),
-                                        )
-                                    },
-                                    layerBlock = {
-                                        val width = size.width.coerceAtLeast(1f)
-                                        val s = lerp(1f, 1f + 16.dp.toPx() / width, dampedDrag.pressProgress)
-                                        scaleX = s
-                                        scaleY = s
-                                    },
-                                    onDrawSurface = { drawRect(containerColor) },
-                                )
-                                .edgeStroke(
-                                    shape = pillShape,
-                                    stroke = iosIndicatorEdgeStroke,
-                                    alpha = 0.75f,
-                                )
-                                .clip(pillShape)
-                            floating -> Modifier
-                                .clip(pillShape)
-                                .background(
-                                    if (dark) Color(0xFF2C2C2C).copy(alpha = 0.92f)
-                                    else Color.White.copy(alpha = 0.92f),
-                                )
-                            else -> Modifier.clip(dockedShape)
-                        },
-                    )
-                    .then(interactiveHighlight.modifier),
-            )
+            // Layer 1：悬浮胶囊背景（与全应用卡片材质保持 100% 统一：柔光玻璃 / 轻透磨砂 / 经典纯色）
+            if (floating) {
+                val floatingBarMod = when {
+                    useSoftGlass -> Modifier
+                        .glassShadow(shape = barShape, shadow = GlassShadows.Regular)
+                        .glass(
+                            backdrop = backdrop,
+                            shape = barShape,
+                            style = floatingGlassStyle,
+                            tint = Color.Unspecified,
+                            material = floatingGlassMaterial,
+                            stroke = glassStroke,
+                        )
+                    useFrosted -> Modifier
+                        .dropShadow(
+                            shape = barShape,
+                            shadow = Shadow(
+                                radius = 14.dp,
+                                color = Color.Black,
+                                alpha = if (dark) 0.26f else 0.06f,
+                            ),
+                        )
+                        .textureBlur(
+                            backdrop = backdrop,
+                            shape = barShape,
+                            blurRadius = 24f,
+                            noiseCoefficient = 0f,
+                            colors = floatingFrostedColors,
+                        )
+                        .edgeStroke(
+                            shape = barShape,
+                            stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
+                            alpha = if (dark) 0.52f else 0.45f,
+                        )
+                    else -> Modifier
+                        .dropShadow(
+                            shape = barShape,
+                            shadow = Shadow(
+                                radius = 12.dp,
+                                color = Color.Black,
+                                alpha = if (dark) 0.24f else 0.06f,
+                            ),
+                        )
+                        .clip(barShape)
+                        .background(solidFloatingBg)
+                        .border(0.5.dp, outlineBorder, barShape)
+                }
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            translationX = panelOffset
+                            val p = dampedDrag.pressProgress
+                            if (p > 0.001f) {
+                                val s = lerp(1f, 1.012f, p)
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
+                        .then(floatingBarMod),
+                )
+            }
 
-            // Layer 2：常态与点击切换指示胶囊（垫在图标下层，零着色器纯 GPU 位移与微弹）
-            if (!lensActive && tabWidthPx > 0f) {
+            // Layer 2：选中标签指示胶囊（同材质体系主色淡染 + 细边光，纯 GPU 弹簧平移）
+            if (tabWidthPx > 0f) {
                 val tabWidthDp = with(density) { tabWidthPx.toDp() }
                 Box(
                     modifier = Modifier
@@ -602,32 +793,26 @@ fun QingkeBottomBar(
                         .graphicsLayer {
                             val progressOffset = dampedDrag.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                            val tapScale = lerp(1f, 1.04f, dampedDrag.pressProgress)
+                            val tapScale = lerp(1f, 1.035f, dampedDrag.pressProgress)
                             scaleX = tapScale
                             scaleY = tapScale
                             alpha = indicatorVisibility
                         }
-                        .clip(pillShape)
-                        .background(
-                            when {
-                                floating && blurEnabled ->
-                                    if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.56f)
-                                else -> accentColor.copy(alpha = if (dark) 0.22f else 0.14f)
-                            },
-                        )
-                        .height(if (floating) (if (denseSixTabs) 52.dp else 56.dp) else 52.dp)
+                        .clip(indicatorShape)
+                        .background(indicatorFill)
+                        .then(indicatorRimMod)
+                        .height(indicatorHeight)
                         .width(tabWidthDp),
                 )
             }
 
-            // Layer 3：前景标签行（直接显示在静态指示胶囊之上，图标文字锐利不泛白）
+            // Layer 3：前景标签行
             CompositionLocalProvider(LocalContentColor provides tabContentColor) {
                 Row(
                     modifier = Modifier
                         .matchParentSize()
                         .selectableGroup()
                         .graphicsLayer { translationX = panelOffset }
-                        .then(interactiveHighlight.gestureModifier)
                         .then(dampedDrag.modifier)
                         .then(
                             if (floating) Modifier.padding(4.dp)
@@ -635,101 +820,8 @@ fun QingkeBottomBar(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    renderTabs(!lensActive)
+                    renderTabs()
                 }
-            }
-
-            // Layer 4：横向拖动期间临时启用液态折射放大镜（常态与点击切换完全跳过）
-            if (lensActive && tabWidthPx > 0f) {
-                val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
-                CompositionLocalProvider(
-                    LocalIosTabScale provides { lerp(1f, 1.2f, dampedDrag.pressProgress) },
-                    LocalContentColor provides accentColor,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clearAndSetSemantics {}
-                            .alpha(0f)
-                            .layerBackdrop(tabsBackdrop)
-                            .graphicsLayer { translationX = panelOffset }
-                            .drawBackdrop(
-                                backdrop = backdrop,
-                                shape = { pillShape },
-                                effects = {
-                                    vibrancy()
-                                    blur(4.dp.toPx(), 4.dp.toPx())
-                                    lens(
-                                        refractionHeight = 20.dp.toPx(),
-                                        refractionAmount = 20.dp.toPx(),
-                                    )
-                                },
-                                onDrawSurface = { drawRect(containerColor) },
-                            )
-                            .then(interactiveHighlight.modifier)
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        renderTabs(false)
-                    }
-                }
-
-                val tabWidthDp = with(density) { tabWidthPx.toDp() }
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            val progressOffset = dampedDrag.value * tabWidthPx
-                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                            alpha = indicatorVisibility
-                        }
-                        .drawBackdrop(
-                            backdrop = combinedBackdrop,
-                            shape = { pillShape },
-                            effects = {
-                                val progress = dampedDrag.pressProgress
-                                lens(
-                                    refractionHeight = 8.dp.toPx() * progress,
-                                    refractionAmount = 10.dp.toPx() * progress,
-                                )
-                            },
-                            layerBlock = {
-                                scaleX = dampedDrag.scaleX
-                                scaleY = dampedDrag.scaleY
-                                val v = dampedDrag.velocity / 10f
-                                scaleX /= 1f - (v * 0.75f).coerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (v * 0.25f).coerceIn(-0.2f, 0.2f)
-                            },
-                            onDrawSurface = {
-                                val progress = dampedDrag.pressProgress
-                                drawRect(
-                                    color = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.48f),
-                                    alpha = 1f - progress,
-                                )
-                                drawRect(Color.White.copy(alpha = (if (dark) 0.06f else 0.10f) * progress))
-                            },
-                        )
-                        .edgeStroke(
-                            shape = pillShape,
-                            stroke = { iosIndicatorEdgeStroke },
-                            alpha = { dampedDrag.pressProgress },
-                        )
-                        .innerShadow(shape = pillShape) {
-                            val p = dampedDrag.pressProgress
-                            if (p <= 0.001f) {
-                                null
-                            } else {
-                                InnerShadow(
-                                    radius = 8.dp * p,
-                                    color = Color.Black.copy(alpha = 0.15f),
-                                    alpha = p,
-                                )
-                            }
-                        }
-                        .height(56.dp)
-                        .width(tabWidthDp),
-                )
             }
         }
     }
@@ -741,15 +833,13 @@ private fun RowScope.BottomBarTabItem(
     symbol: top.yukonga.miuix.kmp.symbol.VariableSymbol,
     label: String,
     isSelected: Boolean,
-    highlightSelected: Boolean,
     accentColor: Color,
     showLabels: Boolean,
     denseSixTabs: Boolean,
     onActivate: () -> Unit,
 ) {
-    val tabScale = LocalIosTabScale.current
     val itemTint by animateColorAsState(
-        targetValue = if (highlightSelected && isSelected) accentColor else LocalContentColor.current,
+        targetValue = if (isSelected) accentColor else LocalContentColor.current,
         animationSpec = QingkeMotion.colorSpring(),
         label = "bar-tab-tint",
     )
@@ -776,12 +866,7 @@ private fun RowScope.BottomBarTabItem(
             }
             .focusable()
             .weight(1f)
-            .fillMaxHeight()
-            .graphicsLayer {
-                val s = tabScale()
-                scaleX = s
-                scaleY = s
-            },
+            .fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = CenterHorizontally,
     ) {
@@ -805,7 +890,7 @@ private fun RowScope.BottomBarTabItem(
                 text = label,
                 fontSize = if (denseSixTabs) 10.sp else Type.tiny,
                 lineHeight = if (denseSixTabs) 12.sp else 13.sp,
-                fontWeight = if (highlightSelected && isSelected) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                 color = itemTint,
                 maxLines = 1,
                 softWrap = false,

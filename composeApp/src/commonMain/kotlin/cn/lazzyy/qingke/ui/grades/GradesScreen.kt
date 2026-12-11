@@ -162,11 +162,60 @@ fun GradesScreen(
             }
     }
 
+    val termListRows = remember(termRows, nav) {
+        termRows.map { (course, grade) ->
+            val shown = grade?.takeIf { it.score.isNotBlank() }
+            ListRow(
+                title = course.courseName.ifBlank { course.courseId.ifBlank { "未命名课程" } },
+                summary = listOfNotNull(
+                    grade?.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
+                    course.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+                    course.assess.takeIf { shown == null && it.isNotBlank() },
+                ).joinToString(" · "),
+                badge = shown?.score ?: "未出分",
+                tone = shown?.let { scoreTone(it) } ?: BadgeTone.Muted,
+                // 课程号为空时退回课程名查询详情；两者都空才不让点。
+                onClick = course.courseId.ifBlank { course.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
+            )
+        }
+    }
+    val termGroupViewModels = remember(termGroups, nav) {
+        termGroups.map { (termKey, items, groupGpa) ->
+            val header = listOfNotNull(
+                formatGradeTermLabel(termKey, items.map { it.term }.distinct().singleOrNull().orEmpty()),
+                groupGpa?.let { "绩点 ${formatGpa(it)}" },
+                "${items.size} 门",
+            ).joinToString(" · ")
+            val rows = items.map { item ->
+                ListRow(
+                    title = item.courseName.ifBlank { item.courseId.ifBlank { "未命名课程" } },
+                    summary = listOfNotNull(
+                        item.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
+                        item.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+                        item.assess.takeIf { it.isNotBlank() },
+                    ).joinToString(" · "),
+                    badge = item.score.ifBlank { "已出分" },
+                    tone = scoreTone(item),
+                    onClick = item.courseId.ifBlank { item.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
+                )
+            }
+            Triple("term-${termKey?.first ?: -1}-${termKey?.second ?: -1}", header, rows)
+        }
+    }
+    val practiceRows = remember(snapshot.practices) {
+        snapshot.practices.map { item ->
+            ListRow(
+                title = item.name.ifBlank { "未命名实践" },
+                summary = listOf(item.weeks, item.teacher, item.note).filter { it.isNotBlank() }.joinToString(" · "),
+            )
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = tabPagePadding(contentPadding),
     ) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             Spacer(Modifier.height(Space.l))
             ScreenHeader(
                 "",
@@ -217,12 +266,12 @@ fun GradesScreen(
             )
         }
         if (distribution.total > 0 || termTrend.any { it.weightedGpa != null }) {
-            item(key = "analytics") {
+            item(key = "analytics", contentType = "analytics") {
                 SmallTitle(text = "绩点趋势与成绩分布")
                 GradeAnalyticsCard(distribution = distribution, trend = termTrend)
             }
         }
-        item(key = "current-term") {
+        item(key = "current-term", contentType = "list-group") {
             if (courses.isEmpty()) {
                 SmallTitle(text = "本学期")
                 EmptyState(
@@ -240,27 +289,11 @@ fun GradesScreen(
                 // 已出分的排前面，未出分的沉底，一眼看出还差几门。
                 val out = termRows.count { (_, grade) -> grade?.score?.isNotBlank() == true }
                 SmallTitle(text = "本学期 · 已出分 $out/${termRows.size} 门")
-                ListGroup(
-                    rows = termRows.map { (course, grade) ->
-                        val shown = grade?.takeIf { it.score.isNotBlank() }
-                        ListRow(
-                            title = course.courseName.ifBlank { course.courseId.ifBlank { "未命名课程" } },
-                            summary = listOfNotNull(
-                                grade?.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
-                                course.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
-                                course.assess.takeIf { shown == null && it.isNotBlank() },
-                            ).joinToString(" · "),
-                            badge = shown?.score ?: "未出分",
-                            tone = shown?.let { scoreTone(it) } ?: BadgeTone.Muted,
-                            // 课程号为空时退回课程名查询详情；两者都空才不让点。
-                            onClick = course.courseId.ifBlank { course.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
-                        )
-                    },
-                )
+                ListGroup(rows = termListRows)
             }
         }
         if (scored.isEmpty()) {
-            item(key = "all-empty") {
+            item(key = "all-empty", contentType = "empty") {
                 SmallTitle(text = "全部成绩")
                 // 没登录且上面已经有「去登录」时，这里不再重复放同一个按钮。
                 val showLogin = !loggedIn && courses.isNotEmpty()
@@ -272,7 +305,7 @@ fun GradesScreen(
                 )
             }
         } else {
-            item(key = "filter") {
+            item(key = "filter", contentType = "filter") {
                 SmallTitle(text = "筛选与搜索")
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
@@ -324,7 +357,7 @@ fun GradesScreen(
             }
 
             if (filteredScored.isEmpty()) {
-                item(key = "filter-empty") {
+                item(key = "filter-empty", contentType = "empty") {
                     Spacer(Modifier.height(Space.m))
                     EmptyState(
                         title = "没有匹配的成绩",
@@ -338,48 +371,21 @@ fun GradesScreen(
                 }
             } else {
                 // 按学期分组，新学期在前；学期认不出来的归到最后一组，组内保持教务原顺序。
-                termGroups.forEach { (termKey, items, groupGpa) ->
-                    item(key = "term-${termKey?.first ?: -1}-${termKey?.second ?: -1}") {
-                        SmallTitle(
-                            text = listOfNotNull(
-                                formatGradeTermLabel(termKey, items.map { it.term }.distinct().singleOrNull().orEmpty()),
-                                groupGpa?.let { "绩点 ${formatGpa(it)}" },
-                                "${items.size} 门",
-                            ).joinToString(" · "),
-                        )
-                        ListGroup(
-                            rows = items.map { item ->
-                                ListRow(
-                                    title = item.courseName.ifBlank { item.courseId.ifBlank { "未命名课程" } },
-                                    summary = listOfNotNull(
-                                        item.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
-                                        item.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
-                                        item.assess.takeIf { it.isNotBlank() },
-                                    ).joinToString(" · "),
-                                    badge = item.score.ifBlank { "已出分" },
-                                    tone = scoreTone(item),
-                                    onClick = item.courseId.ifBlank { item.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
-                                )
-                            },
-                        )
+                termGroupViewModels.forEach { (itemKey, headerText, rows) ->
+                    item(key = itemKey, contentType = "list-group") {
+                        SmallTitle(text = headerText)
+                        ListGroup(rows = rows)
                     }
                 }
             }
         }
-        if (snapshot.practices.isNotEmpty()) {
-            item(key = "practices") {
-                SmallTitle(text = "实践课 · ${snapshot.practices.size} 门")
-                ListGroup(
-                    rows = snapshot.practices.map { item ->
-                        ListRow(
-                            title = item.name.ifBlank { "未命名实践" },
-                            summary = listOf(item.weeks, item.teacher, item.note).filter { it.isNotBlank() }.joinToString(" · "),
-                        )
-                    },
-                )
+        if (practiceRows.isNotEmpty()) {
+            item(key = "practices", contentType = "list-group") {
+                SmallTitle(text = "实践课 · ${practiceRows.size} 门")
+                ListGroup(rows = practiceRows)
             }
         }
-        item(key = "bottom-space") {
+        item(key = "bottom-space", contentType = "spacer") {
             Spacer(Modifier.height(Space.xl))
         }
     }

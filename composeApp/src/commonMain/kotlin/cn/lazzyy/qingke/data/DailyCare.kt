@@ -1,5 +1,6 @@
 package cn.lazzyy.qingke.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -7,6 +8,7 @@ import kotlinx.datetime.plus
 
 enum class CareMood { Info, Exam, Room, Night, Weekend, Cheer, Busy }
 
+@Immutable
 data class DailyCareHint(
     val title: String,
     val detail: String,

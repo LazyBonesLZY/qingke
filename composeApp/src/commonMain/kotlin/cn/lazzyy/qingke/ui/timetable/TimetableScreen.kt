@@ -230,7 +230,12 @@ fun TimetableScreen(
     val nowMinutes = nowDt.hour * 60 + nowDt.minute
     val settings = snapshot.settings
     val allSlots = remember(snapshot.slots, settings.customSlots) { snapshot.allSlots() }
-    val school = remember(snapshot) { snapshot.resolved() }
+    val school = remember(
+        settings.schoolId,
+        settings.customJwxt,
+        settings.periodTimeOverrides,
+        snapshot.profile.periodTimes,
+    ) { snapshot.resolved() }
     val currentWeek = resolvedCurrentWeek(settings, today)
     val used = remember(allSlots) { weeksInUse(allSlots) }
     val weekLo = 1
@@ -1573,13 +1578,28 @@ private fun WeekCell(
     }
 
     val dark = LocalQingkeDark.current
-    val visual = resolveCourseVisualTone(
-        settings = settings,
-        key = first.courseKey(),
-        dark = dark,
-        backdrop = MiuixTheme.colorScheme.surfaceContainer,
-        assignedSwatchIndex = assignedSwatchIndex,
-    )
+    val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
+    val courseKey = first.courseKey()
+    val visual = remember(
+        settings.courseCardStyle,
+        settings.courseTintHex,
+        settings.courseTintAlpha,
+        settings.courseInkMode,
+        settings.courseInkHex,
+        settings.courseColors,
+        courseKey,
+        dark,
+        surfaceContainer,
+        assignedSwatchIndex,
+    ) {
+        resolveCourseVisualTone(
+            settings = settings,
+            key = courseKey,
+            dark = dark,
+            backdrop = surfaceContainer,
+            assignedSwatchIndex = assignedSwatchIndex,
+        )
+    }
     val ink = visual.defaultInk
     val nameSize = when {
         fiveDayMode && !compact -> GridType.nameFive
@@ -1595,21 +1615,21 @@ private fun WeekCell(
     }
     // 课程缩写开关由用户自主控制：开启显示精炼简写（含自定义缩写）；关闭直接展示完整课程名，自动按格高多行适配（单行超长时平滑横滚）。
     val useAbbreviation = settings.useCourseAbbreviations
-    val shortLines = if (useAbbreviation) {
-        compactCourseLines(first.courseName, aliases, first.courseId)
-    } else {
-        emptyList()
+    val shortLines = remember(useAbbreviation, first.courseName, aliases, first.courseId) {
+        if (useAbbreviation) compactCourseLines(first.courseName, aliases, first.courseId) else emptyList()
     }
-    val fullTitle = if (!useAbbreviation) {
-        aliases[first.courseId]?.trim()?.takeIf { it.isNotBlank() }
-            ?: aliases[first.courseName]?.trim()?.takeIf { it.isNotBlank() }
-            ?: first.courseName.trim()
-    } else {
-        ""
+    val fullTitle = remember(useAbbreviation, first.courseName, aliases, first.courseId) {
+        if (!useAbbreviation) {
+            aliases[first.courseId]?.trim()?.takeIf { it.isNotBlank() }
+                ?: aliases[first.courseName]?.trim()?.takeIf { it.isNotBlank() }
+                ?: first.courseName.trim()
+        } else {
+            ""
+        }
     }
-    val room = compactRoomName(first.room, roomAliases)
-    val totalDistinct = slots.distinctBy { it.courseKey() }.size
-    val isAdjusted = slots.any { it.isSingleAdjusted() }
+    val room = remember(first.room, roomAliases) { compactRoomName(first.room, roomAliases) }
+    val totalDistinct = remember(slots) { slots.distinctBy { it.courseKey() }.size }
+    val isAdjusted = remember(slots) { slots.any { it.isSingleAdjusted() } }
     val showTeacher = !useAbbreviation && fiveDayMode && cellHeight >= 80.dp && first.teacher.isNotBlank()
     val hasFooter = room.isNotBlank() || showTeacher || totalDistinct > 1
     val fullNameSize = when {

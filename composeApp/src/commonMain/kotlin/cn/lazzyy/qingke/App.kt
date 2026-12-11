@@ -66,6 +66,7 @@ import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
 import cn.lazzyy.qingke.data.CARE_TONE_MESUGAKI
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.data.GITHUB_RELEASES_URL
 import cn.lazzyy.qingke.data.GZUS_LOGIN_CAS
 import cn.lazzyy.qingke.data.JwxtNeedFirstLogin
@@ -97,6 +98,7 @@ import cn.lazzyy.qingke.nav.Transition
 import cn.lazzyy.qingke.nav.resolvedDefaultTab
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
+import cn.lazzyy.qingke.ui.components.LocalQingkeCardBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
@@ -109,6 +111,7 @@ import cn.lazzyy.qingke.ui.components.QingkeWideFrame
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
+import cn.lazzyy.qingke.ui.blur.rememberSolidColorBackdrop
 import cn.lazzyy.qingke.ui.campusnet.CampusNetScreen
 import cn.lazzyy.qingke.ui.detail.CourseDetailScreen
 import cn.lazzyy.qingke.ui.grades.GradesScreen
@@ -159,15 +162,16 @@ fun App() {
         else -> ""
     }
     val backgroundImage = rememberQingkeBackgroundImage(bgSource)
-    // 模糊底栏的采样图层，必须在 QingkeTheme 之前建好：主题会把背景画进这个图层。
-    val backdrop = rememberQingkeBackdrop()
-    val pageBackdrop = rememberQingkeBackdrop()
-    val barBackdrop = rememberCombinedBackdrop(backdrop, pageBackdrop)
     QingkeTheme(
         settings = snapshot.settings,
         backgroundImage = backgroundImage,
-        backdrop = backdrop,
     ) {
+        val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+        val fallbackSurfaceBackdrop = rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+        val rootSurfaceBackdrop = surfaceBackdrop ?: fallbackSurfaceBackdrop
+        val pageBackdrop = rememberQingkeBackdrop()
+        val combinedBarBackdrop = rememberCombinedBackdrop(rootSurfaceBackdrop, pageBackdrop)
+        val cardStyle = LocalQingkeCardStyle.current
         val nav = remember { QingkeNavigator(start = snapshot.settings.resolvedDefaultTab()) }
         val visibleTabs = remember(snapshot.settings.visibleTabs) { snapshot.settings.resolvedVisibleTabs() }
         val homeTab = remember(snapshot.settings.visibleTabs, snapshot.settings.defaultTab) {
@@ -465,7 +469,11 @@ fun App() {
                     .fillMaxHeight()
                     .onSizeChanged { pageWidthPx = it.width.toFloat().coerceAtLeast(1f) },
             ) {
-        // The bar samples the root background plus page content, never the Scaffold/bar itself.
+        // 仅在「悬浮底栏 + 开启模糊 + 非经典纯色」时对主内容挂载实时 pageBackdrop 采样，
+        // 经典纯色或贴底模式下完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
+        val needsLivePageBackdrop = snapshot.settings.blurEnabled && !wide &&
+            snapshot.settings.floatingBottomBar && cardStyle != COURSE_STYLE_SOLID
+        val activeBarBackdrop = if (needsLivePageBackdrop) combinedBarBackdrop else rootSurfaceBackdrop
         OccludableMainLayer(
             nav = nav,
             stackProgress = stackProgress,
@@ -479,7 +487,7 @@ fun App() {
                     CompositionLocalProvider(LocalQingkeFloatingBar provides snapshot.settings.floatingBottomBar) {
                         BottomBarSlot(
                             nav = nav,
-                            backdrop = barBackdrop,
+                            backdrop = activeBarBackdrop,
                             floating = snapshot.settings.floatingBottomBar,
                             blurEnabled = snapshot.settings.blurEnabled,
                             tabs = visibleTabs,
@@ -492,7 +500,7 @@ fun App() {
             snackbarHost = { MainSnackbarSlot(nav = nav, snackbar = snackbar) },
         ) { padding ->
             val mainGlassBackdrop = if (snapshot.settings.blurEnabled) {
-                if (!wide) barBackdrop else backdrop
+                activeBarBackdrop
             } else null
             CompositionLocalProvider(
                 LocalQingkeGlassBackdrop provides mainGlassBackdrop,
@@ -501,7 +509,7 @@ fun App() {
                 Modifier
                     .fillMaxSize()
                     .then(
-                        if (snapshot.settings.blurEnabled && !wide) {
+                        if (needsLivePageBackdrop) {
                             Modifier.qingkeLayer(pageBackdrop)
                         } else Modifier,
                     )
@@ -1485,12 +1493,38 @@ private fun OverlayStackLayer(
         if (!canPop) heldRoute = null
     }
     val overlay = currentRoute ?: heldRoute ?: return
-    val overlaySurfaceBackdrop = rememberQingkeBackdrop()
-    val overlayContentBackdrop = rememberQingkeBackdrop()
-    val overlayGlassBackdrop = rememberCombinedBackdrop(overlaySurfaceBackdrop, overlayContentBackdrop)
-    val activeOverlayBackdrop = if (blurEnabled) overlayGlassBackdrop else null
     val wallpaperSpec = LocalQingkeWallpaperSpec.current
     val opaqueSurface = LocalQingkeOpaqueSurface.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val hasWallpaper = wallpaperSpec.enabled && wallpaperSpec.image != null
+    val needsOverlayContentLayer = blurEnabled && cardStyle != COURSE_STYLE_SOLID
+    val solidOverlayBackdrop = rememberSolidColorBackdrop(opaqueSurface)
+    val overlayWallpaperBackdrop = rememberQingkeBackdrop()
+    val overlayCardBlurBackdrop = rememberQingkeBackdrop()
+    val overlayContentBackdrop = rememberQingkeBackdrop()
+    val overlaySurfaceBackdrop = when {
+        !blurEnabled -> null
+        hasWallpaper -> overlayWallpaperBackdrop
+        else -> solidOverlayBackdrop
+    }
+    val overlayCardBackdrop = when {
+        !blurEnabled -> null
+        hasWallpaper -> overlayCardBlurBackdrop
+        else -> solidOverlayBackdrop
+    }
+    val overlayCombinedBackdrop = rememberCombinedBackdrop(
+        overlaySurfaceBackdrop ?: solidOverlayBackdrop,
+        overlayContentBackdrop,
+    )
+    val activeOverlayBackdrop = when {
+        !blurEnabled -> null
+        needsOverlayContentLayer -> overlayCombinedBackdrop
+        else -> overlaySurfaceBackdrop
+    }
+    val overlayCardWallpaperSpec = remember(wallpaperSpec) {
+        if (!wallpaperSpec.enabled) wallpaperSpec
+        else wallpaperSpec.copy(blurDp = maxOf(wallpaperSpec.blurDp, 22f))
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1500,6 +1534,15 @@ private fun OverlayStackLayer(
             // 拦截未命中的触摸事件，防止二级页空白区域误点穿到底层主页面与底栏。
             .pointerInput(Unit) {},
     ) {
+        if (blurEnabled && hasWallpaper) {
+            QingkeBackgroundLayer(
+                spec = overlayCardWallpaperSpec,
+                fallbackSurface = opaqueSurface,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .qingkeLayer(overlayCardBlurBackdrop),
+            )
+        }
         // 不透明覆层底：纯色模式下用原始不透明表面色，壁纸模式下重绘同一壁纸+模糊+遮罩，
         // 彻底遮挡底层主页面与底栏，杜绝壁纸模式下二级页透底重影。
         QingkeBackgroundLayer(
@@ -1508,12 +1551,13 @@ private fun OverlayStackLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (blurEnabled) Modifier.qingkeLayer(overlaySurfaceBackdrop)
+                    if (blurEnabled && hasWallpaper) Modifier.qingkeLayer(overlayWallpaperBackdrop)
                     else Modifier,
                 ),
         )
         CompositionLocalProvider(
-            LocalQingkeSurfaceBackdrop provides if (blurEnabled) overlaySurfaceBackdrop else null,
+            LocalQingkeSurfaceBackdrop provides overlaySurfaceBackdrop,
+            LocalQingkeCardBackdrop provides overlayCardBackdrop,
             LocalQingkeGlassBackdrop provides activeOverlayBackdrop,
         ) {
             Scaffold(
@@ -1525,7 +1569,7 @@ private fun OverlayStackLayer(
                     GlassTopAppBar(
                         title = routeTitle(overlay),
                         expandable = false,
-                        progressiveBlur = blurEnabled,
+                        progressiveBlur = needsOverlayContentLayer,
                         backdrop = activeOverlayBackdrop,
                         navigationIcon = {
                             GlassIconButton(
@@ -1546,7 +1590,7 @@ private fun OverlayStackLayer(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (blurEnabled) Modifier.qingkeLayer(overlayContentBackdrop)
+                            if (needsOverlayContentLayer) Modifier.qingkeLayer(overlayContentBackdrop)
                             else Modifier,
                         )
                         .imePadding(),

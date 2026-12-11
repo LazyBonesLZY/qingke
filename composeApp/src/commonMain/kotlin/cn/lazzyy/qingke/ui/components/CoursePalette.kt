@@ -2,6 +2,7 @@ package cn.lazzyy.qingke.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +50,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
  * - [COURSE_STYLE_SOLID]（经典纯色）：干净清亮的马卡龙哑光平涂；
  * - 指定全局固定十六进制底色（[AppSettings.courseTintHex]）时 [exactSolid] 为 true，像素级精确还原。
  */
+@Immutable
 internal data class CourseVisualTone(
     val style: String,
     val hue: Color,
@@ -506,21 +508,25 @@ internal fun Modifier.courseCardSurface(
         return this.clip(shape).background(visual.fillTop)
     }
 
+    val cardBackdrop = LocalQingkeCardBackdrop.current
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+    val activeBackdrop = cardBackdrop ?: surfaceBackdrop
+    val hasPreBlurredBackdrop = cardBackdrop != null
     val customBg = LocalQingkeCustomBackground.current
     val blurEnabled = LocalQingkeBlurEnabled.current
-    val canShader = blurEnabled && surfaceBackdrop != null && isRuntimeShaderSupported()
+    val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
 
     // 柔光玻璃：无论纯色背景还是壁纸背景，均直接运行 Miuix 原生光学柔光玻璃
     // （物理减色/增亮光学玻璃材质 + 宽曲率 3D 倒角折射 + 底部柔和内发光 + 双光源高光边 + 浮光影），
-    // 不再用不透明 SrcOver 盖死折射或使用灰雾 PuredThinGlassDark 把纯黑模式压浑。
+    // 并复用预模糊静态壁纸或纯色坐标无关采样源，确保课表滚动与左右翻周满帧无逐格高斯模糊开销。
     if (visual.style == COURSE_STYLE_SOFT_GLASS && canShader) {
-        val backdrop = surfaceBackdrop
-        val glassMaterial = remember(visual.hue, visual.alpha, dark, customBg) {
+        val backdrop = activeBackdrop
+        val dynamicBlurRadius = if (customBg && !hasPreBlurredBackdrop) 26.dp else 0.dp
+        val glassMaterial = remember(visual.hue, visual.alpha, dark, customBg, dynamicBlurRadius) {
             if (dark) {
                 if (customBg) {
                     GlassMaterial(
-                        blurRadius = 26.dp,
+                        blurRadius = dynamicBlurRadius,
                         first = GlassColorLayer(
                             color = Color(0xFF000000).copy(alpha = 0.30f),
                             mode = GlassColorBlendMode.PlusDarker,
@@ -550,7 +556,7 @@ internal fun Modifier.courseCardSurface(
             } else {
                 if (customBg) {
                     GlassMaterial(
-                        blurRadius = 24.dp,
+                        blurRadius = dynamicBlurRadius,
                         first = GlassColorLayer(
                             color = Color.White.copy(alpha = 0.48f * visual.alpha),
                             mode = GlassColorBlendMode.SoftLight,
@@ -615,11 +621,13 @@ internal fun Modifier.courseCardSurface(
                 )
             }
         }
-        val glassStroke = GlassEdgeStrokes.forTheme(
-            isDark = dark,
-            light = GlassEdgeStrokes.MiddleLight,
-            dark = GlassEdgeStrokes.MiddleDark,
-        )
+        val glassStroke = remember(dark) {
+            GlassEdgeStrokes.forTheme(
+                isDark = dark,
+                light = GlassEdgeStrokes.MiddleLight,
+                dark = GlassEdgeStrokes.MiddleDark,
+            )
+        }
         return this
             .glassShadow(
                 shape = shape,
@@ -638,7 +646,7 @@ internal fun Modifier.courseCardSurface(
     }
 
     if (visual.style == COURSE_STYLE_FROSTED && customBg && canShader) {
-        val backdrop = surfaceBackdrop
+        val backdrop = activeBackdrop
         val blurColors = remember(visual.hue, visual.alpha, dark) {
             BlurColors(
                 blendColors = listOf(
@@ -658,8 +666,8 @@ internal fun Modifier.courseCardSurface(
             .textureBlur(
                 backdrop = backdrop,
                 shape = shape,
-                blurRadius = 22f,
-                noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                blurRadius = if (hasPreBlurredBackdrop) 0f else 22f,
+                noiseCoefficient = if (hasPreBlurredBackdrop) 0f else BlurDefaults.NoiseCoefficient,
                 colors = blurColors,
             )
             .edgeStroke(

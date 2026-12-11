@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,9 +56,14 @@ fun ScrollText(
     lineHeight: TextUnit = TextUnit.Unspecified,
 ) {
     val tabActive = LocalQingkeTabActive.current
+    val needsMarquee = tabActive && text.length > 8
     Text(
         text = text,
-        modifier = modifier.basicMarquee(iterations = if (tabActive) Int.MAX_VALUE else 0, velocity = 32.dp),
+        modifier = if (needsMarquee) {
+            modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 32.dp)
+        } else {
+            modifier
+        },
         color = color,
         style = style,
         fontSize = fontSize,
@@ -66,7 +72,7 @@ fun ScrollText(
         lineHeight = lineHeight,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Clip,
+        overflow = if (needsMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
     )
 }
 
@@ -259,18 +265,22 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    ScrollText(
+                    Text(
                         value,
                         style = MiuixTheme.textStyles.title3,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(Space.xs))
-                    ScrollText(
+                    Text(
                         label,
                         style = MiuixTheme.textStyles.footnote1,
                         color = Tone.muted(),
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -320,6 +330,7 @@ fun FactGrid(
 /** 列表行右侧徽标的语气：成绩好坏、提醒、普通计数。 */
 enum class BadgeTone { Neutral, Accent, Good, Warn, Muted }
 
+@Immutable
 data class ListRow(
     val title: String,
     val summary: String = "",

@@ -11,7 +11,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -27,6 +29,8 @@ import cn.lazzyy.qingke.data.resolvedCourseCardStyle
 import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.resolvedWallpaperBlur
 import cn.lazzyy.qingke.data.resolvedWallpaperDim
+import cn.lazzyy.qingke.ui.blur.rememberSolidColorBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeCardBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
@@ -78,14 +82,20 @@ fun QingkeBackgroundLayer(
     fallbackSurface: Color,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.background(fallbackSurface)) {
+    Box(modifier.background(fallbackSurface).clipToBounds()) {
         if (spec.enabled && spec.image != null) {
             Image(
                 bitmap = spec.image,
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (spec.blurDp > 0.5f) Modifier.blur(spec.blurDp.dp) else Modifier),
+                    .then(
+                        if (spec.blurDp > 0.5f) {
+                            Modifier.blur(spec.blurDp.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 contentScale = ContentScale.Crop,
             )
             if (spec.dim > 0.005f) {
@@ -203,8 +213,25 @@ fun QingkeTheme(
         // 始终在单一 MiuixTheme 分支下渲染，防止切换纯色/壁纸或异步壁纸解码完成时重建整个导航树与协程。
         MiuixTheme(colors = effectiveColors) {
             val base = LocalDensity.current
-            val surfaceBackdrop = backdrop ?: rememberQingkeBackdrop()
-            val activeSurfaceBackdrop = if (settings.blurEnabled) surfaceBackdrop else null
+            val solidBackdrop = rememberSolidColorBackdrop(opaqueSurface)
+            val wallpaperBackdrop = backdrop ?: rememberQingkeBackdrop()
+            val cardBlurBackdrop = rememberQingkeBackdrop()
+            val needsWallpaperLayer = settings.blurEnabled && (customBg || backdrop != null)
+            val needsCardBlurLayer = settings.blurEnabled && customBg
+            val activeSurfaceBackdrop = when {
+                !settings.blurEnabled -> null
+                customBg -> wallpaperBackdrop
+                else -> solidBackdrop
+            }
+            val activeCardBackdrop = when {
+                !settings.blurEnabled -> null
+                customBg -> cardBlurBackdrop
+                else -> solidBackdrop
+            }
+            val cardWallpaperSpec = remember(wallpaperSpec) {
+                if (!wallpaperSpec.enabled) wallpaperSpec
+                else wallpaperSpec.copy(blurDp = maxOf(wallpaperSpec.blurDp, 22f))
+            }
             CompositionLocalProvider(
                 // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
                 // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
@@ -217,16 +244,28 @@ fun QingkeTheme(
                 LocalQingkeOpaqueSurface provides opaqueSurface,
                 LocalQingkeWallpaperSpec provides wallpaperSpec,
                 LocalQingkeSurfaceBackdrop provides activeSurfaceBackdrop,
+                LocalQingkeCardBackdrop provides activeCardBackdrop,
             ) {
                 ApplySystemBars()
                 Box(Modifier.fillMaxSize()) {
-                    // 背景整屏画一次，并作为底栏与全应用磨砂/玻璃卡片的根采样图层。
+                    // 预模糊静态壁纸采样层：藏在不透明真实背景之下，壁纸变更时仅录制一次；
+                    // 全应用磨砂/玻璃卡片滚动时直接零模糊采样此层，杜绝逐卡多级高斯模糊卡顿。
+                    if (needsCardBlurLayer) {
+                        QingkeBackgroundLayer(
+                            spec = cardWallpaperSpec,
+                            fallbackSurface = opaqueSurface,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .qingkeLayer(cardBlurBackdrop),
+                        )
+                    }
+                    // 真实可见根背景层：纯色背景不套 LayerBackdrop，改用坐标无关 SolidColorBackdrop。
                     QingkeBackgroundLayer(
                         spec = wallpaperSpec,
                         fallbackSurface = opaqueSurface,
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (settings.blurEnabled) Modifier.qingkeLayer(surfaceBackdrop) else Modifier),
+                            .then(if (needsWallpaperLayer) Modifier.qingkeLayer(wallpaperBackdrop) else Modifier),
                     )
                     content()
                 }

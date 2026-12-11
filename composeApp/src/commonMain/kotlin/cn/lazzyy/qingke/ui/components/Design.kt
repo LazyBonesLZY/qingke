@@ -104,6 +104,13 @@ val LocalQingkeGlassBackdrop = staticCompositionLocalOf<Backdrop?> { null }
  */
 val LocalQingkeSurfaceBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
+/**
+ * 卡片与课表色块专用的高速背景采样图层：
+ * - 纯色背景下为坐标无关的 SolidColorBackdrop（快速滚动零重绘）；
+ * - 壁纸模式下为已预模糊一次的静态壁纸图层，卡片采样时 blurRadius=0，避免每张卡片逐帧重跑多级高斯模糊。
+ */
+val LocalQingkeCardBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
 /** 全应用统一的轻量弹簧参数：跟手、低过冲、低帧预算。 */
 object QingkeMotion {
     fun <T> contentSpring() = spring<T>(dampingRatio = 0.86f, stiffness = 420f)
@@ -203,23 +210,27 @@ fun QingkeCard(
     val dark = LocalQingkeDark.current
     val blurEnabled = LocalQingkeBlurEnabled.current
     val cardStyle = LocalQingkeCardStyle.current
+    val cardBackdrop = LocalQingkeCardBackdrop.current
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
-    val canShader = blurEnabled && surfaceBackdrop != null && isRuntimeShaderSupported()
+    val activeBackdrop = cardBackdrop ?: surfaceBackdrop
+    val hasPreBlurredBackdrop = cardBackdrop != null
+    val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
 
     val useRealSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
     val useRealFrosted = cardStyle != COURSE_STYLE_SOLID && cardStyle != COURSE_STYLE_SOFT_GLASS && customBg && canShader
 
     if (useRealSoftGlass || useRealFrosted) {
-        val backdrop = surfaceBackdrop
+        val backdrop = activeBackdrop
         val shape = remember(cornerRadius) { Radius.squircle(cornerRadius) }
         val tinted = color != null
         val materialMod = if (useRealSoftGlass) {
-            val glassMaterial = remember(dark, customBg, color) {
+            val dynamicBlurRadius = if (customBg && !hasPreBlurredBackdrop) 28.dp else 0.dp
+            val glassMaterial = remember(dark, customBg, color, dynamicBlurRadius) {
                 if (color != null) {
                     val baseHue = color.copy(alpha = 1f)
                     if (dark) {
                         GlassMaterial(
-                            blurRadius = if (customBg) 28.dp else 0.dp,
+                            blurRadius = dynamicBlurRadius,
                             first = GlassColorLayer(
                                 color = Color(0xFF000000).copy(alpha = if (customBg) 0.24f else 0f),
                                 mode = GlassColorBlendMode.PlusDarker,
@@ -235,7 +246,7 @@ fun QingkeCard(
                         )
                     } else {
                         GlassMaterial(
-                            blurRadius = if (customBg) 28.dp else 0.dp,
+                            blurRadius = dynamicBlurRadius,
                             first = GlassColorLayer(
                                 color = baseHue.copy(alpha = (color.alpha * 0.88f).coerceIn(0.56f, 0.82f)),
                                 mode = GlassColorBlendMode.PlusDarker,
@@ -269,7 +280,7 @@ fun QingkeCard(
                     } else {
                         GlassMaterials.puredThinGlass(isDark = dark)
                     }
-                    preset.copy(blurRadius = if (customBg) 28.dp else 0.dp)
+                    preset.copy(blurRadius = dynamicBlurRadius)
                 }
             }
             val glassStyle = remember(dark, customBg, color) {
@@ -312,11 +323,13 @@ fun QingkeCard(
                     )
                 }
             }
-            val glassStroke = GlassEdgeStrokes.forTheme(
-                isDark = dark,
-                light = GlassEdgeStrokes.MiddleLight,
-                dark = GlassEdgeStrokes.MiddleDark,
-            )
+            val glassStroke = remember(dark) {
+                GlassEdgeStrokes.forTheme(
+                    isDark = dark,
+                    light = GlassEdgeStrokes.MiddleLight,
+                    dark = GlassEdgeStrokes.MiddleDark,
+                )
+            }
             val glassShadow = if (tinted || customBg) GlassShadows.Regular else GlassShadows.Low
             Modifier
                 .glassShadow(shape = shape, shadow = glassShadow)
@@ -344,8 +357,8 @@ fun QingkeCard(
                 .textureBlur(
                     backdrop = backdrop,
                     shape = shape,
-                    blurRadius = 26f,
-                    noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                    blurRadius = if (hasPreBlurredBackdrop) 0f else 26f,
+                    noiseCoefficient = if (hasPreBlurredBackdrop) 0f else BlurDefaults.NoiseCoefficient,
                     colors = blurColors,
                 )
                 .edgeStroke(
@@ -354,35 +367,42 @@ fun QingkeCard(
                     alpha = if (tinted) 0.50f else if (dark) 0.55f else 0.45f,
                 )
         }
-        val interactionSource = remember { MutableInteractionSource() }
-        val pressed by interactionSource.collectIsPressedAsState()
-        val pressScale by animateFloatAsState(
-            targetValue = if (onClick != null && pressFeedbackType == PressFeedbackType.Sink && pressed) 0.975f else 1f,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-            label = "glass-card-press",
-        )
+        // 仅在真正需要按压缩放反馈的可点击卡片上挂载交互协程与动画，
+        // 列表里的静态分组卡零协程、零额外 graphicsLayer 分配，快速滚动更轻快。
+        val sinkEnabled = onClick != null && pressFeedbackType == PressFeedbackType.Sink
+        val interactionSource = if (sinkEnabled) remember { MutableInteractionSource() } else null
+        val scaleMod = if (sinkEnabled && interactionSource != null) {
+            val pressed by interactionSource.collectIsPressedAsState()
+            val pressScale by animateFloatAsState(
+                targetValue = if (pressed) 0.975f else 1f,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                label = "glass-card-press",
+            )
+            Modifier.graphicsLayer {
+                if (pressScale != 1f) {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            }
+        } else {
+            Modifier
+        }
+        val clickMod = when {
+            onClick == null -> Modifier
+            interactionSource != null -> Modifier.clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            else -> Modifier.clickable(onClick = onClick)
+        }
         CompositionLocalProvider(LocalContentColor provides MiuixTheme.colorScheme.onSurfaceContainer) {
             Column(
                 modifier = modifier
-                    .graphicsLayer {
-                        if (pressScale != 1f) {
-                            scaleX = pressScale
-                            scaleY = pressScale
-                        }
-                    }
+                    .then(scaleMod)
                     .then(materialMod)
                     .clip(shape)
-                    .then(
-                        if (onClick != null) {
-                            Modifier.clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                onClick = onClick,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .then(clickMod)
                     .padding(insideMargin),
                 content = content,
             )

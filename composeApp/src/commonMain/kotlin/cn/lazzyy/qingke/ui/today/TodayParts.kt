@@ -12,11 +12,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -77,6 +76,7 @@ private val ProgressBar = 6.dp
 private val Dot = 6.dp
 
 /** 首页大卡片要显示的东西；时间相关的都在调用方按同一时刻算好。 */
+@Immutable
 internal data class HeroModel(
     val title: String,
     /** 左上角状态：上课中 / 下一节 / 今天第一节。 */
@@ -358,6 +358,7 @@ internal fun lessonTimeBand(
     }
 }
 
+@Immutable
 internal data class TimelineRow(
     val title: String,
     val detail: String,
@@ -509,7 +510,6 @@ private fun TimelineItem(
             .clickable(onClick = row.onClick)
             .heightIn(min = Inset.rowMin)
             .padding(horizontal = padH, vertical = padV)
-            .height(IntrinsicSize.Min)
             .alpha(if (row.state == LessonState.Past) 0.45f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -530,22 +530,28 @@ private fun TimelineItem(
             Modifier
                 .padding(horizontal = Space.m)
                 .width(AccentBar)
-                .fillMaxHeight()
+                .height(34.dp)
                 .clip(Radius.pill)
                 .background(accent),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            val useTitleMarquee = tabActive && row.title.length > 8
             Text(
                 row.title,
-                modifier = Modifier.basicMarquee(
-                    iterations = if (tabActive) Int.MAX_VALUE else 0,
-                    repeatDelayMillis = 2400,
-                    velocity = 24.dp,
-                ),
+                modifier = if (useTitleMarquee) {
+                    Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        repeatDelayMillis = 2400,
+                        velocity = 24.dp,
+                    )
+                } else {
+                    Modifier
+                },
                 style = MiuixTheme.textStyles.main,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
+                overflow = if (useTitleMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
             if (row.detail.isNotBlank()) {
                 Spacer(Modifier.height(Space.xs / 2))
@@ -574,6 +580,7 @@ private fun TagTone.color(): Color = when (this) {
 }
 
 /** 首页分组卡里的一行：标题 + 若干行说明 + 右侧标签。尺寸与 ListGroup 的行一致。 */
+@Immutable
 internal data class BriefRow(
     val title: String,
     val lines: List<String> = emptyList(),
@@ -645,17 +652,23 @@ private fun BriefItem(row: BriefRow, verticalPad: Dp = RowPadV) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
+            val useBriefMarquee = tabActive && row.title.length > 8
             Text(
                 row.title,
-                modifier = Modifier.basicMarquee(
-                    iterations = if (tabActive) Int.MAX_VALUE else 0,
-                    repeatDelayMillis = 2400,
-                    velocity = 24.dp,
-                ),
+                modifier = if (useBriefMarquee) {
+                    Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        repeatDelayMillis = 2400,
+                        velocity = 24.dp,
+                    )
+                } else {
+                    Modifier
+                },
                 style = MiuixTheme.textStyles.main,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
+                overflow = if (useBriefMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
             )
             row.lines.filter { it.isNotBlank() }.forEach { line ->
                 Spacer(Modifier.height(Space.xs / 2))

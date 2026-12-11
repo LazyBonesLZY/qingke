@@ -30,6 +30,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.THEME_DARK
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -79,6 +81,30 @@ class BottomBarRenderTest {
         // on≈395（玻璃透出内容），off≈34（0.92 白半透明只轻微混色）
         assertTrue(on > 200, "玻璃未采样下层组件: $on")
         assertTrue(off < 60, "关闭模糊后仍像玻璃一样采样下层组件: $off")
+    }
+
+    @Test
+    fun darkFloatingGlassAndFrostedStayLuminousAndTranslucent() = onUiThread {
+        val x = 190
+        val y = 738
+        for (style in listOf(COURSE_STYLE_SOFT_GLASS, COURSE_STYLE_FROSTED)) {
+            val settings = AppSettings(themeMode = THEME_DARK, courseCardStyle = style)
+            val red = renderSnapshot(Color(0xFFFF4B4B), "dark-$style-red", settings = settings)
+            val blue = renderSnapshot(Color(0xFF3482FF), "dark-$style-blue", settings = settings)
+            val redPixel = red.getRGB(x, y)
+            val bluePixel = blue.getRGB(x, y)
+            val colorDiff = diff(redPixel, bluePixel)
+            val redChannel = (redPixel shr 16) and 255
+            val blueChannel = bluePixel and 255
+            assertTrue(
+                colorDiff > 180,
+                "深色悬浮底栏（$style）透光不足，下层红蓝差异过小: diff=$colorDiff redR=$redChannel blueB=$blueChannel",
+            )
+            assertTrue(
+                redChannel > 150 && blueChannel > 150,
+                "深色悬浮底栏（$style）发黑发暗，未保持晶莹通透: redR=$redChannel blueB=$blueChannel",
+            )
+        }
     }
 
     @Test
@@ -300,14 +326,20 @@ class BottomBarRenderTest {
         return InteractiveScene(composed, selected)
     }
 
-    private fun renderSnapshot(color: Color, name: String, blur: Boolean = true): java.awt.image.BufferedImage {
+    private fun renderSnapshot(
+        color: Color,
+        name: String,
+        blur: Boolean = true,
+        settings: AppSettings = AppSettings(),
+    ): java.awt.image.BufferedImage {
         val selected = mutableStateOf(TabDest.Today)
         val scene = ImageComposeScene(width = 400, height = 800, density = Density(1f)) {
             val backdrop = rememberQingkeBackdrop()
-            QingkeTheme(settings = AppSettings()) {
+            val bg = if (settings.themeMode == THEME_DARK) Color(0xFF000000) else Color(0xFFF5F5F5)
+            QingkeTheme(settings = settings) {
                 Box(Modifier.fillMaxSize()) {
                     Canvas(Modifier.fillMaxSize().qingkeLayer(backdrop)) {
-                        drawRect(Color(0xFFF5F5F5))
+                        drawRect(bg)
                         drawRoundRect(color, topLeft = Offset(0f, 680f), size = Size(400f, 120f))
                     }
                     Box(Modifier.align(Alignment.BottomCenter)) {

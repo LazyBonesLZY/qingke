@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -111,6 +112,7 @@ import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassMaterials
+import top.yukonga.miuix.kmp.material.GlassRefract
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -543,35 +545,86 @@ fun QingkeBottomBar(
     val useSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
     val useFrosted = cardStyle == COURSE_STYLE_FROSTED && canShader
 
-    // 与 QingkeCard 同源的柔光玻璃参数，兼顾悬浮盖在滚动卡片上方时的清晰度与色温统一。
+    // 悬浮底栏采用零压黑、高通透光学玻璃 / 轻透磨砂配方（与全应用材质体系一致，避免叠加在深色卡片上二次压黑）：
+    // - 柔光玻璃：舍弃 CommonMediumRegularDark 默认的暗色内染（#0F0F0F@40%）与 1.5 暗部伽马压制，
+    //   改用纯白通透内染（colorPow = 1.0）+ 零 PlusDarker 晶莹材质，壁纸彩光与下方滚动元素真实折射透出；
+    // - 轻透磨砂：低遮盖高饱和细磨砂（15px），壁纸下通透澄亮、纯黑下轻盈清晰，告别发黑发闷。
     val floatingGlassMaterial = remember(dark, customBg) {
-        if (dark) {
-            GlassMaterial(
-                blurRadius = 22.dp,
+        when {
+            !dark -> GlassMaterial(
+                blurRadius = 14.dp,
                 first = GlassColorLayer(
-                    color = Color(0xFF0A0D14).copy(alpha = if (customBg) 0.44f else 0.50f),
-                    mode = GlassColorBlendMode.PlusDarker,
+                    color = Color.White.copy(alpha = if (customBg) 0.24f else 0.28f),
+                    mode = GlassColorBlendMode.SoftLight,
                 ),
                 second = GlassColorLayer(
-                    color = Color(0xFF283246).copy(alpha = if (customBg) 0.28f else 0.30f),
+                    color = Color.White.copy(alpha = if (customBg) 0.14f else 0.18f),
                     mode = GlassColorBlendMode.PlusLighter,
                 ),
-                third = GlassColorLayer(
-                    color = Color.White.copy(alpha = 0.08f),
+            )
+            customBg -> GlassMaterial(
+                blurRadius = 14.dp,
+                first = GlassColorLayer(
+                    color = Color(0xFF3E4E6E).copy(alpha = 0.06f),
+                    mode = GlassColorBlendMode.PlusLighter,
+                ),
+                second = GlassColorLayer(
+                    color = Color.White.copy(alpha = 0.14f),
                     mode = GlassColorBlendMode.SoftLight,
                 ),
             )
-        } else {
-            GlassMaterials.puredThinGlass(isDark = false).copy(blurRadius = 22.dp)
+            else -> GlassMaterial(
+                blurRadius = 14.dp,
+                first = GlassColorLayer(
+                    color = Color(0xFF34425C).copy(alpha = 0.20f),
+                    mode = GlassColorBlendMode.PlusLighter,
+                ),
+                second = GlassColorLayer(
+                    color = Color.White.copy(alpha = 0.10f),
+                    mode = GlassColorBlendMode.SoftLight,
+                ),
+            )
         }
     }
     val floatingGlassStyle = remember(dark, customBg) {
         if (dark) {
             val base = GlassStyles.CommonMediumRegularDark
-            base.copy(inner = base.inner.copy(bottom = if (customBg) 0.055f else 0.070f))
+            base.copy(
+                blend = base.blend.copy(
+                    saturation = if (customBg) 1.42f else 1.38f,
+                    brightness = if (customBg) 0.055f else 0.045f,
+                    darker = 0f,
+                ),
+                inner = base.inner.copy(
+                    bottom = if (customBg) 0.055f else 0.065f,
+                    tint = Color.White,
+                    tintStrength = if (customBg) 0.14f else 0.12f,
+                    colorWhite = if (customBg) 0.42f else 0.38f,
+                    colorMix = if (customBg) 0.14f else 0.10f,
+                    colorPow = 1.0f,
+                ),
+                edge = base.edge.copy(width = 50f, pow = 3.2f, thickness = 76f),
+                refract = GlassRefract(ior = 2.8f),
+            )
         } else {
             val base = GlassStyles.CommonMediumRegularHighLight
-            base.copy(inner = base.inner.copy(bottom = if (customBg) 0.045f else 0.055f))
+            base.copy(
+                blend = base.blend.copy(
+                    saturation = 1.32f,
+                    brightness = 0.05f,
+                    darker = 0f,
+                ),
+                inner = base.inner.copy(
+                    bottom = if (customBg) 0.05f else 0.06f,
+                    tint = Color.White,
+                    tintStrength = 0.18f,
+                    colorWhite = 0.36f,
+                    colorMix = 0.20f,
+                    colorPow = 1.0f,
+                ),
+                edge = base.edge.copy(width = 50f, pow = 3.2f, thickness = 76f),
+                refract = GlassRefract(ior = 2.8f),
+            )
         }
     }
     val glassStroke = remember(dark) {
@@ -582,18 +635,35 @@ fun QingkeBottomBar(
         )
     }
     val floatingFrostedColors = remember(dark, customBg) {
-        BlurColors(
-            blendColors = listOf(
-                BlendColorEntry(
-                    color = if (dark) {
-                        Color(0xFF10131C).copy(alpha = if (customBg) 0.56f else 0.62f)
-                    } else {
-                        Color(0xFFFFFFFF).copy(alpha = 0.48f)
-                    },
-                    mode = BlurBlendMode.SrcOver,
+        if (dark) {
+            BlurColors(
+                blendColors = listOf(
+                    BlendColorEntry(
+                        color = Color(0xFF1E2636).copy(alpha = if (customBg) 0.16f else 0.20f),
+                        mode = BlurBlendMode.SrcOver,
+                    ),
+                    BlendColorEntry(
+                        color = Color.White.copy(alpha = if (customBg) 0.07f else 0.045f),
+                        mode = BlurBlendMode.PlusLighter,
+                    ),
                 ),
-            ),
-        )
+                brightness = if (customBg) 0.05f else 0.025f,
+                contrast = 1.03f,
+                saturation = 1.40f,
+            )
+        } else {
+            BlurColors(
+                blendColors = listOf(
+                    BlendColorEntry(
+                        color = Color.White.copy(alpha = if (customBg) 0.28f else 0.34f),
+                        mode = BlurBlendMode.SrcOver,
+                    ),
+                ),
+                brightness = 0.05f,
+                contrast = 1.02f,
+                saturation = 1.28f,
+            )
+        }
     }
 
     val solidFloatingBg = MiuixTheme.colorScheme.surfaceContainer.copy(
@@ -670,9 +740,21 @@ fun QingkeBottomBar(
     }
 
     val indicatorFill = when {
-        useSoftGlass -> accentColor.copy(alpha = if (dark) 0.22f else 0.14f)
-        useFrosted -> accentColor.copy(alpha = if (dark) 0.20f else 0.13f)
+        dark && customBg && (useSoftGlass || useFrosted) -> accentColor.copy(alpha = 0.28f)
+        useSoftGlass -> accentColor.copy(alpha = if (dark) 0.24f else 0.16f)
+        useFrosted -> accentColor.copy(alpha = if (dark) 0.22f else 0.15f)
         else -> accentColor.copy(alpha = if (dark) 0.20f else 0.13f)
+    }
+    val indicatorSheen = when {
+        dark && customBg && (useSoftGlass || useFrosted) -> Color(0xFF0A1424).copy(alpha = 0.34f)
+        dark && (useSoftGlass || useFrosted) -> Color(0xFF0A1424).copy(alpha = 0.18f)
+        !dark && (useSoftGlass || useFrosted) -> Color.White.copy(alpha = 0.28f)
+        else -> Color.Transparent
+    }
+    val activeTabColor = when {
+        dark && customBg && (useSoftGlass || useFrosted) -> lerpColor(accentColor, Color.White, 0.56f)
+        dark && (useSoftGlass || useFrosted) -> lerpColor(accentColor, Color.White, 0.24f)
+        else -> accentColor
     }
     val indicatorRimMod = when {
         useSoftGlass -> Modifier.edgeStroke(
@@ -680,12 +762,12 @@ fun QingkeBottomBar(
             stroke = remember(dark) {
                 GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark)
             },
-            alpha = if (dark) 0.54f else 0.46f,
+            alpha = if (dark) 0.68f else 0.56f,
         )
         useFrosted -> Modifier.edgeStroke(
             shape = indicatorShape,
             stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
-            alpha = if (dark) 0.42f else 0.36f,
+            alpha = if (dark) 0.54f else 0.46f,
         )
         else -> Modifier
     }
@@ -696,7 +778,7 @@ fun QingkeBottomBar(
                 symbol = item.second.first,
                 label = item.second.second,
                 isSelected = hasSelected && index == currentIndex,
-                accentColor = accentColor,
+                accentColor = activeTabColor,
                 showLabels = showLabels,
                 denseSixTabs = denseSixTabs,
                 onActivate = { activateTab(index) },
@@ -725,7 +807,7 @@ fun QingkeBottomBar(
             if (floating) {
                 val floatingBarMod = when {
                     useSoftGlass -> Modifier
-                        .glassShadow(shape = barShape, shadow = GlassShadows.Regular)
+                        .glassShadow(shape = barShape, shadow = GlassShadows.Float)
                         .glass(
                             backdrop = backdrop,
                             shape = barShape,
@@ -740,20 +822,20 @@ fun QingkeBottomBar(
                             shadow = Shadow(
                                 radius = 14.dp,
                                 color = Color.Black,
-                                alpha = if (dark) 0.26f else 0.06f,
+                                alpha = if (dark) 0.22f else 0.06f,
                             ),
                         )
                         .textureBlur(
                             backdrop = backdrop,
                             shape = barShape,
-                            blurRadius = 24f,
+                            blurRadius = 15f,
                             noiseCoefficient = 0f,
                             colors = floatingFrostedColors,
                         )
                         .edgeStroke(
                             shape = barShape,
                             stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
-                            alpha = if (dark) 0.52f else 0.45f,
+                            alpha = if (dark) 0.80f else 0.62f,
                         )
                     else -> Modifier
                         .dropShadow(
@@ -799,6 +881,7 @@ fun QingkeBottomBar(
                             alpha = indicatorVisibility
                         }
                         .clip(indicatorShape)
+                        .background(indicatorSheen)
                         .background(indicatorFill)
                         .then(indicatorRimMod)
                         .height(indicatorHeight)

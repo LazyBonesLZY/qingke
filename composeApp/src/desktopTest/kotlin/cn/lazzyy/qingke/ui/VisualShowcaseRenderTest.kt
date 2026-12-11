@@ -715,6 +715,61 @@ class VisualShowcaseRenderTest {
                 }
             }
         }
+        val wallpaperSoftGlassDark = softGlassDark.copy(
+            settings = softGlassDark.settings.copy(
+                backgroundMode = BACKGROUND_CUSTOM,
+                wallpaperBlur = 0f,
+                wallpaperDim = 0.20f,
+            ),
+        )
+        renderPreview(
+            "showcase-bottombar-wallpaper-softglass",
+            wallpaperSoftGlassDark,
+            width = 390,
+            height = 820,
+            backgroundImage = sampleHighContrastWallpaper(),
+        ) {
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                    TodayScreen(wallpaperSoftGlassDark, QingkeNavigator(TabDest.Today), PaddingValues(bottom = 88.dp), onSync = {})
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.Today,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+        renderPreview("showcase-bottombar-softglass-light", softGlassLight, width = 390, height = 820) {
+            val pageBackdrop = rememberQingkeBackdrop()
+            val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+            val barBackdrop = if (surfaceBackdrop != null) rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop) else pageBackdrop
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                    TodayScreen(softGlassLight, QingkeNavigator(TabDest.Today), PaddingValues(bottom = 88.dp), onSync = {})
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    QingkeBottomBar(
+                        selected = TabDest.Today,
+                        backdrop = barBackdrop,
+                        floating = true,
+                        blurEnabled = true,
+                        tabs = TabDest.entries,
+                        showLabels = true,
+                        onSelect = {},
+                    )
+                }
+            }
+        }
 
         // 「今天的课」上课中材质与圆角一致性回归（单课铺满 16dp + 多课同心 10dp，覆盖柔光玻璃深浅色与壁纸轻透磨砂）
         val singleNowRow = listOf(

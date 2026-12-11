@@ -28,6 +28,7 @@ import cn.lazzyy.qingke.data.activeIn
 import cn.lazzyy.qingke.data.combineMillis
 import cn.lazzyy.qingke.data.examSortKey
 import cn.lazzyy.qingke.data.forDate
+import cn.lazzyy.qingke.data.formatSyncTermLabel
 import cn.lazzyy.qingke.data.liveTiming
 import cn.lazzyy.qingke.data.liveRefreshDelayMillis
 import cn.lazzyy.qingke.data.greeting
@@ -150,7 +151,9 @@ fun TodayScreen(
     // 来源只在「有课表但没登录」时值得说：已登录同步是常态，再挂「已同步」只是噪音。
     val source = if (!snapshot.session.loggedIn && snapshot.hasTimetable) "本地课表" else ""
     val subtitle = buildList {
-        val term = listOf(snapshot.profile.yearName, snapshot.profile.termLabel).filter { it.isNotBlank() }.joinToString(" ")
+        val term = formatSyncTermLabel(snapshot.settings.yearCode, snapshot.settings.termCode).ifBlank {
+            listOf(snapshot.profile.yearName, snapshot.profile.termLabel).filter { it.isNotBlank() }.joinToString(" ")
+        }
         if (term.isNotBlank()) add(term)
         if (snapshot.profile.campus.isNotBlank()) add(snapshot.profile.campus)
     }.joinToString(" · ")
@@ -285,13 +288,27 @@ fun TodayScreen(
                     actionText = "查看本周课表",
                     onAction = { nav.goTab(TabDest.Timetable) },
                 )
-                // 已登录却没课：多半是教务还没排课，给「重新同步」；没登录就直接带去登录。
-                snapshot.session.loggedIn -> EmptyState(
-                    title = "还没有课表",
-                    detail = "这学期暂时没拿到课程，可能是${school.jwxtName}还没排课。",
-                    actionText = "重新同步",
-                    onAction = onSync,
-                )
+                // 已登录却没课：多半是教务提前切到下学期还没排课，给「重新同步」+ 一键切换同步学年学期。
+                snapshot.session.loggedIn -> {
+                    val syncedTerm = formatSyncTermLabel(snapshot.settings.yearCode, snapshot.settings.termCode)
+                    EmptyState(
+                        title = "还没有课表",
+                        detail = if (syncedTerm.isNotBlank()) {
+                            "当前同步：$syncedTerm，${school.jwxtName}暂无课程。若同步错学期，可在下方切换学年学期。"
+                        } else {
+                            "这学期暂时没拿到课程，可能是${school.jwxtName}还没排课。"
+                        },
+                        actionText = "重新同步",
+                        onAction = onSync,
+                    )
+                    Spacer(Modifier.height(Space.s))
+                    NoticeCard(
+                        title = "切换同步学年学期",
+                        detail = if (syncedTerm.isNotBlank()) "当前：$syncedTerm，支持手动指定任意学年与学期" else "手动选择要同步的学年与学期",
+                        actionText = "去切换",
+                        onClick = { nav.openSyncTerm() },
+                    )
+                }
                 else -> EmptyState(
                     title = "还没有课表",
                     detail = "登录${school.jwxtName}后自动同步课表、考试和成绩。",

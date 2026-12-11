@@ -66,21 +66,28 @@ import cn.lazzyy.qingke.data.ResolvedSchool
 import cn.lazzyy.qingke.data.School
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.decodeImageBytes
+import cn.lazzyy.qingke.data.defaultZfTermCode
+import cn.lazzyy.qingke.data.defaultZfYearCode
 import cn.lazzyy.qingke.data.formatLongDate
 import cn.lazzyy.qingke.data.formatSync
+import cn.lazzyy.qingke.data.formatSyncTermLabel
 import cn.lazzyy.qingke.data.hasTermStart
 import cn.lazzyy.qingke.data.mondayOf
+import cn.lazzyy.qingke.data.normalizeTermCodeForSchool
 import cn.lazzyy.qingke.data.normalizedKind
 import cn.lazzyy.qingke.data.nowDateTime
+import cn.lazzyy.qingke.data.parseTermIndexOrNull
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedCareToneMode
 import cn.lazzyy.qingke.data.resolvedCurrentWeek
 import cn.lazzyy.qingke.data.resolvedRemindLead
 import cn.lazzyy.qingke.data.school
+import cn.lazzyy.qingke.data.selectableAcademicYears
 import cn.lazzyy.qingke.data.teachingWeeks
 import cn.lazzyy.qingke.data.termStartMonday
 import cn.lazzyy.qingke.data.uniqueCourses
 import cn.lazzyy.qingke.data.uniqueRooms
+import cn.lazzyy.qingke.data.usesKingosoftTermCodes
 import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
@@ -194,6 +201,7 @@ fun MineScreen(
     onToggleScheduleAdjust: (Boolean) -> Unit = {},
     onToggleRemind: (Boolean) -> Unit,
     onPickRemindLead: (Int) -> Unit,
+    onPickSyncTerm: (manual: Boolean, yearCode: String, termCode: String) -> Unit = { _, _, _ -> },
     onPickTermStart: (LocalDate) -> Unit,
     onPickWeek: (Int) -> Unit,
     onLogout: () -> Unit,
@@ -214,20 +222,38 @@ fun MineScreen(
     onPickCareTone: (String) -> Unit = {},
     onToggleTomorrowReminder: (Boolean) -> Unit = {},
 ) {
+    var pickingSyncTerm by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val semesterItemIndex = if (snapshot.session.loggedIn) 2 else 3
+    var pickingWeek by remember { mutableStateOf(false) }
+    var pickingSchool by remember { mutableStateOf(false) }
+    var pickingChannel by remember { mutableStateOf(false) }
+    // 同一时间只展开一个选择面板，和系统设置页一样。
+    fun collapsePanels() {
+        pickingSchool = false
+        pickingChannel = false
+        pickingSyncTerm = false
+        pickingDate = false
+        pickingWeek = false
+    }
     LaunchedEffect(nav.termStartRequestToken) {
         // 首次进入或保活状态下再次由「去设置开学日期」跳来时，都展开日期面板并滚入视野。
         if (nav.consumeTermStartFocus()) {
+            collapsePanels()
             pickingDate = true
             delay(120)
             listState.animateScrollToItem(semesterItemIndex)
         }
     }
-    var pickingWeek by remember { mutableStateOf(false) }
-    var pickingSchool by remember { mutableStateOf(false) }
-    var pickingChannel by remember { mutableStateOf(false) }
+    LaunchedEffect(nav.syncTermRequestToken) {
+        if (nav.consumeSyncTermFocus()) {
+            collapsePanels()
+            pickingSyncTerm = true
+            delay(120)
+            listState.animateScrollToItem(semesterItemIndex)
+        }
+    }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmSchool by remember { mutableStateOf<School?>(null) }
     var confirmGzusLogin by remember { mutableStateOf<String?>(null) }
@@ -237,13 +263,6 @@ fun MineScreen(
     val selected = remember(snapshot.settings.schoolId) { snapshot.school() }
     val school = remember(snapshot) { snapshot.resolved() }
     val hasLocalData = snapshot.session.loggedIn || snapshot.hasTimetable
-    // 同一时间只展开一个选择面板，和系统设置页一样。
-    fun collapsePanels() {
-        pickingSchool = false
-        pickingChannel = false
-        pickingDate = false
-        pickingWeek = false
-    }
     val mergedSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
     val courses = remember(mergedSlots) { uniqueCourses(mergedSlots) }
     val rooms = remember(mergedSlots) { uniqueRooms(mergedSlots) }
@@ -377,8 +396,15 @@ fun MineScreen(
             SemesterBlock(
                 snapshot = snapshot,
                 school = school,
+                busy = busy,
+                pickingSyncTerm = pickingSyncTerm,
                 pickingDate = pickingDate,
                 pickingWeek = pickingWeek,
+                onToggleSyncTerm = {
+                    val open = !pickingSyncTerm
+                    collapsePanels()
+                    pickingSyncTerm = open
+                },
                 onToggleDate = {
                     val open = !pickingDate
                     collapsePanels()
@@ -388,6 +414,10 @@ fun MineScreen(
                     val open = !pickingWeek
                     collapsePanels()
                     pickingWeek = open
+                },
+                onPickSyncTerm = { manual, yearCode, termCode ->
+                    pickingSyncTerm = false
+                    onPickSyncTerm(manual, yearCode, termCode)
                 },
                 onPickTermStart = { date ->
                     pickingDate = false
@@ -853,10 +883,14 @@ private fun GzusChannelRows(
 private fun SemesterBlock(
     snapshot: AppSnapshot,
     school: ResolvedSchool,
+    busy: Boolean,
+    pickingSyncTerm: Boolean,
     pickingDate: Boolean,
     pickingWeek: Boolean,
+    onToggleSyncTerm: () -> Unit,
     onToggleDate: () -> Unit,
     onToggleWeek: () -> Unit,
+    onPickSyncTerm: (manual: Boolean, yearCode: String, termCode: String) -> Unit,
     onPickTermStart: (LocalDate) -> Unit,
     onPickWeek: (Int) -> Unit,
 ) {
@@ -864,8 +898,28 @@ private fun SemesterBlock(
     val start = snapshot.settings.termStartMonday()
     val week = resolvedCurrentWeek(snapshot.settings, today)
     val maxWeek = maxOf(teachingWeeks(snapshot.allSlots()), snapshot.settings.weekCount, 16).coerceIn(1, 30)
+    val currentSyncTerm = formatSyncTermLabel(snapshot.settings.yearCode, snapshot.settings.termCode)
+    val syncTermSummary = when {
+        snapshot.settings.manualTermSync -> "手动 · ${currentSyncTerm.ifBlank { "未选择" }}"
+        currentSyncTerm.isNotBlank() -> "自动（当前 $currentSyncTerm）"
+        else -> "自动 · 跟随${school.jwxtName}默认"
+    }
     SmallTitle(text = "学期")
     QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+        ArrowPreference(
+            title = "同步学年学期",
+            summary = syncTermSummary,
+            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF3482FF)) },
+            onClick = onToggleSyncTerm,
+        )
+        ExpandPanel(visible = pickingSyncTerm) {
+            SyncTermPicker(
+                settings = snapshot.settings,
+                loggedIn = snapshot.session.loggedIn,
+                busy = busy,
+                onApply = onPickSyncTerm,
+            )
+        }
         ArrowPreference(
             title = "第1周周一",
             summary = start?.let { formatLongDate(it) } ?: "未设置",
@@ -898,6 +952,110 @@ private fun SemesterBlock(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SyncTermPicker(
+    settings: cn.lazzyy.qingke.data.AppSettings,
+    loggedIn: Boolean,
+    busy: Boolean,
+    onApply: (manual: Boolean, yearCode: String, termCode: String) -> Unit,
+) {
+    val today = nowDateTime().date
+    val kingosoft = settings.usesKingosoftTermCodes()
+    val years = remember(today, settings.yearCode) {
+        selectableAcademicYears(today, settings.yearCode)
+    }
+    val defaultYear = settings.yearCode.trim().toIntOrNull()
+        ?: defaultZfYearCode(today).toIntOrNull()
+        ?: today.year
+    val defaultTermIndex = parseTermIndexOrNull(settings.termCode)
+        ?: parseTermIndexOrNull(defaultZfTermCode(today))
+        ?: 1
+    var draftManual by remember(settings.manualTermSync, settings.schoolId) {
+        mutableStateOf(settings.manualTermSync)
+    }
+    var draftYear by remember(settings.yearCode, settings.schoolId) {
+        mutableStateOf(defaultYear)
+    }
+    var draftTermIndex by remember(settings.termCode, settings.schoolId) {
+        mutableStateOf(defaultTermIndex)
+    }
+    val termOptions = if (kingosoft) listOf(1, 2) else listOf(1, 2, 3)
+
+    ChoiceChipPanel(title = "选择要同步的学年与学期") {
+        ChoiceChipRow(
+            items = listOf(
+                "自动（跟随教务）" to !draftManual,
+                "手动指定" to draftManual,
+            ),
+            onPick = { idx -> draftManual = idx == 1 },
+            columns = 2,
+        )
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            "学年",
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+        )
+        years.chunked(3).forEach { row ->
+            ChoiceChipRow(
+                items = row.map { y -> "$y-${y + 1}" to (draftManual && y == draftYear) },
+                onPick = { idx ->
+                    draftYear = row[idx]
+                    draftManual = true
+                },
+                columns = 3,
+            )
+        }
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            "学期",
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+        )
+        ChoiceChipRow(
+            items = termOptions.map { t -> "第${t}学期" to (draftManual && t == draftTermIndex) },
+            onPick = { idx ->
+                draftTermIndex = termOptions[idx]
+                draftManual = true
+            },
+            columns = termOptions.size,
+        )
+        Text(
+            if (draftManual) {
+                "将锁定同步 $draftYear-${draftYear + 1} 第${draftTermIndex}学期课表与考试，不再被教务默认学期覆盖。"
+            } else {
+                "自动跟随教务当前学期；若教务提前切到尚无课表的新学期，将自动回退当前有效学期。"
+            },
+            style = MiuixTheme.textStyles.footnote1,
+            color = Tone.muted(),
+        )
+        Spacer(Modifier.height(Space.xs))
+        Button(
+            onClick = {
+                val targetYear = draftYear.toString()
+                val targetTerm = normalizeTermCodeForSchool(draftTermIndex, kingosoft)
+                onApply(draftManual, targetYear, targetTerm)
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            minHeight = ButtonHeight,
+            colors = ButtonDefaults.buttonColorsPrimary(),
+        ) {
+            Text(
+                when {
+                    busy -> "正在同步…"
+                    !loggedIn && draftManual -> "保存（登录后按此学期同步）"
+                    !loggedIn -> "恢复自动（跟随教务）"
+                    draftManual -> "保存并同步 $draftYear-${draftYear + 1} 第${draftTermIndex}学期"
+                    else -> "恢复自动并立即同步"
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

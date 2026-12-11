@@ -82,6 +82,7 @@ import cn.lazzyy.qingke.data.compactRoomName
 import cn.lazzyy.qingke.data.forDate
 import cn.lazzyy.qingke.data.formatMonthDayRange
 import cn.lazzyy.qingke.data.formatPeriod
+import cn.lazzyy.qingke.data.formatSyncTermLabel
 import cn.lazzyy.qingke.data.formatYearMonth
 import cn.lazzyy.qingke.data.hasTermStart
 import cn.lazzyy.qingke.data.isSingleAdjusted
@@ -132,6 +133,7 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -306,16 +308,28 @@ fun TimetableScreen(
                 )
             }
             Spacer(Modifier.height(Space.m))
+            val syncedTerm = formatSyncTermLabel(settings.yearCode, settings.termCode)
             EmptyState(
                 title = "还没有课表",
                 detail = when {
                     !snapshot.session.loggedIn -> "先去「我的」登录${school.jwxtName}"
+                    syncedTerm.isNotBlank() -> "当前同步：$syncedTerm。若教务提前切到空学期，可先切换同步学年学期。"
                     settings.pullToRefreshEnabled -> "点下面立即同步，也可以下拉刷新"
                     else -> "点下面立即同步课表"
                 },
                 actionText = if (snapshot.session.loggedIn) "立即同步" else "去登录",
                 onAction = { if (snapshot.session.loggedIn) onSync() else nav.goTab(TabDest.Mine) },
             )
+            if (snapshot.session.loggedIn) {
+                Spacer(Modifier.height(Space.s))
+                Button(
+                    onClick = { nav.openSyncTerm() },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    minHeight = 44.dp,
+                ) {
+                    Text("切换同步学年学期")
+                }
+            }
             Spacer(Modifier.height(Space.l))
             return
         }

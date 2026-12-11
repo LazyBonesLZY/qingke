@@ -691,6 +691,42 @@ class VisualShowcaseRenderTest {
                 TodayTimeline(rows = multiNowRows)
             }
         }
+
+        // 「同步学年学期」展开面板与空课表快捷切学期回归预览
+        val syncTermNav = QingkeNavigator(TabDest.Mine).apply { openSyncTerm() }
+        val manualTermSnap = softGlassDark.copy(
+            settings = softGlassDark.settings.copy(
+                yearCode = "2026",
+                termCode = "3",
+                manualTermSync = true,
+            ),
+        )
+        renderPreview("showcase-mine-sync-term-dark", manualTermSnap, width = 412, height = 892) {
+            MineScreen(
+                snapshot = manualTermSnap,
+                nav = syncTermNav,
+                contentPadding = PaddingValues(),
+                busy = false,
+                error = null,
+                onLogin = { _, _, _ -> },
+                onSync = {},
+                onToggleRemind = {},
+                onPickRemindLead = {},
+                onPickTermStart = {},
+                onPickWeek = {},
+                onLogout = {},
+                liveTesting = false,
+                onLiveTest = {},
+                onStopLiveTest = {},
+            )
+        }
+        val emptySyncedSnap = softGlassDark.copy(
+            slots = emptyList(),
+            settings = softGlassDark.settings.copy(yearCode = "2026", termCode = "12"),
+        )
+        renderPreview("showcase-today-empty-term-dark", emptySyncedSnap, width = 412, height = 720) {
+            TodayScreen(emptySyncedSnap, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
     }
 
     /** 模拟高反差蓝天白云+亮色人物的壁纸，检验零模糊/零遮罩下全应用卡片的磨砂与玻璃可读性。 */

@@ -121,4 +121,18 @@ class QingkeNavigator(start: TabDest = TabDest.Today) {
     fun consumeTermStartFocus(): Boolean = termStartFocus.also { termStartFocus = false }
 
     private var termStartFocus = false
+
+    /** 去「我的」并直接展开「同步学年学期」选择面板，方便空课表或跨学期时快速切换。 */
+    fun openSyncTerm() {
+        syncTermFocus = true
+        syncTermRequestToken++
+        goTab(TabDest.Mine)
+    }
+
+    var syncTermRequestToken by mutableIntStateOf(0)
+        private set
+
+    fun consumeSyncTermFocus(): Boolean = syncTermFocus.also { syncTermFocus = false }
+
+    private var syncTermFocus = false
 }

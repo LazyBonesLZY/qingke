@@ -478,6 +478,28 @@ class AppRepository(
         }
     }
 
+    /** 设置同步学年与学期：manual=true 时锁定用户选定学年学期，false 时恢复自动跟随教务并在空课表时自动回退。 */
+    fun setSyncTerm(manual: Boolean, yearCode: String = "", termCode: String = "") {
+        updateSettings { current ->
+            val kingosoft = current.usesKingosoftTermCodes()
+            if (!manual) {
+                current.copy(manualTermSync = false)
+            } else {
+                val resolvedYear = yearCode.trim().ifBlank {
+                    current.yearCode.trim().ifBlank { defaultZfYearCode() }
+                }
+                val idx = parseTermIndexOrNull(termCode) ?: parseTermIndexOrNull(current.termCode)
+                    ?: (parseTermIndexOrNull(defaultZfTermCode()) ?: 1)
+                val resolvedTerm = normalizeTermCodeForSchool(idx, kingosoft)
+                current.copy(
+                    manualTermSync = true,
+                    yearCode = resolvedYear,
+                    termCode = resolvedTerm,
+                )
+            }
+        }
+    }
+
     suspend fun sync() {
         if (!_state.value.session.loggedIn) error("还没有登录")
         withLiveSession {
@@ -526,7 +548,23 @@ class AppRepository(
             withLiveSession(probe = false) {
                 val school = stamp()
                 val calendar = portal().fetchTermCalendar()
-                commit { if (!it.sameSync(school)) it else it.copy(settings = it.settings.mergeCalendar(calendar)) }
+                commit {
+                    if (!it.sameSync(school)) {
+                        it
+                    } else if (it.settings.manualTermSync) {
+                        // 手动锁定同步学期时，仅当教务周历与已选学期一致才更新当前周/开学日，绝不覆盖已选学年学期。
+                        if (calendarMatchesTerm(calendar, it.settings.yearCode, it.settings.termCode)) {
+                            it.copy(settings = it.settings.mergeCalendar(calendar, keepTermCodes = true))
+                        } else {
+                            it
+                        }
+                    } else if (it.hasTimetable && !calendarMatchesTerm(calendar, it.settings.yearCode, it.settings.termCode)) {
+                        // 自动模式下若本地已有当前学期课表而教务提前切到下学期周历，启动静默拉周历不覆盖当前学期。
+                        it
+                    } else {
+                        it.copy(settings = it.settings.mergeCalendar(calendar))
+                    }
+                }
                 refreshLive()
             }
         } finally {
@@ -546,12 +584,20 @@ class AppRepository(
         val snap = _state.value
         val school = stamp()
         val source = portal()
+        val manualTerm = snap.settings.manualTermSync
         val calendar = activeRequest { source.fetchTermCalendar() }
             .onFailure { error -> if (isSessionLost(error.message.orEmpty())) throw error }
             .getOrNull()
-        val year = calendar?.yearCode?.ifBlank { null } ?: snap.settings.yearCode
-        val term = calendar?.termCode?.ifBlank { null } ?: snap.settings.termCode
-        val (profile, slots, practices) = source.fetchTimetable(year, term)
+        val synced = fetchTimetableForSync(
+            source = source,
+            settings = snap.settings,
+            calendar = calendar,
+        )
+        val year = synced.yearCode
+        val term = synced.termCode
+        val profile = synced.profile
+        val slots = synced.slots
+        val practices = synced.practices
         val gradeResult = activeRequest { source.fetchGrades() }
         val grades = gradeResult.getOrElse {
             if (keepGradesIfFail) snap.grades else emptyList()
@@ -568,16 +614,38 @@ class AppRepository(
         if (!_state.value.sameSync(school)) throw kotlinx.coroutines.CancellationException("Account changed")
         commit {
             if (!it.sameSync(school)) return@commit it
+            val finalYear = if (manualTerm) year else profile.yearCode.ifBlank { year }
+            val finalTerm = if (manualTerm) term else profile.termCode.ifBlank { term }
+            val calendarForSyncedTerm = calendar.takeIf { cal -> calendarMatchesTerm(cal, finalYear, finalTerm) }
+            val mergedSettings = it.settings.mergeCalendar(calendarForSyncedTerm, keepTermCodes = manualTerm)
+            val cleanedTermStart = if (
+                calendarForSyncedTerm == null &&
+                mergedSettings.termStart.isNotBlank() &&
+                !termStartMatchesTerm(mergedSettings.termStart, finalYear, finalTerm)
+            ) {
+                ""
+            } else {
+                mergedSettings.termStart
+            }
+            val finalYearName = finalYear.toIntOrNull()?.let { "$it-${it + 1}" } ?: profile.yearName
+            val finalTermLabel = parseTermIndexOrNull(finalTerm)?.let { "第${it}学期" } ?: profile.termLabel
             it.copy(
-                profile = profile.copy(studentId = studentId.ifBlank { profile.studentId }),
+                profile = profile.copy(
+                    studentId = studentId.ifBlank { profile.studentId },
+                    yearCode = finalYear,
+                    termCode = finalTerm,
+                    yearName = finalYearName,
+                    termLabel = finalTermLabel,
+                ),
                 slots = slots,
                 practices = practices,
                 grades = grades,
                 exams = exams,
                 syncWarnings = syncWarnings,
-                settings = it.settings.mergeCalendar(calendar).copy(
-                    yearCode = profile.yearCode.ifBlank { year },
-                    termCode = profile.termCode.ifBlank { term },
+                settings = mergedSettings.copy(
+                    yearCode = finalYear,
+                    termCode = finalTerm,
+                    termStart = cleanedTermStart,
                 ),
                 session = SessionState(
                     loggedIn = true,
@@ -1355,11 +1423,80 @@ fun formatRemain(minutes: Int): String = when {
     else -> "进行中"
 }
 
-private fun AppSettings.mergeCalendar(calendar: TermCalendar?): AppSettings {
+internal data class SyncedTimetableResult(
+    val yearCode: String,
+    val termCode: String,
+    val profile: StudentProfile,
+    val slots: List<LessonSlot>,
+    val practices: List<PracticeCourse>,
+    val usedFallback: Boolean = false,
+)
+
+/**
+ * 解析本次课表同步的目标学年学期并拉取课表：
+ * - manualTermSync=true 时严格按用户锁定的学年学期拉取，不回退、不被教务默认学期覆盖；
+ * - manualTermSync=false 时先按教务周历默认学期拉取，若为空课表（常见于正方提前切到尚未开课的第 2 学期）
+ *   则自动依次回退当前自然日期在读学期与上一学期，避免同步出空课表。
+ */
+internal suspend fun fetchTimetableForSync(
+    source: SchoolPortal,
+    settings: AppSettings,
+    calendar: TermCalendar?,
+    today: kotlinx.datetime.LocalDate = nowDateTime().date,
+): SyncedTimetableResult {
+    val manualTerm = settings.manualTermSync
+    val kingosoft = settings.usesKingosoftTermCodes()
+    val defaultTerm = normalizeTermCodeForSchool(parseTermIndexOrNull(defaultZfTermCode(today)) ?: 1, kingosoft)
+    var year = if (manualTerm) {
+        settings.yearCode.ifBlank { defaultZfYearCode(today) }
+    } else {
+        calendar?.yearCode?.ifBlank { null } ?: settings.yearCode.ifBlank { defaultZfYearCode(today) }
+    }
+    var term = if (manualTerm) {
+        settings.termCode.ifBlank { defaultTerm }
+    } else {
+        calendar?.termCode?.ifBlank { null } ?: settings.termCode.ifBlank { defaultTerm }
+    }
+    val primaryResult = activeRequest { source.fetchTimetable(year, term) }
+    var fetched = primaryResult.getOrNull()
+    val primaryFailure = primaryResult.exceptionOrNull()
+    if (primaryFailure != null && (manualTerm || isSessionLost(primaryFailure.message.orEmpty()) || isTransientNetwork(primaryFailure))) {
+        throw primaryFailure
+    }
+    var usedFallback = false
+    if (!manualTerm && (fetched == null || (fetched.second.isEmpty() && fetched.third.isEmpty()))) {
+        for ((fbYear, fbTerm) in fallbackSyncTerms(year, term, kingosoft, today)) {
+            val candidate = activeRequest { source.fetchTimetable(fbYear, fbTerm) }
+                .onFailure { err -> if (isSessionLost(err.message.orEmpty())) throw err }
+                .getOrNull()
+            if (candidate != null && (candidate.second.isNotEmpty() || candidate.third.isNotEmpty())) {
+                fetched = candidate
+                year = fbYear
+                term = fbTerm
+                usedFallback = true
+                break
+            }
+        }
+    }
+    val (profile, slots, practices) = fetched ?: throw (primaryFailure ?: IllegalStateException("这一学期还没有课表"))
+    return SyncedTimetableResult(
+        yearCode = year,
+        termCode = term,
+        profile = profile,
+        slots = slots,
+        practices = practices,
+        usedFallback = usedFallback,
+    )
+}
+
+private fun AppSettings.mergeCalendar(
+    calendar: TermCalendar?,
+    keepTermCodes: Boolean = false,
+): AppSettings {
     if (calendar == null) return this
     return copy(
-        yearCode = calendar.yearCode.ifBlank { yearCode },
-        termCode = calendar.termCode.ifBlank { termCode },
+        yearCode = if (keepTermCodes) yearCode else calendar.yearCode.ifBlank { yearCode },
+        termCode = if (keepTermCodes) termCode else calendar.termCode.ifBlank { termCode },
         currentWeek = calendar.currentWeek.takeIf { it > 0 } ?: currentWeek,
         // 教务只给了「当前第几周」没给开学日时，按今天倒推开学周一：
         // 沿用本地旧值的话，新学期还按上学期的开学日算周次，或者周次永远停在同步那天。

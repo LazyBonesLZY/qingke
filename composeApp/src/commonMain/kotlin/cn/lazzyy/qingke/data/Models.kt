@@ -159,12 +159,120 @@ const val GZUS_AREA_GUANGZHOU = "81"
 const val UTILITY_LOW_POWER = 10.0
 const val UTILITY_LOW_WATER = 1.0
 
-/** 正方学年代码：9 月到次年 1 月是上学期（xqm=3），2 月到 7 月是下学期（xqm=12）。 */
+/** 正方学年代码：8 月到次年 1 月是上学期（xqm=3），2 月到 7 月是下学期（xqm=12）。 */
 fun defaultZfYearCode(today: LocalDate = nowDateTime().date): String =
     (if (today.monthNumber >= 8) today.year else today.year - 1).toString()
 
 fun defaultZfTermCode(today: LocalDate = nowDateTime().date): String =
     if (today.monthNumber >= 8 || today.monthNumber <= 1) "3" else "12"
+
+/** 将学期序号（1/2/3）转换为当前教务系统对应的学期代码（正方 3/12/16，强智 1/2）。 */
+fun normalizeTermCodeForSchool(termIndex: Int, kingosoft: Boolean): String = when {
+    kingosoft -> when (termIndex) {
+        2 -> "2"
+        3 -> "3"
+        else -> "1"
+    }
+    else -> when (termIndex) {
+        2 -> "12"
+        3 -> "16"
+        else -> "3"
+    }
+}
+
+/** 识别正方（3/12/16）或强智（1/2/3）学期代码对应的学期序号（1/2/3），空或非法返回 null。 */
+fun parseTermIndexOrNull(termCode: String): Int? = when (termCode.trim()) {
+    "3", "1" -> 1
+    "12", "2" -> 2
+    "16" -> 3
+    else -> null
+}
+
+/** 格式化展示学年学期（如 2026 + 3 → "2026-2027 第1学期"）。 */
+fun formatSyncTermLabel(yearCode: String, termCode: String): String {
+    val start = yearCode.trim().toIntOrNull() ?: return ""
+    val idx = parseTermIndexOrNull(termCode) ?: return "$start-${start + 1}"
+    return "$start-${start + 1} 第${idx}学期"
+}
+
+/** 生成可供用户手动选择的学年起始年份列表（按年份倒序，覆盖过去 4 年到下 1 年）。 */
+fun selectableAcademicYears(
+    today: LocalDate = nowDateTime().date,
+    currentYearCode: String = "",
+): List<Int> {
+    val base = defaultZfYearCode(today).toIntOrNull() ?: today.year
+    val years = ((base - 4)..(base + 1)).toMutableSet()
+    currentYearCode.trim().toIntOrNull()?.takeIf { it in 2015..2040 }?.let { years += it }
+    return years.sortedDescending()
+}
+
+/** 判断本地保存的开学周一日期是否落在目标学年学期的合理月份窗口内，防止错位学期的开学日误报「学期未开始」。 */
+fun termStartMatchesTerm(termStart: String, yearCode: String, termCode: String): Boolean {
+    val date = runCatching { LocalDate.parse(termStart.trim()) }.getOrNull() ?: return true
+    val startYear = yearCode.trim().toIntOrNull() ?: return true
+    val idx = parseTermIndexOrNull(termCode) ?: return true
+    return when (idx) {
+        1 -> date.year == startYear && date.monthNumber in 7..11
+        2 -> date.year == startYear + 1 && date.monthNumber in 1..5
+        3 -> date.year == startYear + 1 && date.monthNumber in 5..8
+        else -> true
+    }
+}
+
+/** 判断教务周历返回的学年学期是否与目标同步学年学期一致。 */
+fun calendarMatchesTerm(calendar: TermCalendar?, yearCode: String, termCode: String): Boolean {
+    if (calendar == null) return false
+    val calY = calendar.yearCode.trim()
+    val targetY = yearCode.trim()
+    if (calY.isBlank() || targetY.isBlank()) return true
+    if (calY != targetY) return false
+    val calIdx = parseTermIndexOrNull(calendar.termCode)
+    val targetIdx = parseTermIndexOrNull(termCode)
+    if (calIdx == null || targetIdx == null) return true
+    return calIdx == targetIdx
+}
+
+/**
+ * 自动模式下当教务默认学期返回空课表（常见于正方提前切到尚未开课的第 2 学期）时，
+ * 按优先级生成回退尝试列表：先试按当前日期推算的真实学期，再试紧邻的上一学期。
+ */
+fun fallbackSyncTerms(
+    requestedYear: String,
+    requestedTerm: String,
+    kingosoft: Boolean,
+    today: LocalDate = nowDateTime().date,
+): List<Pair<String, String>> {
+    val reqYear = requestedYear.trim().toIntOrNull()
+    val reqIdx = parseTermIndexOrNull(requestedTerm)
+    val candidates = mutableListOf<Pair<String, String>>()
+
+    fun addCandidate(year: Int, termIndex: Int) {
+        val y = year.toString()
+        val t = normalizeTermCodeForSchool(termIndex, kingosoft)
+        if (reqYear == year && reqIdx == termIndex) return
+        if (candidates.none { it.first == y && parseTermIndexOrNull(it.second) == termIndex }) {
+            candidates += y to t
+        }
+    }
+
+    // 1. 优先尝试当前自然日期对应的真实在读学期（如 12 月默认第 1 学期，而非提前切换的第 2 学期）
+    val todayYear = defaultZfYearCode(today).toIntOrNull() ?: today.year
+    val todayIdx = parseTermIndexOrNull(defaultZfTermCode(today)) ?: 1
+    addCandidate(todayYear, todayIdx)
+
+    // 2. 再尝试紧邻的上一学期
+    if (reqYear != null && reqIdx != null) {
+        when (reqIdx) {
+            3 -> {
+                addCandidate(reqYear, 2)
+                addCandidate(reqYear, 1)
+            }
+            2 -> addCandidate(reqYear, 1)
+            else -> addCandidate(reqYear - 1, 2)
+        }
+    }
+    return candidates.take(2)
+}
 
 @Serializable
 data class AppSettings(
@@ -256,6 +364,8 @@ data class AppSettings(
     val periodTimeOverrides: Map<String, String> = emptyMap(),
     val yearCode: String = defaultZfYearCode(),
     val termCode: String = defaultZfTermCode(),
+    /** 是否由用户手动锁定同步学年与学期；关闭时跟随教务默认并在空课表时自动回退当前有效学期。 */
+    val manualTermSync: Boolean = false,
     val currentWeek: Int = 1,
     val termStart: String = "",
     val weekCount: Int = 0,
@@ -351,6 +461,12 @@ fun CustomJwxt.originClean(): String {
  * 换学校时保留所有个人偏好，只清掉跟原学校教务绑在一起的东西：
  * 学年学期、周历、选课队列。课表缩写和调课留着，换回去还能用。
  */
+fun AppSettings.usesKingosoftTermCodes(): Boolean {
+    val s = school()
+    return s == School.Zhku || s == School.Gdsty || s == School.Zsc ||
+        (s == School.Custom && customJwxt.normalizedKind() == "kingosoft")
+}
+
 fun AppSettings.forSchool(school: School): AppSettings {
     val kingosoft = school == School.Zhku || school == School.Gdsty || school == School.Zsc ||
         (school == School.Custom && customJwxt.normalizedKind() == "kingosoft")
@@ -358,6 +474,7 @@ fun AppSettings.forSchool(school: School): AppSettings {
         schoolId = school.id,
         yearCode = if (kingosoft) "" else defaultZfYearCode(),
         termCode = if (kingosoft) "" else defaultZfTermCode(),
+        manualTermSync = false,
         currentWeek = 1,
         termStart = "",
         weekCount = 0,

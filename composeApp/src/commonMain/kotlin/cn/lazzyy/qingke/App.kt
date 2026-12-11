@@ -80,6 +80,7 @@ import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.cancelLiveClass
 import cn.lazzyy.qingke.data.copyToClipboard
 import cn.lazzyy.qingke.data.bestGradeForCourse
+import cn.lazzyy.qingke.data.formatSyncTermLabel
 import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.openUrl
@@ -512,7 +513,16 @@ fun App() {
                     {
                         runJob {
                             repo.sync()
-                            toast("已同步")
+                            val after = repo.state.value
+                            val syncedLabel = formatSyncTermLabel(after.settings.yearCode, after.settings.termCode)
+                            toast(
+                                when {
+                                    after.slots.isEmpty() && syncedLabel.isNotBlank() ->
+                                        "$syncedLabel 暂无课表，可换学期重试"
+                                    syncedLabel.isNotBlank() -> "已同步 $syncedLabel"
+                                    else -> "已同步"
+                                },
+                            )
                         }
                     }
                 }
@@ -624,9 +634,13 @@ fun App() {
                                     repo.loginAndSync(id, pwd, code, captcha?.id.orEmpty())
                                     firstLogin = false
                                     val after = repo.state.value
+                                    val syncedLabel = formatSyncTermLabel(after.settings.yearCode, after.settings.termCode)
                                     toast(
                                         when {
+                                            after.slots.isEmpty() && syncedLabel.isNotBlank() ->
+                                                "已登录，$syncedLabel 暂无课表，可切换学期"
                                             after.slots.isEmpty() -> "已登录，本学期暂无课表"
+                                            syncedLabel.isNotBlank() -> "已同步 $syncedLabel"
                                             after.profile.yearName.isNotBlank() -> "已同步 ${after.profile.yearName}"
                                             else -> "已登录并同步"
                                         },
@@ -676,6 +690,33 @@ fun App() {
                             onPickRemindLead = { minutes ->
                                 repo.updateSettings { it.copy(remindLeadMinutes = minutes) }
                                 repo.refreshLive()
+                            },
+                            onPickSyncTerm = { manual, yearCode, termCode ->
+                                repo.setSyncTerm(manual, yearCode, termCode)
+                                val chosen = formatSyncTermLabel(
+                                    repo.state.value.settings.yearCode,
+                                    repo.state.value.settings.termCode,
+                                )
+                                if (snapshot.session.loggedIn) {
+                                    runJob(action = "同步") {
+                                        repo.sync()
+                                        val after = repo.state.value
+                                        val syncedLabel = formatSyncTermLabel(after.settings.yearCode, after.settings.termCode)
+                                        toast(
+                                            when {
+                                                after.slots.isEmpty() && syncedLabel.isNotBlank() ->
+                                                    "$syncedLabel 暂无课表，可换学期重试"
+                                                syncedLabel.isNotBlank() -> "已同步 $syncedLabel"
+                                                else -> "已同步"
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    toast(
+                                        if (manual && chosen.isNotBlank()) "已设为同步 $chosen"
+                                        else "已恢复自动同步学期",
+                                    )
+                                }
                             },
                             onPickTermStart = { date ->
                                 val monday = mondayOf(date)

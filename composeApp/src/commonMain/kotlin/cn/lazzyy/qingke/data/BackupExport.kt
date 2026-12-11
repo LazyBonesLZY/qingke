@@ -40,6 +40,7 @@ data class QingkeBackupV1(
 data class BackupSettings(
     val yearCode: String = defaultZfYearCode(),
     val termCode: String = defaultZfTermCode(),
+    val manualTermSync: Boolean = false,
     val currentWeek: Int = 1,
     val termStart: String = "",
     val weekCount: Int = 0,
@@ -124,6 +125,7 @@ fun AppSnapshot.toBackupV1(nowMillis: Long = Clock.System.now().toEpochMilliseco
         settings = BackupSettings(
             yearCode = settings.yearCode,
             termCode = settings.termCode,
+            manualTermSync = settings.manualTermSync,
             currentWeek = settings.currentWeek,
             termStart = settings.termStart,
             weekCount = settings.weekCount,
@@ -234,6 +236,7 @@ fun applyBackup(
         schoolId = validSchoolId,
         yearCode = bs.yearCode,
         termCode = bs.termCode,
+        manualTermSync = bs.manualTermSync,
         currentWeek = bs.currentWeek.coerceIn(1, 30),
         termStart = bs.termStart,
         weekCount = bs.weekCount.coerceIn(0, 30),

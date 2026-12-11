@@ -2,8 +2,8 @@ package cn.lazzyy.qingke
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,8 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,6 +99,7 @@ import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.QingkePullRefresh
@@ -179,7 +178,6 @@ fun App() {
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val requests = remember(scope) { LatestRequests(scope) }
-        val liveTick by repo.liveTick.collectAsState()
         val tabStates = rememberSaveableStateHolder()
         var noticeLoading by remember { mutableStateOf(emptySet<String>()) }
         var calendarDay by remember { mutableStateOf(nowDateTime().date) }
@@ -423,59 +421,19 @@ fun App() {
             }
         }
 
-        LaunchedEffect(
-            snapshot.settings.remindBeforeClass, snapshot.settings.remindLeadMinutes,
-            snapshot.settings.liveCountdownEnabled, snapshot.settings.liveChipMode,
-            snapshot.settings.liveStyleMode,
-            snapshot.settings.liveDuringClass, snapshot.settings.liveDuringClassLeadMinutes,
-            snapshot.settings.classQuietEnabled,
-            snapshot.settings.classQuietMode, snapshot.settings.classQuietDnd,
-            snapshot.settings.classQuietTotalDnd,
-            snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.customSlots, snapshot.settings.currentWeek,
-            snapshot.settings.termStart, snapshot.settings.periodTimeOverrides,
-            snapshot.settings.schoolId, snapshot.settings.customJwxt,
-            snapshot.settings.courseAliases, snapshot.settings.roomAliases,
-            snapshot.profile.periodTimes, snapshot.settings.scheduleShifts,
-            snapshot.settings.courseAdjustments, snapshot.settings.holidaySkipClasses, snapshot.holidays,
-            snapshot.settings.autoPullScheduleAdjust, snapshot.scheduleAdjust, calendarDay, liveTick, liveResumeTick,
-        ) {
-            if (snapshot.settings.remindBeforeClass && snapshot.settings.liveCountdownEnabled) {
-                requestLiveUpdatePermission()
-            }
-            while (isActive) {
-                repo.refreshLive()
-                val testing = repo.hasLiveTest()
-                val liveActive = snapshot.settings.liveCountdownEnabled &&
-                    (snapshot.settings.remindBeforeClass || testing)
-                val quietActive = snapshot.settings.classQuietEnabled
-                if (!liveActive && !quietActive) {
-                    cancelLiveClass()
-                    break
-                }
-                // 有通知按剩余分钟刷新；无通知也不越过下一节的提醒点或上下课静音边界。
-                delay(repo.liveRefreshDelayMs())
-            }
-        }
+        LiveNotificationEffect(
+            repo = repo,
+            snapshot = snapshot,
+            calendarDay = calendarDay,
+            liveResumeTick = liveResumeTick,
+        )
 
         // 在非默认页按返回先回默认首页，再按才退出，不至于一按就把应用关掉。
-        QingkeBackHandler(enabled = nav.canPop || nav.tab != homeTab) {
-            if (!nav.pop()) nav.goTab(homeTab)
-        }
+        AppBackHandler(nav = nav, homeTab = homeTab)
 
-        var heldRoute by remember { mutableStateOf<Route?>(null) }
-        SideEffect {
-            if (nav.canPop) heldRoute = nav.current
-        }
-        val overlay = if (nav.canPop) nav.current else heldRoute
         val stackProgress = remember { Animatable(0f) }
-        LaunchedEffect(nav.canPop) {
-            stackProgress.animateTo(
-                if (nav.canPop) 1f else 0f,
-                spring(dampingRatio = 0.86f, stiffness = 380f),
-            )
-            if (!nav.canPop) heldRoute = null
-        }
         var pageWidthPx by remember { mutableFloatStateOf(1f) }
+        val showToast: (String) -> Unit = remember(scope, snackbar) { { msg -> toast(msg) } }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // 宽屏判定必须用**未缩放**的尺寸。QingkeTheme 把 density 乘了 uiScale，
@@ -493,8 +451,8 @@ fun App() {
             val onSelectTab: (TabDest) -> Unit = remember(nav) { { nav.goTab(it) } }
             Row(Modifier.fillMaxSize()) {
             if (wide) {
-                QingkeSideRail(
-                    selected = nav.tab,
+                SideRailSlot(
+                    nav = nav,
                     tabs = visibleTabs,
                     showLabels = snapshot.settings.bottomBarShowLabels,
                     onSelect = onSelectTab,
@@ -507,23 +465,19 @@ fun App() {
                     .onSizeChanged { pageWidthPx = it.width.toFloat().coerceAtLeast(1f) },
             ) {
         // The bar samples the root background plus page content, never the Scaffold/bar itself.
+        OccludableMainLayer(
+            nav = nav,
+            stackProgress = stackProgress,
+            pageWidthPx = { pageWidthPx },
+        ) {
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val p = stackProgress.value
-                    translationX = -p * pageWidthPx * 0.25f
-                    alpha = 1f - 0.1f * p
-                }
-                .then(
-                    if (nav.canPop) Modifier.clearAndSetSemantics {} else Modifier,
-                ),
+            modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             bottomBar = {
                 if (!wide) {
                     CompositionLocalProvider(LocalQingkeFloatingBar provides snapshot.settings.floatingBottomBar) {
-                        QingkeBottomBar(
-                            selected = nav.tab,
+                        BottomBarSlot(
+                            nav = nav,
                             backdrop = barBackdrop,
                             floating = snapshot.settings.floatingBottomBar,
                             blurEnabled = snapshot.settings.blurEnabled,
@@ -534,9 +488,7 @@ fun App() {
                     }
                 }
             },
-            snackbarHost = {
-                if (overlay == null) SnackbarHost(state = snackbar)
-            },
+            snackbarHost = { MainSnackbarSlot(nav = nav, snackbar = snackbar) },
         ) { padding ->
             val mainGlassBackdrop = if (snapshot.settings.blurEnabled) {
                 if (!wide) barBackdrop else backdrop
@@ -577,9 +529,9 @@ fun App() {
                 val onWeekendToggle: (Boolean, Boolean) -> Unit = remember(repo) {
                     { show, smart -> repo.updateSettings { it.copy(showWeekend = show, smartWeekend = smart) } }
                 }
-                // 懒挂载保活切页：首次访问才挂载，切走后保留组合与滚动/分页状态，切回零冷构建卡顿。
+                // 懒挂载保活切页：通过 lambda 延迟读取 nav.tab，切 Tab 不触发 App() 及隐藏页重组。
                 KeepAliveTabHost(
-                    activeTab = nav.tab,
+                    activeTabProvider = { nav.tab },
                     visibleTabs = visibleTabs,
                 ) { tab ->
                 tabStates.SaveableStateProvider(tab.name) {
@@ -614,7 +566,7 @@ fun App() {
                         }
                         }
                         TabDest.CampusNet -> QingkeWideFrame {
-                            CampusNetScreen(contentPadding = padding, onToast = ::toast)
+                            CampusNetScreen(contentPadding = padding, onToast = showToast)
                         }
                         TabDest.Mine -> QingkeWideFrame {
                         MineScreen(
@@ -805,7 +757,7 @@ fun App() {
                                 )
                             },
                             onOpenDriveUpdate = { openUrl(DRIVE_UPDATE_URL) },
-                            liveTesting = remember(liveTick) { repo.hasLiveTest() },
+                            liveTesting = rememberLiveTesting(repo),
                             onLiveTest = { toast(repo.startLiveTest()) },
                             onStopLiveTest = {
                                 repo.stopLiveTest()
@@ -838,73 +790,15 @@ fun App() {
             }
             }
         }
-            overlay?.let { dest ->
-                val overlaySurfaceBackdrop = rememberQingkeBackdrop()
-                val overlayContentBackdrop = rememberQingkeBackdrop()
-                val overlayGlassBackdrop = rememberCombinedBackdrop(overlaySurfaceBackdrop, overlayContentBackdrop)
-                val activeOverlayBackdrop = if (snapshot.settings.blurEnabled) overlayGlassBackdrop else null
-                val wallpaperSpec = LocalQingkeWallpaperSpec.current
-                val opaqueSurface = LocalQingkeOpaqueSurface.current
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = (1f - stackProgress.value) * pageWidthPx
-                        }
-                        // 拦截未命中的触摸事件，防止二级页空白区域误点穿到底层主页面与底栏。
-                        .pointerInput(Unit) {},
-                ) {
-                    // 不透明覆层底：纯色模式下用原始不透明表面色，壁纸模式下重绘同一壁纸+模糊+遮罩，
-                    // 彻底遮挡底层主页面与底栏，杜绝壁纸模式下二级页透底重影。
-                    QingkeBackgroundLayer(
-                        spec = wallpaperSpec,
-                        fallbackSurface = opaqueSurface,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (snapshot.settings.blurEnabled) Modifier.qingkeLayer(overlaySurfaceBackdrop)
-                                else Modifier,
-                            ),
-                    )
-                    CompositionLocalProvider(
-                        LocalQingkeSurfaceBackdrop provides if (snapshot.settings.blurEnabled) overlaySurfaceBackdrop else null,
-                        LocalQingkeGlassBackdrop provides activeOverlayBackdrop,
-                    ) {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        containerColor = Color.Transparent,
-                        contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
-                        snackbarHost = { SnackbarHost(state = snackbar) },
-                        topBar = {
-                            GlassTopAppBar(
-                                title = routeTitle(dest),
-                                expandable = false,
-                                progressiveBlur = snapshot.settings.blurEnabled,
-                                backdrop = activeOverlayBackdrop,
-                                navigationIcon = {
-                                    GlassIconButton(
-                                        onClick = { nav.pop() },
-                                        inheritTopBarMaterial = true,
-                                    ) {
-                                        DirectionalSymbolIcon(
-                                            symbol = MiuixIcons.Symbol.Back,
-                                            contentDescription = "返回",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                        )
-                                    }
-                                },
-                            )
-                        },
-                    ) { padding ->
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .then(
-                                    if (snapshot.settings.blurEnabled) Modifier.qingkeLayer(overlayContentBackdrop)
-                                    else Modifier,
-                                )
-                                .imePadding(),
-                        ) {
+        }
+            // 将二级页栈的 nav.canPop / heldRoute / overlay 读取隔离开，推入或退回二级页绝不触发主 Tab 重组。
+            OverlayStackLayer(
+                nav = nav,
+                stackProgress = stackProgress,
+                pageWidthPx = { pageWidthPx },
+                blurEnabled = snapshot.settings.blurEnabled,
+                snackbar = snackbar,
+            ) { dest, padding ->
                     QingkeWideFrame {
                     AnimatedContent(
                         targetState = dest,
@@ -915,11 +809,11 @@ fun App() {
                             when {
                                 targetState.transition == Transition.Fade -> fadeIn() togetherWith fadeOut()
                                 back ->
-                                    (slideInHorizontally(StackSpring) { -it / 4 } + fadeIn()) togetherWith
-                                        (slideOutHorizontally(StackSpring) { it } + fadeOut())
+                                    slideInHorizontally(StackSpring) { -it / 4 } togetherWith
+                                        slideOutHorizontally(StackSpring) { it }
                                 else ->
-                                    (slideInHorizontally(StackSpring) { it } + fadeIn()) togetherWith
-                                        (slideOutHorizontally(StackSpring) { -it / 4 } + fadeOut())
+                                    slideInHorizontally(StackSpring) { it } togetherWith
+                                        slideOutHorizontally(StackSpring) { -it / 4 }
                             }
                         },
                         label = "qingke-stack",
@@ -1315,7 +1209,7 @@ fun App() {
                             is Route.LiveSettings -> LiveSettingsScreen(
                                 snapshot = snapshot,
                                 contentPadding = padding,
-                                liveTesting = remember(liveTick) { repo.hasLiveTest() },
+                                liveTesting = rememberLiveTesting(repo),
                                 onToggleRemind = { on ->
                                     repo.updateSettings { it.copy(remindBeforeClass = on) }
                                     if (on) {
@@ -1383,10 +1277,6 @@ fun App() {
                         }
                     }
                     }
-                    }
-                    }
-                    }
-                }
             }
         }
             }
@@ -1395,8 +1285,240 @@ fun App() {
     }
 }
 
+/** 独立收集实况刷新 tick，防止后台通知刷新触发整个 App UI 树重组。 */
+@Composable
+private fun rememberLiveTesting(repo: AppRepository): Boolean {
+    val liveTick by repo.liveTick.collectAsState()
+    return remember(repo, liveTick) { repo.hasLiveTest() }
+}
+
+@Composable
+private fun LiveNotificationEffect(
+    repo: AppRepository,
+    snapshot: cn.lazzyy.qingke.data.AppSnapshot,
+    calendarDay: kotlinx.datetime.LocalDate,
+    liveResumeTick: Int,
+) {
+    val liveTick by repo.liveTick.collectAsState()
+    LaunchedEffect(
+        snapshot.settings.remindBeforeClass, snapshot.settings.remindLeadMinutes,
+        snapshot.settings.liveCountdownEnabled, snapshot.settings.liveChipMode,
+        snapshot.settings.liveStyleMode,
+        snapshot.settings.liveDuringClass, snapshot.settings.liveDuringClassLeadMinutes,
+        snapshot.settings.classQuietEnabled,
+        snapshot.settings.classQuietMode, snapshot.settings.classQuietDnd,
+        snapshot.settings.classQuietTotalDnd,
+        snapshot.settings.classQuietMuteMedia, snapshot.slots, snapshot.settings.customSlots, snapshot.settings.currentWeek,
+        snapshot.settings.termStart, snapshot.settings.periodTimeOverrides,
+        snapshot.settings.schoolId, snapshot.settings.customJwxt,
+        snapshot.settings.courseAliases, snapshot.settings.roomAliases,
+        snapshot.profile.periodTimes, snapshot.settings.scheduleShifts,
+        snapshot.settings.courseAdjustments, snapshot.settings.holidaySkipClasses, snapshot.holidays,
+        snapshot.settings.autoPullScheduleAdjust, snapshot.scheduleAdjust, calendarDay, liveTick, liveResumeTick,
+    ) {
+        if (snapshot.settings.remindBeforeClass && snapshot.settings.liveCountdownEnabled) {
+            requestLiveUpdatePermission()
+        }
+        while (isActive) {
+            repo.refreshLive()
+            val testing = repo.hasLiveTest()
+            val liveActive = snapshot.settings.liveCountdownEnabled &&
+                (snapshot.settings.remindBeforeClass || testing)
+            val quietActive = snapshot.settings.classQuietEnabled
+            if (!liveActive && !quietActive) {
+                cancelLiveClass()
+                break
+            }
+            // 有通知按剩余分钟刷新；无通知也不越过下一节的提醒点或上下课静音边界。
+            delay(repo.liveRefreshDelayMs())
+        }
+    }
+}
+
+@Composable
+private fun AppBackHandler(nav: QingkeNavigator, homeTab: TabDest) {
+    QingkeBackHandler(enabled = nav.canPop || nav.tab != homeTab) {
+        if (!nav.pop()) nav.goTab(homeTab)
+    }
+}
+
+@Composable
+private fun SideRailSlot(
+    nav: QingkeNavigator,
+    tabs: List<TabDest>,
+    showLabels: Boolean,
+    onSelect: (TabDest) -> Unit,
+) {
+    QingkeSideRail(
+        selected = nav.tab,
+        tabs = tabs,
+        showLabels = showLabels,
+        onSelect = onSelect,
+    )
+}
+
+@Composable
+private fun BottomBarSlot(
+    nav: QingkeNavigator,
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop,
+    floating: Boolean,
+    blurEnabled: Boolean,
+    tabs: List<TabDest>,
+    showLabels: Boolean,
+    onSelect: (TabDest) -> Unit,
+) {
+    QingkeBottomBar(
+        selected = nav.tab,
+        backdrop = backdrop,
+        floating = floating,
+        blurEnabled = blurEnabled,
+        tabs = tabs,
+        showLabels = showLabels,
+        onSelect = onSelect,
+    )
+}
+
+@Composable
+private fun MainSnackbarSlot(nav: QingkeNavigator, snackbar: SnackbarHostState) {
+    if (!nav.canPop) SnackbarHost(state = snackbar)
+}
+
+/**
+ * 主界面遮挡裁剪层：
+ * - 二级页推入动画期间在 draw 阶段通过 graphicsLayer 平移，零重组；
+ * - 二级页完全盖住屏幕（stackProgress == 1f）后跳过主 Scaffold 与底栏的测量/绘制/模糊采样，
+ *   保留组合与滚动状态的同时将二级页帧耗减半。
+ */
+@Composable
+private fun OccludableMainLayer(
+    nav: QingkeNavigator,
+    stackProgress: Animatable<Float, AnimationVector1D>,
+    pageWidthPx: () -> Float,
+    content: @Composable () -> Unit,
+) {
+    val fullyOccluded by remember(nav, stackProgress) {
+        derivedStateOf { nav.canPop && stackProgress.value >= 0.999f }
+    }
+    val semanticsHidden by remember(nav) { derivedStateOf { nav.canPop } }
+    Layout(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = stackProgress.value
+                translationX = -p * pageWidthPx() * 0.25f
+            }
+            .then(if (semanticsHidden) Modifier.clearAndSetSemantics {} else Modifier),
+        content = content,
+    ) { measurables, constraints ->
+        if (fullyOccluded) {
+            layout(constraints.maxWidth, constraints.maxHeight) {}
+        } else {
+            val placeable = measurables.firstOrNull()?.measure(constraints)
+            layout(placeable?.width ?: constraints.minWidth, placeable?.height ?: constraints.minHeight) {
+                placeable?.placeRelative(0, 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayStackLayer(
+    nav: QingkeNavigator,
+    stackProgress: Animatable<Float, AnimationVector1D>,
+    pageWidthPx: () -> Float,
+    blurEnabled: Boolean,
+    snackbar: SnackbarHostState,
+    content: @Composable (Route, PaddingValues) -> Unit,
+) {
+    var heldRoute by remember { mutableStateOf<Route?>(null) }
+    val canPop = nav.canPop
+    val currentRoute = if (canPop) nav.current else null
+    SideEffect {
+        if (currentRoute != null) heldRoute = currentRoute
+    }
+    LaunchedEffect(canPop) {
+        stackProgress.animateTo(
+            if (canPop) 1f else 0f,
+            spring(dampingRatio = 0.92f, stiffness = 520f),
+        )
+        if (!canPop) heldRoute = null
+    }
+    val overlay = currentRoute ?: heldRoute ?: return
+    val overlaySurfaceBackdrop = rememberQingkeBackdrop()
+    val overlayContentBackdrop = rememberQingkeBackdrop()
+    val overlayGlassBackdrop = rememberCombinedBackdrop(overlaySurfaceBackdrop, overlayContentBackdrop)
+    val activeOverlayBackdrop = if (blurEnabled) overlayGlassBackdrop else null
+    val wallpaperSpec = LocalQingkeWallpaperSpec.current
+    val opaqueSurface = LocalQingkeOpaqueSurface.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationX = (1f - stackProgress.value) * pageWidthPx()
+            }
+            // 拦截未命中的触摸事件，防止二级页空白区域误点穿到底层主页面与底栏。
+            .pointerInput(Unit) {},
+    ) {
+        // 不透明覆层底：纯色模式下用原始不透明表面色，壁纸模式下重绘同一壁纸+模糊+遮罩，
+        // 彻底遮挡底层主页面与底栏，杜绝壁纸模式下二级页透底重影。
+        QingkeBackgroundLayer(
+            spec = wallpaperSpec,
+            fallbackSurface = opaqueSurface,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (blurEnabled) Modifier.qingkeLayer(overlaySurfaceBackdrop)
+                    else Modifier,
+                ),
+        )
+        CompositionLocalProvider(
+            LocalQingkeSurfaceBackdrop provides if (blurEnabled) overlaySurfaceBackdrop else null,
+            LocalQingkeGlassBackdrop provides activeOverlayBackdrop,
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
+                snackbarHost = { SnackbarHost(state = snackbar) },
+                topBar = {
+                    GlassTopAppBar(
+                        title = routeTitle(overlay),
+                        expandable = false,
+                        progressiveBlur = blurEnabled,
+                        backdrop = activeOverlayBackdrop,
+                        navigationIcon = {
+                            GlassIconButton(
+                                onClick = { nav.pop() },
+                                inheritTopBarMaterial = true,
+                            ) {
+                                DirectionalSymbolIcon(
+                                    symbol = MiuixIcons.Symbol.Back,
+                                    contentDescription = "返回",
+                                    tint = MiuixTheme.colorScheme.onBackground,
+                                )
+                            }
+                        },
+                    )
+                },
+            ) { padding ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (blurEnabled) Modifier.qingkeLayer(overlayContentBackdrop)
+                            else Modifier,
+                        )
+                        .imePadding(),
+                ) {
+                    content(overlay, padding)
+                }
+            }
+        }
+    }
+}
+
 /** 二级页推入 / 退回的弹簧，和整层推入的 stackProgress 同参数。 */
-private val StackSpring = spring<IntOffset>(dampingRatio = 0.86f, stiffness = 380f)
+private val StackSpring = spring<IntOffset>(dampingRatio = 0.92f, stiffness = 520f)
 
 private fun routeTitle(route: Route): String = when (route) {
     is Route.Course -> "课程详情"
@@ -1423,16 +1545,18 @@ private fun routeTitle(route: Route): String = when (route) {
 /**
  * 懒挂载保活切页容器：
  * - 首次访问某个 tab 时才挂载，不拖慢冷启动；
- * - 切走后保留 Composition 与滚动/分页状态，再次切回零冷构建卡顿；
- * - 自定义 Layout 仅测量与放置当前活跃 tab，隐藏页不参与测量、绘制、触摸与语义树；
- * - 活跃页用纯 GPU 轻量透明度过渡（90ms），顺滑且不触发双页叠画。
+ * - 切走后保留 Composition 与滚动/分页状态，切回零冷构建卡顿；
+ * - 通过 [activeTabProvider] 延迟读取当前 tab，避免切 Tab 触发外层 App() 重组；
+ * - 通过 [LocalQingkeTabActive] 通知隐藏页暂停无限动画与定时刷新；
+ * - 零离屏透明度图层（去掉整屏 alpha 叠画），单帧瞬切无卡顿。
  */
 @Composable
 private fun KeepAliveTabHost(
-    activeTab: TabDest,
+    activeTabProvider: () -> TabDest,
     visibleTabs: List<TabDest>,
     content: @Composable (TabDest) -> Unit,
 ) {
+    val activeTab = activeTabProvider()
     val mounted = remember { mutableStateListOf<TabDest>() }
     val effectiveTabs = if (activeTab in mounted) mounted else mounted + activeTab
     SideEffect {
@@ -1441,15 +1565,6 @@ private fun KeepAliveTabHost(
     LaunchedEffect(visibleTabs, activeTab) {
         mounted.removeAll { it != activeTab && it !in visibleTabs }
     }
-    val fade = remember { Animatable(1f) }
-    var lastTab by remember { mutableStateOf(activeTab) }
-    LaunchedEffect(activeTab) {
-        if (activeTab != lastTab) {
-            lastTab = activeTab
-            fade.snapTo(0.88f)
-            fade.animateTo(1f, tween(durationMillis = 90))
-        }
-    }
     val activeIndex = effectiveTabs.indexOf(activeTab)
     Layout(
         modifier = Modifier.fillMaxSize(),
@@ -1457,18 +1572,14 @@ private fun KeepAliveTabHost(
             for (tab in effectiveTabs) {
                 key(tab) {
                     val isActive = tab == activeTab
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (isActive) {
-                                    Modifier.graphicsLayer { alpha = fade.value }
-                                } else {
-                                    Modifier.clearAndSetSemantics {}
-                                },
-                            ),
-                    ) {
-                        content(tab)
+                    CompositionLocalProvider(LocalQingkeTabActive provides isActive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (isActive) Modifier else Modifier.clearAndSetSemantics {}),
+                        ) {
+                            content(tab)
+                        }
                     }
                 }
             }

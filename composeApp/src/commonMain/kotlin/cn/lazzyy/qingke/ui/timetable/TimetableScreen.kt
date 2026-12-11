@@ -111,6 +111,7 @@ import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
@@ -442,7 +443,7 @@ fun TimetableScreen(
                         userScrollEnabled = false,
                         flingBehavior = pagerFlingBehavior,
                         pageNestedScrollConnection = PagerGestureNestedScrollConnection,
-                        beyondViewportPageCount = 1,
+                        beyondViewportPageCount = 0,
                         verticalAlignment = Alignment.Top,
                     ) { page ->
                         val pageWeek = page + weekLo
@@ -1681,6 +1682,7 @@ private fun WeekCell(
                 horizontalAlignment = Alignment.Start,
             ) {
                 val useMarquee = maxNameLines == 1 && fullTitle.length > 5
+                val tabActive = LocalQingkeTabActive.current
                 Text(
                     fullTitle,
                     modifier = Modifier
@@ -1690,7 +1692,7 @@ private fun WeekCell(
                         .then(
                             if (useMarquee) {
                                 Modifier.basicMarquee(
-                                    iterations = Int.MAX_VALUE,
+                                    iterations = if (tabActive) Int.MAX_VALUE else 0,
                                     repeatDelayMillis = 2400,
                                     velocity = 22.dp,
                                 )

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -133,6 +134,9 @@ fun ExpandPanel(
     )
 }
 
+/** 当前 Tab 是否处于前台可见；隐藏保活页据此暂停无限动画与定时刷新，避免后台空转卡顿。 */
+val LocalQingkeTabActive = compositionLocalOf { true }
+
 /**
  * 全应用统一的尺寸刻度。页面里不要再写零散的 6dp / 14dp / 18dp：
  * 间距只从 [Space] 取，卡片内边距只用 [Inset]，这样各页对齐和疏密才一致。
@@ -215,7 +219,7 @@ fun QingkeCard(
                     val baseHue = color.copy(alpha = 1f)
                     if (dark) {
                         GlassMaterial(
-                            blurRadius = if (customBg) 30.dp else 22.dp,
+                            blurRadius = if (customBg) 28.dp else 0.dp,
                             first = GlassColorLayer(
                                 color = Color(0xFF000000).copy(alpha = if (customBg) 0.24f else 0f),
                                 mode = GlassColorBlendMode.PlusDarker,
@@ -231,7 +235,7 @@ fun QingkeCard(
                         )
                     } else {
                         GlassMaterial(
-                            blurRadius = if (customBg) 30.dp else 22.dp,
+                            blurRadius = if (customBg) 28.dp else 0.dp,
                             first = GlassColorLayer(
                                 color = baseHue.copy(alpha = (color.alpha * 0.88f).coerceIn(0.56f, 0.82f)),
                                 mode = GlassColorBlendMode.PlusDarker,
@@ -247,9 +251,9 @@ fun QingkeCard(
                         )
                     }
                 } else if (dark && !customBg) {
-                    // 纯黑 OLED 背景上的深色柔光玻璃：用微弱清透冷曜石增亮与柔光层，避免 PuredThinGlassDark 灰雾发浑。
+                    // 纯黑 OLED 背景上的深色柔光玻璃：底色本身均匀纯黑，blurRadius=0 零损耗保留全部光学折射与双光源高光边。
                     GlassMaterial(
-                        blurRadius = 22.dp,
+                        blurRadius = 0.dp,
                         first = GlassColorLayer(
                             color = Color(0xFF283246).copy(alpha = 0.26f),
                             mode = GlassColorBlendMode.PlusLighter,
@@ -265,7 +269,7 @@ fun QingkeCard(
                     } else {
                         GlassMaterials.puredThinGlass(isDark = dark)
                     }
-                    preset.copy(blurRadius = if (customBg) 32.dp else 22.dp)
+                    preset.copy(blurRadius = if (customBg) 28.dp else 0.dp)
                 }
             }
             val glassStyle = remember(dark, customBg, color) {

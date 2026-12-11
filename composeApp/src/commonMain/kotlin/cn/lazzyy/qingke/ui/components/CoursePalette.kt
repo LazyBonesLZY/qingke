@@ -536,7 +536,7 @@ internal fun Modifier.courseCardSurface(
                     )
                 } else {
                     GlassMaterial(
-                        blurRadius = 18.dp,
+                        blurRadius = 0.dp,
                         first = GlassColorLayer(
                             color = visual.hue.copy(alpha = (0.24f * visual.alpha).coerceIn(0.09f, 0.34f)),
                             mode = GlassColorBlendMode.PlusLighter,
@@ -550,7 +550,7 @@ internal fun Modifier.courseCardSurface(
             } else {
                 if (customBg) {
                     GlassMaterial(
-                        blurRadius = 26.dp,
+                        blurRadius = 24.dp,
                         first = GlassColorLayer(
                             color = Color.White.copy(alpha = 0.48f * visual.alpha),
                             mode = GlassColorBlendMode.SoftLight,
@@ -566,7 +566,7 @@ internal fun Modifier.courseCardSurface(
                     )
                 } else {
                     GlassMaterial(
-                        blurRadius = 18.dp,
+                        blurRadius = 0.dp,
                         first = GlassColorLayer(
                             color = visual.hue.copy(alpha = (0.22f * visual.alpha).coerceIn(0.07f, 0.34f)),
                             mode = GlassColorBlendMode.PlusDarker,

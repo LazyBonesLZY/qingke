@@ -31,6 +31,7 @@ data class CampusNetConfig(
     val channelId: String = ESurfingChannel.Android.id,
     val rememberPassword: Boolean = true,
     val autoKeepAlive: Boolean = true,
+    val diagnosticsEnabled: Boolean = false,
     val lastSession: ESurfingSession? = null,
 )
 
@@ -138,6 +139,7 @@ class CampusNetManager(
     }
 
     private fun appendLog(text: String, isError: Boolean = false) {
+        if (!_state.value.config.diagnosticsEnabled) return
         val now = Clock.System.now().toLocalDateTime(APP_TIME_ZONE)
         val ts = "${now.hour.toString().padStart(2, '0')}:${now.minute.toString().padStart(2, '0')}:${now.second.toString().padStart(2, '0')}"
         _state.update { s ->
@@ -155,6 +157,7 @@ class CampusNetManager(
         channelId: String? = null,
         rememberPassword: Boolean? = null,
         autoKeepAlive: Boolean? = null,
+        diagnosticsEnabled: Boolean? = null,
     ) {
         val updated = updateConfigAndState(
             configTransform = { cfg ->
@@ -162,12 +165,14 @@ class CampusNetManager(
                     channelId = channelId ?: cfg.channelId,
                     rememberPassword = rememberPassword ?: cfg.rememberPassword,
                     autoKeepAlive = autoKeepAlive ?: cfg.autoKeepAlive,
+                    diagnosticsEnabled = diagnosticsEnabled ?: cfg.diagnosticsEnabled,
                 )
             },
             stateTransform = { s, nextCfg ->
                 s.copy(
                     config = nextCfg,
                     savedPassword = if (nextCfg.rememberPassword) s.savedPassword else "",
+                    logs = if (nextCfg.diagnosticsEnabled) s.logs else emptyList(),
                 )
             },
         )

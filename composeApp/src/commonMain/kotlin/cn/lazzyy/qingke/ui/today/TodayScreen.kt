@@ -3,15 +3,12 @@ package cn.lazzyy.qingke.ui.today
 import kotlinx.coroutines.delay
 import cn.lazzyy.qingke.data.periodText
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -60,6 +57,7 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatRow
@@ -119,11 +117,17 @@ fun TodayScreen(
     val endMillis = if (heroHasClock) combineMillis(now.date, school.periodEndOf(hero.period)) else 0L
     val timing = if (heroHasClock) liveTiming(nowMs, startMillis, endMillis) else null
     val inClass = timing?.inClass == true
-    // 每次换课、改作息或回前台都重新排下一跳；delay 以后采真实时间，不累计固定步长。
-    // 即使后台挂起跨过多节课，恢复时也直接选当前课，不逐节补播旧倒数。
-    LaunchedEffect(nowMs, snapshot) {
+    val tabActive = LocalQingkeTabActive.current
+    // 每次换课、改作息或切回首页都重新排下一跳；隐藏到后台 Tab 时暂停刷新，消除后台空转。
+    LaunchedEffect(tabActive, nowMs, timing?.deadlineMillis, snapshot.settings.termStart, snapshot.slots, snapshot.settings.customSlots) {
+        if (!tabActive) return@LaunchedEffect
+        val liveNow = Clock.System.now().toEpochMilliseconds()
+        if (kotlin.math.abs(liveNow - nowMs) >= 15_000L) {
+            nowMs = liveNow
+            return@LaunchedEffect
+        }
         val nextRefresh = nowMs + todayRefreshDelayMillis(nowMs, timing)
-        delay(liveRefreshDelayMillis(Clock.System.now().toEpochMilliseconds(), nextRefresh))
+        delay(liveRefreshDelayMillis(liveNow, nextRefresh))
         nowMs = Clock.System.now().toEpochMilliseconds()
     }
     val progress = when {
@@ -153,293 +157,307 @@ fun TodayScreen(
     // 「第N周周X」：没开学/没选开学日时 week 可能是 0，别显示「第0周」。
     val dayLabel = "${if (week >= 1) "第${week}周" else ""}$weekdayLabel"
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(tabPagePadding(contentPadding)),
+    val smartHint = smartDailyCareHint(
+        snapshot = snapshot,
+        todaySlots = todaySlots,
+        hero = hero,
+        inClass = inClass,
+        now = now,
+        soonestExam = soonestExam,
+        remainingMinutes = timing?.remainingMinutes?.toInt() ?: remain,
+    )
+    val stats = buildList {
+        add(todaySlots.size.toString() to "今天课程")
+        add(courseCount.toString() to "学期课程")
+        add(termWeeks.toString() to "教学周")
+        if (snapshot.exams.isNotEmpty()) {
+            val days = soonestExam?.second
+            add(
+                when {
+                    days == null -> snapshot.exams.size.toString() to "考试"
+                    days == 0 -> "今天" to "最近考试"
+                    else -> days.toString() to "天后考试"
+                },
+            )
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = tabPagePadding(contentPadding),
     ) {
-        Spacer(Modifier.height(Space.l))
-        ScreenHeader(
-            eyebrow = "",
-            title = "${now.date.monthNumber}月${now.date.dayOfMonth}日 $weekdayLabel",
-            // 没课表时下面的空状态会说清楚怎么办，副标题只放问候和学期信息，不重复。
-            subtitle = listOf(greeting(now.hour), source, subtitle)
-                .filter { it.isNotBlank() }
-                .joinToString(" · "),
-            trailing = if ((snapshot.hasTimetable && week >= 1) || holidayCountdown != null) {
-                {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    ) {
-                        if (holidayCountdown != null) {
-                            StatusTag(holidayCountdown.chipText, color = Tone.success())
-                        }
-                        if (snapshot.hasTimetable && week >= 1) {
-                            StatusTag("第${week}周")
+        item(key = "header-hero") {
+            Spacer(Modifier.height(Space.l))
+            ScreenHeader(
+                eyebrow = "",
+                title = "${now.date.monthNumber}月${now.date.dayOfMonth}日 $weekdayLabel",
+                // 没课表时下面的空状态会说清楚怎么办，副标题只放问候和学期信息，不重复。
+                subtitle = listOf(greeting(now.hour), source, subtitle)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · "),
+                trailing = if ((snapshot.hasTimetable && week >= 1) || holidayCountdown != null) {
+                    {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                        ) {
+                            if (holidayCountdown != null) {
+                                StatusTag(holidayCountdown.chipText, color = Tone.success())
+                            }
+                            if (snapshot.hasTimetable && week >= 1) {
+                                StatusTag("第${week}周")
+                            }
                         }
                     }
-                }
-            } else null,
-        )
-        Spacer(Modifier.height(Space.m))
-        // 没选第1周周一时下面的「今天的课」可能整个对错了天，这张提示要放在最前面。
-        if (snapshot.hasTimetable && !snapshot.settings.hasTermStart()) {
-            NoticeCard(
-                title = "还没设置开学日期",
-                detail = "选好第1周的周一，今天的课和周次才对得上。",
-                actionText = "去设置",
-                onClick = { nav.openTermStart() },
+                } else null,
             )
-            Spacer(Modifier.height(Space.s))
-        }
-        when {
-            hero != null -> {
-                val clockRange = if (hasClock) school.clockRangeOf(hero.period) else ""
-                val minutes = timing?.remainingMinutes?.toInt() ?: remain
-                val heroRoom = snapshot.settings.roomAliases[hero.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: hero.room
-                NextLessonHero(
-                    model = HeroModel(
-                        title = hero.courseName,
-                        status = when {
-                            remain == null -> if (todaySlots.size > 1) "今天 ${todaySlots.size} 节" else "今天的课"
-                            inClass -> "上课中"
-                            else -> "下一节"
-                        },
-                        periodLine = listOf(periodText(hero.period, hero.periodLabel), clockRange.replace("-", "–"))
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        facts = listOf("地点" to heroRoom, "老师" to hero.teacher),
-                        countdown = if (remain == null || minutes == null) emptyList() else countdownParts(minutes),
-                        countdownSuffix = if (inClass) "后下课" else "后上课",
-                        progress = if (inClass) progress else null,
-                        startClock = clockRange.substringBefore("-", ""),
-                        endClock = clockRange.substringAfter("-", ""),
-                        inClass = inClass,
-                    ),
-                    onClick = { nav.open(Route.Course(hero.courseId.ifBlank { hero.courseName })) },
+            Spacer(Modifier.height(Space.m))
+            // 没选第1周周一时下面的「今天的课」可能整个对错了天，这张提示要放在最前面。
+            if (snapshot.hasTimetable && !snapshot.settings.hasTermStart()) {
+                NoticeCard(
+                    title = "还没设置开学日期",
+                    detail = "选好第1周的周一，今天的课和周次才对得上。",
+                    actionText = "去设置",
+                    onClick = { nav.openTermStart() },
                 )
+                Spacer(Modifier.height(Space.s))
             }
-            todaySlots.isNotEmpty() -> EmptyState(
-                title = "今天的课都上完了",
-                detail = "$dayLabel 共 ${todaySlots.size} 节，已全部结束。",
-                actionText = "查看课表",
-                onAction = { nav.goTab(TabDest.Timetable) },
-            )
-            snapshot.hasTimetable && week < 1 -> {
-                val daysToStart = snapshot.settings.termStartMonday()
-                    ?.let { it.toEpochDays() - now.date.toEpochDays() }
-                    ?.takeIf { it > 0 }
-                EmptyState(
-                    title = "学期还没开始",
-                    detail = if (daysToStart != null) {
-                        "还有 $daysToStart 天开学，可以先在课表里看第1周的安排。"
-                    } else {
-                        "还没到第1周，可以先在课表里看后面几周的安排。"
-                    },
+            when {
+                hero != null -> {
+                    val clockRange = if (hasClock) school.clockRangeOf(hero.period) else ""
+                    val minutes = timing?.remainingMinutes?.toInt() ?: remain
+                    val heroRoom = snapshot.settings.roomAliases[hero.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: hero.room
+                    NextLessonHero(
+                        model = HeroModel(
+                            title = hero.courseName,
+                            status = when {
+                                remain == null -> if (todaySlots.size > 1) "今天 ${todaySlots.size} 节" else "今天的课"
+                                inClass -> "上课中"
+                                else -> "下一节"
+                            },
+                            periodLine = listOf(periodText(hero.period, hero.periodLabel), clockRange.replace("-", "–"))
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            facts = listOf("地点" to heroRoom, "老师" to hero.teacher),
+                            countdown = if (remain == null || minutes == null) emptyList() else countdownParts(minutes),
+                            countdownSuffix = if (inClass) "后下课" else "后上课",
+                            progress = if (inClass) progress else null,
+                            startClock = clockRange.substringBefore("-", ""),
+                            endClock = clockRange.substringAfter("-", ""),
+                            inClass = inClass,
+                        ),
+                        onClick = { nav.open(Route.Course(hero.courseId.ifBlank { hero.courseName })) },
+                    )
+                }
+                todaySlots.isNotEmpty() -> EmptyState(
+                    title = "今天的课都上完了",
+                    detail = "$dayLabel 共 ${todaySlots.size} 节，已全部结束。",
                     actionText = "查看课表",
                     onAction = { nav.goTab(TabDest.Timetable) },
                 )
+                snapshot.hasTimetable && week < 1 -> {
+                    val daysToStart = snapshot.settings.termStartMonday()
+                        ?.let { it.toEpochDays() - now.date.toEpochDays() }
+                        ?.takeIf { it > 0 }
+                    EmptyState(
+                        title = "学期还没开始",
+                        detail = if (daysToStart != null) {
+                            "还有 $daysToStart 天开学，可以先在课表里看第1周的安排。"
+                        } else {
+                            "还没到第1周，可以先在课表里看后面几周的安排。"
+                        },
+                        actionText = "查看课表",
+                        onAction = { nav.goTab(TabDest.Timetable) },
+                    )
+                }
+                snapshot.hasTimetable && weekCount > 0 && week > weekCount -> EmptyState(
+                    title = "这学期的课已结束",
+                    detail = "${school.jwxtName}这学期共 $weekCount 周，新学期课表出来后同步一下即可。",
+                    actionText = "查看课表",
+                    onAction = { nav.goTab(TabDest.Timetable) },
+                )
+                snapshot.hasTimetable -> EmptyState(
+                    title = "今天没有课",
+                    detail = buildString {
+                        append("$dayLabel 没有安排理论课")
+                        append(if (weekPractices.isNotEmpty()) "，本周有 ${weekPractices.size} 项实践。" else "。")
+                    },
+                    actionText = "查看本周课表",
+                    onAction = { nav.goTab(TabDest.Timetable) },
+                )
+                // 已登录却没课：多半是教务还没排课，给「重新同步」；没登录就直接带去登录。
+                snapshot.session.loggedIn -> EmptyState(
+                    title = "还没有课表",
+                    detail = "这学期暂时没拿到课程，可能是${school.jwxtName}还没排课。",
+                    actionText = "重新同步",
+                    onAction = onSync,
+                )
+                else -> EmptyState(
+                    title = "还没有课表",
+                    detail = "登录${school.jwxtName}后自动同步课表、考试和成绩。",
+                    actionText = "去登录",
+                    onAction = { nav.goTab(TabDest.Mine) },
+                )
             }
-            snapshot.hasTimetable && weekCount > 0 && week > weekCount -> EmptyState(
-                title = "这学期的课已结束",
-                detail = "${school.jwxtName}这学期共 $weekCount 周，新学期课表出来后同步一下即可。",
-                actionText = "查看课表",
-                onAction = { nav.goTab(TabDest.Timetable) },
-            )
-            snapshot.hasTimetable -> EmptyState(
-                title = "今天没有课",
-                detail = buildString {
-                    append("$dayLabel 没有安排理论课")
-                    append(if (weekPractices.isNotEmpty()) "，本周有 ${weekPractices.size} 项实践。" else "。")
-                },
-                actionText = "查看本周课表",
-                onAction = { nav.goTab(TabDest.Timetable) },
-            )
-            // 已登录却没课：多半是教务还没排课，给「重新同步」；没登录就直接带去登录。
-            snapshot.session.loggedIn -> EmptyState(
-                title = "还没有课表",
-                detail = "这学期暂时没拿到课程，可能是${school.jwxtName}还没排课。",
-                actionText = "重新同步",
-                onAction = onSync,
-            )
-            else -> EmptyState(
-                title = "还没有课表",
-                detail = "登录${school.jwxtName}后自动同步课表、考试和成绩。",
-                actionText = "去登录",
-                onAction = { nav.goTab(TabDest.Mine) },
-            )
         }
-        // 智能情境贴士：避开正在上的晚课，覆盖深夜熬夜、周末耍起、换教室、临近考试、早课与满课等场景。
-        val smartHint = smartDailyCareHint(
-            snapshot = snapshot,
-            todaySlots = todaySlots,
-            hero = hero,
-            inClass = inClass,
-            now = now,
-            soonestExam = soonestExam,
-            remainingMinutes = timing?.remainingMinutes?.toInt() ?: remain,
-        )
         if (smartHint != null) {
-            Spacer(Modifier.height(Space.m))
-            TodayCareCard(smartHint)
+            item(key = "smart-hint") {
+                Spacer(Modifier.height(Space.m))
+                TodayCareCard(smartHint)
+            }
         }
         // 今天没课时上面的空状态已经说清楚了，这里不再重复一张空卡。
         if (todaySlots.isNotEmpty()) {
-            SmallTitle(text = "今天的课 · ${todaySlots.size} 节")
-            val nowMinutes = now.hour * 60 + now.minute
-            TodayTimeline(
-                customTintHex = snapshot.settings.courseTintHex,
-                courseColors = snapshot.settings.courseColors,
-                rows = todaySlots.map { slot ->
-                    val range = if (hasClock) school.clockRangeOf(slot.period) else ""
-                    val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)
-                    val endMinutes = range.substringAfter("-", "").let(::clockToMinutes)
-                    val slotKey = slot.courseId.ifBlank { slot.courseName }
-                    val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
-                    val isHero = hero != null && slotKey == heroKey && slot.period == hero.period
-                    val room = snapshot.settings.roomAliases[slot.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: slot.room
-                    val band = lessonTimeBand(startMinutes, slot.period, school.periodBlocks)
-                    TimelineRow(
-                        title = slot.courseName,
-                        detail = listOf(
-                            if (slot.isSingleAdjusted()) "临时调课" else "",
-                            if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
-                            room,
-                            slot.teacher,
-                        ).filter { it.isNotBlank() }.joinToString(" · "),
-                        startClock = range.substringBefore("-", "").ifBlank { periodText(slot.period, slot.periodLabel) },
-                        endClock = range.substringAfter("-", ""),
-                        state = when {
-                            isHero && remain != null && inClass -> LessonState.Now
-                            isHero && remain != null -> LessonState.Next
-                            endMinutes != null && endMinutes <= nowMinutes -> LessonState.Past
-                            else -> LessonState.Later
-                        },
-                        accentKey = slotKey,
-                        band = band,
-                        onClick = { nav.open(Route.Course(slotKey)) },
-                    )
-                },
-            )
-        }
-        if (snapshot.showsGzusHall()) {
-            val hallTodo = snapshot.hall.todos.firstOrNull()
-            SmallTitle(text = if (hallTodo != null) "宿舍与待办" else "宿舍")
-            val utility = snapshot.utility
-            BriefGroup(
-                rows = buildList {
-                    add(
-                        BriefRow(
-                            title = "宿舍水电",
-                            // 「记得充值」那句由右侧标签表达，正文只列余量，避免一行说两遍。
-                            lines = snapshot.utilityBrief().split('\n')
-                                .filter { it.isNotBlank() && !(utility.isLow() && it.endsWith("记得充值")) },
-                            tag = when {
-                                !utility.isLow() -> ""
-                                utility.lowPower() -> "电量不足"
-                                else -> "水量不足"
+            item(key = "today-timeline") {
+                SmallTitle(text = "今天的课 · ${todaySlots.size} 节")
+                val nowMinutes = now.hour * 60 + now.minute
+                TodayTimeline(
+                    customTintHex = snapshot.settings.courseTintHex,
+                    courseColors = snapshot.settings.courseColors,
+                    rows = todaySlots.map { slot ->
+                        val range = if (hasClock) school.clockRangeOf(slot.period) else ""
+                        val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)
+                        val endMinutes = range.substringAfter("-", "").let(::clockToMinutes)
+                        val slotKey = slot.courseId.ifBlank { slot.courseName }
+                        val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
+                        val isHero = hero != null && slotKey == heroKey && slot.period == hero.period
+                        val room = snapshot.settings.roomAliases[slot.room.trim()]?.trim()?.takeIf { it.isNotBlank() } ?: slot.room
+                        val band = lessonTimeBand(startMinutes, slot.period, school.periodBlocks)
+                        TimelineRow(
+                            title = slot.courseName,
+                            detail = listOf(
+                                if (slot.isSingleAdjusted()) "临时调课" else "",
+                                if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
+                                room,
+                                slot.teacher,
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
+                            startClock = range.substringBefore("-", "").ifBlank { periodText(slot.period, slot.periodLabel) },
+                            endClock = range.substringAfter("-", ""),
+                            state = when {
+                                isHero && remain != null && inClass -> LessonState.Now
+                                isHero && remain != null -> LessonState.Next
+                                endMinutes != null && endMinutes <= nowMinutes -> LessonState.Past
+                                else -> LessonState.Later
                             },
-                            tagTone = TagTone.Warning,
-                            onClick = { nav.open(Route.Utility) },
-                        ),
-                    )
-                    if (hallTodo != null) {
-                        add(
-                            BriefRow(
-                                title = hallTodo.title,
-                                lines = listOf(
-                                    listOf(hallTodo.status.ifBlank { "办事大厅" }, hallTodo.time)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" · "),
-                                ),
-                                tag = if (snapshot.hall.todos.size > 1) "${snapshot.hall.todos.size} 条待办" else "",
-                                onClick = { if (hallTodo.isLeave()) nav.open(Route.Leave) else nav.open(Route.Hall) },
-                            ),
+                            accentKey = slotKey,
+                            band = band,
+                            onClick = { nav.open(Route.Course(slotKey)) },
                         )
-                    }
-                },
-            )
-        }
-        Spacer(Modifier.height(Space.m))
-        val stats = buildList {
-            add(todaySlots.size.toString() to "今天课程")
-            add(courseCount.toString() to "学期课程")
-            add(termWeeks.toString() to "教学周")
-            if (snapshot.exams.isNotEmpty()) {
-                val days = soonestExam?.second
-                add(
-                    when {
-                        days == null -> snapshot.exams.size.toString() to "考试"
-                        days == 0 -> "今天" to "最近考试"
-                        else -> days.toString() to "天后考试"
                     },
                 )
             }
         }
-        StatRow(
-            items = stats,
-            onClicks = listOf(
-                { nav.goTab(TabDest.Timetable) },
-                null,
-                null,
-                if (snapshot.exams.isEmpty()) null else ({ nav.open(Route.Exams) }),
-            ),
-        )
-        if (snapshot.exams.isNotEmpty()) {
-            SmallTitle(text = "考试 · ${snapshot.exams.size} 场")
-            val todayKey = now.date.toEpochDays().toLong()
-            val more = (sortedExams.size - 5).coerceAtLeast(0)
-            BriefGroup(
-                rows = sortedExams.take(5).map { exam ->
-                    val key = examSortKey(exam.time)
-                    val days = if (key == Long.MAX_VALUE) null else (key - todayKey).toInt()
-                    BriefRow(
-                        title = exam.courseName,
-                        lines = listOf(
-                            listOf(exam.time, exam.room, exam.seat)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                                .ifBlank { exam.status },
-                        ),
-                        tag = when {
-                            days == null -> exam.status.takeIf { it != "未安排" }.orEmpty()
-                            days < 0 -> "已考"
-                            days == 0 -> "今天"
-                            days == 1 -> "明天"
-                            else -> "$days 天"
-                        },
-                        // 当天标红，三天内标橙，已考和待定的退成灰色，其余用主色。
-                        tagTone = when {
-                            days == null || days < 0 -> TagTone.Muted
-                            days == 0 -> TagTone.Danger
-                            days <= 3 -> TagTone.Warning
-                            else -> TagTone.Accent
-                        },
-                        dimmed = days != null && days < 0,
-                        onClick = { nav.open(Route.Exams) },
-                    )
-                },
-                footer = if (more > 0) "查看全部考试 · 还有 $more 场" else "",
-                onFooter = { nav.open(Route.Exams) },
+        if (snapshot.showsGzusHall()) {
+            item(key = "gzus-hall") {
+                val hallTodo = snapshot.hall.todos.firstOrNull()
+                SmallTitle(text = if (hallTodo != null) "宿舍与待办" else "宿舍")
+                val utility = snapshot.utility
+                BriefGroup(
+                    rows = buildList {
+                        add(
+                            BriefRow(
+                                title = "宿舍水电",
+                                // 「记得充值」那句由右侧标签表达，正文只列余量，避免一行说两遍。
+                                lines = snapshot.utilityBrief().split('\n')
+                                    .filter { it.isNotBlank() && !(utility.isLow() && it.endsWith("记得充值")) },
+                                tag = when {
+                                    !utility.isLow() -> ""
+                                    utility.lowPower() -> "电量不足"
+                                    else -> "水量不足"
+                                },
+                                tagTone = TagTone.Warning,
+                                onClick = { nav.open(Route.Utility) },
+                            ),
+                        )
+                        if (hallTodo != null) {
+                            add(
+                                BriefRow(
+                                    title = hallTodo.title,
+                                    lines = listOf(
+                                        listOf(hallTodo.status.ifBlank { "办事大厅" }, hallTodo.time)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · "),
+                                    ),
+                                    tag = if (snapshot.hall.todos.size > 1) "${snapshot.hall.todos.size} 条待办" else "",
+                                    onClick = { if (hallTodo.isLeave()) nav.open(Route.Leave) else nav.open(Route.Hall) },
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        item(key = "stats") {
+            Spacer(Modifier.height(Space.m))
+            StatRow(
+                items = stats,
+                onClicks = listOf(
+                    { nav.goTab(TabDest.Timetable) },
+                    null,
+                    null,
+                    if (snapshot.exams.isEmpty()) null else ({ nav.open(Route.Exams) }),
+                ),
             )
+        }
+        if (snapshot.exams.isNotEmpty()) {
+            item(key = "exams") {
+                SmallTitle(text = "考试 · ${snapshot.exams.size} 场")
+                val todayKey = now.date.toEpochDays().toLong()
+                val more = (sortedExams.size - 5).coerceAtLeast(0)
+                BriefGroup(
+                    rows = sortedExams.take(5).map { exam ->
+                        val key = examSortKey(exam.time)
+                        val days = if (key == Long.MAX_VALUE) null else (key - todayKey).toInt()
+                        BriefRow(
+                            title = exam.courseName,
+                            lines = listOf(
+                                listOf(exam.time, exam.room, exam.seat)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                    .ifBlank { exam.status },
+                            ),
+                            tag = when {
+                                days == null -> exam.status.takeIf { it != "未安排" }.orEmpty()
+                                days < 0 -> "已考"
+                                days == 0 -> "今天"
+                                days == 1 -> "明天"
+                                else -> "$days 天"
+                            },
+                            // 当天标红，三天内标橙，已考和待定的退成灰色，其余用主色。
+                            tagTone = when {
+                                days == null || days < 0 -> TagTone.Muted
+                                days == 0 -> TagTone.Danger
+                                days <= 3 -> TagTone.Warning
+                                else -> TagTone.Accent
+                            },
+                            dimmed = days != null && days < 0,
+                            onClick = { nav.open(Route.Exams) },
+                        )
+                    },
+                    footer = if (more > 0) "查看全部考试 · 还有 $more 场" else "",
+                    onFooter = { nav.open(Route.Exams) },
+                )
+            }
         }
         if (weekPractices.isNotEmpty()) {
-            SmallTitle(text = "本周实践 · ${weekPractices.size} 项")
-            ListGroup(
-                rows = weekPractices.map { item ->
-                    ListRow(
-                        title = item.name,
-                        summary = listOf(
-                            item.weeks.takeIf { it.isNotBlank() }?.let { if (it.endsWith("周")) it else "${it}周" },
-                            item.teacher,
-                            item.note,
-                        ).filter { !it.isNullOrBlank() }.joinToString(" · "),
-                    )
-                },
-            )
+            item(key = "practices") {
+                SmallTitle(text = "本周实践 · ${weekPractices.size} 项")
+                ListGroup(
+                    rows = weekPractices.map { item ->
+                        ListRow(
+                            title = item.name,
+                            summary = listOf(
+                                item.weeks.takeIf { it.isNotBlank() }?.let { if (it.endsWith("周")) it else "${it}周" },
+                                item.teacher,
+                                item.note,
+                            ).filter { !it.isNullOrBlank() }.joinToString(" · "),
+                        )
+                    },
+                )
+            }
         }
-        Spacer(Modifier.height(Space.l))
+        item(key = "bottom-space") {
+            Spacer(Modifier.height(Space.l))
+        }
     }
 }

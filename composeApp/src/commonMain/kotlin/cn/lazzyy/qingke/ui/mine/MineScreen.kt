@@ -20,9 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -31,7 +30,6 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -217,13 +215,14 @@ fun MineScreen(
     onToggleTomorrowReminder: (Boolean) -> Unit = {},
 ) {
     var pickingDate by remember { mutableStateOf(false) }
-    val termStartRequester = remember { BringIntoViewRequester() }
+    val listState = rememberLazyListState()
+    val semesterItemIndex = if (snapshot.session.loggedIn) 2 else 3
     LaunchedEffect(nav.termStartRequestToken) {
         // 首次进入或保活状态下再次由「去设置开学日期」跳来时，都展开日期面板并滚入视野。
         if (nav.consumeTermStartFocus()) {
             pickingDate = true
-            delay(250)
-            termStartRequester.bringIntoView()
+            delay(120)
+            listState.animateScrollToItem(semesterItemIndex)
         }
     }
     var pickingWeek by remember { mutableStateOf(false) }
@@ -235,8 +234,8 @@ fun MineScreen(
     var showAvatarDialog by remember { mutableStateOf(false) }
     val pickAvatar = rememberQingkeAvatarPicker(onPicked = onUpdateAvatar)
     val avatarImage = rememberQingkeAvatarImage(snapshot.settings.avatarUri)
-    val selected = snapshot.school()
-    val school = snapshot.resolved()
+    val selected = remember(snapshot.settings.schoolId) { snapshot.school() }
+    val school = remember(snapshot) { snapshot.resolved() }
     val hasLocalData = snapshot.session.loggedIn || snapshot.hasTimetable
     // 同一时间只展开一个选择面板，和系统设置页一样。
     fun collapsePanels() {
@@ -245,126 +244,136 @@ fun MineScreen(
         pickingDate = false
         pickingWeek = false
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(tabPagePadding(contentPadding)),
+    val mergedSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
+    val courses = remember(mergedSlots) { uniqueCourses(mergedSlots) }
+    val rooms = remember(mergedSlots) { uniqueRooms(mergedSlots) }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = tabPagePadding(contentPadding),
     ) {
-        Spacer(Modifier.height(Space.l))
-        ScreenHeader(
-            "",
-            "我的",
-            if (snapshot.session.loggedIn) "" else "使用${school.loginName}账号登录",
-        )
-        Spacer(Modifier.height(Space.m))
-        if (snapshot.session.loggedIn) {
-            AccountHeader(
-                name = snapshot.profile.name.ifBlank { snapshot.session.studentId }.ifBlank { "已登录" },
-                schoolLabel = school.label,
-                studentId = snapshot.profile.studentId.ifBlank { snapshot.session.studentId },
-                className = snapshot.profile.className,
-                major = snapshot.profile.major,
-                campus = snapshot.profile.campus,
-                avatar = avatarImage,
-                sync = formatSync(snapshot.session.lastSyncAt),
-                busy = busy,
-                onAvatarClick = {
-                    if (snapshot.settings.avatarUri.isNotBlank()) showAvatarDialog = true else pickAvatar()
-                },
-                onSync = onSync,
+        item(key = "header") {
+            Spacer(Modifier.height(Space.l))
+            ScreenHeader(
+                "",
+                "我的",
+                if (snapshot.session.loggedIn) "" else "使用${school.loginName}账号登录",
             )
-        }
-        SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
-        QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-            ArrowPreference(
-                title = "当前学校",
-                summary = school.label,
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.EducationTraining, Color(0xFF3482FF)) },
-                onClick = {
-                    val open = !pickingSchool
-                    collapsePanels()
-                    pickingSchool = open
-                },
-            )
-            ExpandPanel(visible = pickingSchool) {
-                Column(Modifier.fillMaxWidth()) {
-                    SchoolOptions(
-                        selected = selected,
-                        selectedLabel = school.label,
-                        onPick = { next ->
-                            pickingSchool = false
-                            when {
-                                next == selected -> Unit
-                                hasLocalData -> confirmSchool = next
-                                else -> onSelectSchool(next)
-                            }
-                        },
-                    )
-                }
+            Spacer(Modifier.height(Space.m))
+            if (snapshot.session.loggedIn) {
+                AccountHeader(
+                    name = snapshot.profile.name.ifBlank { snapshot.session.studentId }.ifBlank { "已登录" },
+                    schoolLabel = school.label,
+                    studentId = snapshot.profile.studentId.ifBlank { snapshot.session.studentId },
+                    className = snapshot.profile.className,
+                    major = snapshot.profile.major,
+                    campus = snapshot.profile.campus,
+                    avatar = avatarImage,
+                    sync = formatSync(snapshot.session.lastSyncAt),
+                    busy = busy,
+                    onAvatarClick = {
+                        if (snapshot.settings.avatarUri.isNotBlank()) showAvatarDialog = true else pickAvatar()
+                    },
+                    onSync = onSync,
+                )
             }
-            if (selected == School.Gzus) {
-                val isCas = snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS
+        }
+        item(key = "account") {
+            SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
+            QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
                 ArrowPreference(
-                    title = "登录渠道",
-                    summary = if (isCas) "统一身份认证 · 可同步办事大厅与水电" else "正方教务直连",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Lock, Color(0xFF5568F0)) },
+                    title = "当前学校",
+                    summary = school.label,
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.EducationTraining, Color(0xFF3482FF)) },
                     onClick = {
-                        val open = !pickingChannel
+                        val open = !pickingSchool
                         collapsePanels()
-                        pickingChannel = open
+                        pickingSchool = open
                     },
                 )
-                ExpandPanel(visible = pickingChannel) {
+                ExpandPanel(visible = pickingSchool) {
                     Column(Modifier.fillMaxWidth()) {
-                        GzusChannelRows(
-                            channel = snapshot.settings.gzusLoginChannel,
+                        SchoolOptions(
+                            selected = selected,
+                            selectedLabel = school.label,
                             onPick = { next ->
-                                collapsePanels()
+                                pickingSchool = false
                                 when {
-                                    next == snapshot.settings.gzusLoginChannel -> Unit
-                                    snapshot.session.loggedIn -> confirmGzusLogin = next
-                                    else -> onSelectGzusLogin(next)
+                                    next == selected -> Unit
+                                    hasLocalData -> confirmSchool = next
+                                    else -> onSelectSchool(next)
                                 }
                             },
                         )
                     }
                 }
-            }
-            if (snapshot.session.loggedIn) {
-                SwitchPreference(
-                    title = "启动时自动同步",
-                    summary = if (snapshot.settings.autoSyncOnStart) "打开应用自动刷新课表与水电" else "仅手动同步",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.AccountsSync, Color(0xFF17A2BA)) },
-                    checked = snapshot.settings.autoSyncOnStart,
-                    onCheckedChange = onToggleAutoSync,
-                )
-                SwitchPreference(
-                    title = "下拉刷新同步",
-                    summary = if (snapshot.settings.pullToRefreshEnabled) "在首页、课表、成绩与服务页下拉触发同步" else "已关闭，防止浏览列表时误触刷新",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Refresh, Color(0xFF3482FF)) },
-                    checked = snapshot.settings.pullToRefreshEnabled,
-                    onCheckedChange = onTogglePullToRefresh,
-                )
+                if (selected == School.Gzus) {
+                    val isCas = snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS
+                    ArrowPreference(
+                        title = "登录渠道",
+                        summary = if (isCas) "统一身份认证 · 可同步办事大厅与水电" else "正方教务直连",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Lock, Color(0xFF5568F0)) },
+                        onClick = {
+                            val open = !pickingChannel
+                            collapsePanels()
+                            pickingChannel = open
+                        },
+                    )
+                    ExpandPanel(visible = pickingChannel) {
+                        Column(Modifier.fillMaxWidth()) {
+                            GzusChannelRows(
+                                channel = snapshot.settings.gzusLoginChannel,
+                                onPick = { next ->
+                                    collapsePanels()
+                                    when {
+                                        next == snapshot.settings.gzusLoginChannel -> Unit
+                                        snapshot.session.loggedIn -> confirmGzusLogin = next
+                                        else -> onSelectGzusLogin(next)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (snapshot.session.loggedIn) {
+                    SwitchPreference(
+                        title = "启动时自动同步",
+                        summary = if (snapshot.settings.autoSyncOnStart) "打开应用自动刷新课表与水电" else "仅手动同步",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.AccountsSync, Color(0xFF17A2BA)) },
+                        checked = snapshot.settings.autoSyncOnStart,
+                        onCheckedChange = onToggleAutoSync,
+                    )
+                    SwitchPreference(
+                        title = "下拉刷新同步",
+                        summary = if (snapshot.settings.pullToRefreshEnabled) "在首页、课表、成绩与服务页下拉触发同步" else "已关闭，防止浏览列表时误触刷新",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Refresh, Color(0xFF3482FF)) },
+                        checked = snapshot.settings.pullToRefreshEnabled,
+                        onCheckedChange = onTogglePullToRefresh,
+                    )
+                }
             }
         }
         if (!snapshot.session.loggedIn) {
-            LoggedOutMine(
-                snapshot = snapshot,
-                nav = nav,
-                busy = busy,
-                error = error,
-                firstLogin = firstLogin,
-                school = school,
-                captcha = captcha,
-                captchaError = captchaError,
-                onRefreshCaptcha = onRefreshCaptcha,
-                onOpenOfficialLogin = onOpenOfficialLogin,
-                onOpenChangePassword = onOpenChangePassword,
-                onLogin = onLogin,
-            )
+            item(key = "login-form") {
+                Column(Modifier.fillMaxWidth()) {
+                    LoggedOutMine(
+                        snapshot = snapshot,
+                        nav = nav,
+                        busy = busy,
+                        error = error,
+                        firstLogin = firstLogin,
+                        school = school,
+                        captcha = captcha,
+                        captchaError = captchaError,
+                        onRefreshCaptcha = onRefreshCaptcha,
+                        onOpenOfficialLogin = onOpenOfficialLogin,
+                        onOpenChangePassword = onOpenChangePassword,
+                        onLogin = onLogin,
+                    )
+                }
+            }
         }
-        Column(Modifier.bringIntoViewRequester(termStartRequester)) {
+        item(key = "semester") {
             SemesterBlock(
                 snapshot = snapshot,
                 school = school,
@@ -391,141 +400,152 @@ fun MineScreen(
             )
         }
         // 顺序按使用频率：学期 → 课表 → 提醒与贴士 → 外观 → 更新 → 高级，退出登录单独放最底下。
-        SmallTitle(text = "课表管理")
-        QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-            val mergedSlots = snapshot.allSlots()
-            val courses = uniqueCourses(mergedSlots)
-            val rooms = uniqueRooms(mergedSlots)
-            val customCount = snapshot.settings.customSlots.size
-            ArrowPreference(
-                title = "自定义课程",
-                summary = if (customCount == 0) "添加课表外的课程" else "已添加 $customCount 节",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.AddCircle, Color(0xFF3482FF)) },
-                onClick = { nav.open(Route.CustomCourses()) },
-            )
-            ArrowPreference(
-                title = "AI 识别导入课表",
-                summary = "粘贴 AI 整理的纯文本课表快速导入",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Document, Color(0xFF17A2BA)) },
-                onClick = { nav.open(Route.AiScheduleImport) },
-            )
-            val customized = snapshot.settings.periodTimeOverrides.size
-            ArrowPreference(
-                title = "节次时间",
-                summary = if (customized == 0) "默认作息" else "已自定义 $customized 节",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Stopwatch, Color(0xFFEB7B18)) },
-                onClick = { nav.open(Route.PeriodTime) },
-            )
-            ArrowPreference(
-                title = "课表缩写",
-                summary = if (courses.isEmpty()) "暂无课程" else "${courses.size} 门课程",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Edit, Color(0xFF8255F0)) },
-                onClick = { nav.open(Route.CourseAliases) },
-            )
-            ArrowPreference(
-                title = "教室缩写",
-                summary = if (rooms.isEmpty()) "暂无教室" else "${rooms.size} 间教室",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Location, Color(0xFFE84C63)) },
-                onClick = { nav.open(Route.RoomAliases) },
-            )
-            if (snapshot.settings.school() == School.Gzus) {
-                val pulled = snapshot.scheduleAdjust
-                val on = snapshot.settings.autoPullScheduleAdjust
-                SwitchPreference(
-                    title = "自动拉取调休",
-                    summary = when {
-                        !on -> "仅使用手动调课"
-                        !snapshot.settings.hasTermStart() -> "需设置第1周周一"
-                        pulled.fetchedAt == 0L -> "等待拉取"
-                        else -> "放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
-                    },
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF1CA672)) },
-                    checked = on,
-                    onCheckedChange = onToggleScheduleAdjust,
-                )
-                if (on && pulled.title.isNotBlank() && snapshot.settings.hasTermStart()) {
-                    Text(
-                        pulled.title,
-                        modifier = Modifier.fillMaxWidth().padding(
-                            start = Inset.page + 44.dp, end = Inset.page, bottom = Space.m,
-                        ),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = Tone.muted(),
-                    )
-                }
-            }
-            val shifts = snapshot.settings.scheduleShifts.size + snapshot.settings.courseAdjustments.size
-            ArrowPreference(
-                title = "调课与节假日",
-                summary = if (shifts == 0) {
-                    if (snapshot.settings.holidaySkipClasses) "节假日自动停课已开启" else "整天调休 · 单课停课/调课"
-                } else {
-                    "$shifts 条调课记录"
-                },
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.ScheduleManagement, Color(0xFFEB7B18)) },
-                onClick = { nav.open(Route.ScheduleShifts()) },
-            )
-            ArrowPreference(
-                title = "备份与日历导出",
-                summary = "JSON 备份 · .ics 日历",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Backup, Color(0xFF2E7CF6)) },
-                onClick = { nav.open(Route.Backup) },
-            )
-        }
-        RemindSummaryBlock(
-            snapshot = snapshot,
-            school = school,
-            liveTesting = liveTesting,
-            onOpenLiveSettings = { nav.open(Route.LiveSettings) },
-            onToggleDailyCare = onToggleDailyCare,
-            onPickCareTone = onPickCareTone,
-        )
-        SmallTitle(text = "外观与个性")
-        QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-            ArrowPreference(
-                title = "主题与底栏外观",
-                summary = "背景、底栏、界面缩放、课程配色",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Theme, Color(0xFFE64E9B)) },
-                onClick = { nav.open(Route.ThemeSettings) },
-            )
-        }
-        UpdateBlock(
-            update = update,
-            busy = updateBusy,
-            error = updateError,
-            autoCheck = autoCheckUpdate,
-            onToggleAutoCheck = onToggleAutoUpdate,
-            onCheckGithub = onCheckGithubUpdate,
-            onOpenGithub = onOpenGithubUpdate,
-            onOpenDrive = onOpenDriveUpdate,
-        )
-        DeveloperBlock(
-            snapshot = snapshot,
-            onSave = onSaveCustom,
-        )
-        if (snapshot.session.loggedIn) {
-            Spacer(Modifier.height(Space.xl))
+        item(key = "timetable-manage") {
+            SmallTitle(text = "课表管理")
             QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = Inset.rowMin)
-                        .clickable(enabled = !busy) {
-                            collapsePanels()
-                            confirmLogout = true
+                val customCount = snapshot.settings.customSlots.size
+                ArrowPreference(
+                    title = "自定义课程",
+                    summary = if (customCount == 0) "添加课表外的课程" else "已添加 $customCount 节",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.AddCircle, Color(0xFF3482FF)) },
+                    onClick = { nav.open(Route.CustomCourses()) },
+                )
+                ArrowPreference(
+                    title = "AI 识别导入课表",
+                    summary = "粘贴 AI 整理的纯文本课表快速导入",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Document, Color(0xFF17A2BA)) },
+                    onClick = { nav.open(Route.AiScheduleImport) },
+                )
+                val customized = snapshot.settings.periodTimeOverrides.size
+                ArrowPreference(
+                    title = "节次时间",
+                    summary = if (customized == 0) "默认作息" else "已自定义 $customized 节",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Stopwatch, Color(0xFFEB7B18)) },
+                    onClick = { nav.open(Route.PeriodTime) },
+                )
+                ArrowPreference(
+                    title = "课表缩写",
+                    summary = if (courses.isEmpty()) "暂无课程" else "${courses.size} 门课程",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Edit, Color(0xFF8255F0)) },
+                    onClick = { nav.open(Route.CourseAliases) },
+                )
+                ArrowPreference(
+                    title = "教室缩写",
+                    summary = if (rooms.isEmpty()) "暂无教室" else "${rooms.size} 间教室",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Location, Color(0xFFE84C63)) },
+                    onClick = { nav.open(Route.RoomAliases) },
+                )
+                if (snapshot.settings.school() == School.Gzus) {
+                    val pulled = snapshot.scheduleAdjust
+                    val on = snapshot.settings.autoPullScheduleAdjust
+                    SwitchPreference(
+                        title = "自动拉取调休",
+                        summary = when {
+                            !on -> "仅使用手动调课"
+                            !snapshot.settings.hasTermStart() -> "需设置第1周周一"
+                            pulled.fetchedAt == 0L -> "等待拉取"
+                            else -> "放假 ${pulled.offs.size} 天 · 补课 ${pulled.shifts.size} 条"
                         },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "退出登录",
-                        style = MiuixTheme.textStyles.main,
-                        fontWeight = FontWeight.Medium,
-                        color = if (busy) Tone.muted() else Tone.danger(),
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF1CA672)) },
+                        checked = on,
+                        onCheckedChange = onToggleScheduleAdjust,
                     )
+                    if (on && pulled.title.isNotBlank() && snapshot.settings.hasTermStart()) {
+                        Text(
+                            pulled.title,
+                            modifier = Modifier.fillMaxWidth().padding(
+                                start = Inset.page + 44.dp, end = Inset.page, bottom = Space.m,
+                            ),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = Tone.muted(),
+                        )
+                    }
+                }
+                val shifts = snapshot.settings.scheduleShifts.size + snapshot.settings.courseAdjustments.size
+                ArrowPreference(
+                    title = "调课与节假日",
+                    summary = if (shifts == 0) {
+                        if (snapshot.settings.holidaySkipClasses) "节假日自动停课已开启" else "整天调休 · 单课停课/调课"
+                    } else {
+                        "$shifts 条调课记录"
+                    },
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.ScheduleManagement, Color(0xFFEB7B18)) },
+                    onClick = { nav.open(Route.ScheduleShifts()) },
+                )
+                ArrowPreference(
+                    title = "备份与日历导出",
+                    summary = "JSON 备份 · .ics 日历",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Backup, Color(0xFF2E7CF6)) },
+                    onClick = { nav.open(Route.Backup) },
+                )
+            }
+        }
+        item(key = "remind") {
+            RemindSummaryBlock(
+                snapshot = snapshot,
+                school = school,
+                liveTesting = liveTesting,
+                onOpenLiveSettings = { nav.open(Route.LiveSettings) },
+                onToggleDailyCare = onToggleDailyCare,
+                onPickCareTone = onPickCareTone,
+            )
+        }
+        item(key = "appearance") {
+            SmallTitle(text = "外观与个性")
+            QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(
+                    title = "主题与底栏外观",
+                    summary = "背景、底栏、界面缩放、课程配色",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Theme, Color(0xFFE64E9B)) },
+                    onClick = { nav.open(Route.ThemeSettings) },
+                )
+            }
+        }
+        item(key = "update") {
+            UpdateBlock(
+                update = update,
+                busy = updateBusy,
+                error = updateError,
+                autoCheck = autoCheckUpdate,
+                onToggleAutoCheck = onToggleAutoUpdate,
+                onCheckGithub = onCheckGithubUpdate,
+                onOpenGithub = onOpenGithubUpdate,
+                onOpenDrive = onOpenDriveUpdate,
+            )
+        }
+        item(key = "developer") {
+            DeveloperBlock(
+                snapshot = snapshot,
+                onSave = onSaveCustom,
+            )
+        }
+        if (snapshot.session.loggedIn) {
+            item(key = "logout") {
+                Spacer(Modifier.height(Space.xl))
+                QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = Inset.rowMin)
+                            .clickable(enabled = !busy) {
+                                collapsePanels()
+                                confirmLogout = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "退出登录",
+                            style = MiuixTheme.textStyles.main,
+                            fontWeight = FontWeight.Medium,
+                            color = if (busy) Tone.muted() else Tone.danger(),
+                        )
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(Space.l))
+        item(key = "bottom-space") {
+            Spacer(Modifier.height(Space.l))
+        }
     }
 
     // —— 确认框：不可逆操作统一走 ConfirmDialog，确认前不改任何状态 ——

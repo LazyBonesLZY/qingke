@@ -54,9 +54,10 @@ fun ScrollText(
     textAlign: TextAlign? = null,
     lineHeight: TextUnit = TextUnit.Unspecified,
 ) {
+    val tabActive = LocalQingkeTabActive.current
     Text(
         text = text,
-        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 32.dp),
+        modifier = modifier.basicMarquee(iterations = if (tabActive) Int.MAX_VALUE else 0, velocity = 32.dp),
         color = color,
         style = style,
         fontSize = fontSize,

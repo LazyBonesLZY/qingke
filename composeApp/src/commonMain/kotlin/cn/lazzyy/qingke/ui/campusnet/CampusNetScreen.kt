@@ -53,6 +53,7 @@ import cn.lazzyy.qingke.data.esurfing.CampusNetUiState
 import cn.lazzyy.qingke.data.esurfing.ESurfingChannel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
@@ -236,6 +237,12 @@ fun CampusNetScreen(
                 checked = state.config.autoKeepAlive,
                 onCheckedChange = { checked -> manager.updateSettings(autoKeepAlive = checked) },
             )
+            SwitchPreference(
+                title = "诊断日志",
+                summary = "默认关闭；开启后记录探测、算法协商与认证回执以便排查",
+                checked = state.config.diagnosticsEnabled,
+                onCheckedChange = { checked -> manager.updateSettings(diagnosticsEnabled = checked) },
+            )
         }
 
         // 3. 当前会话详情
@@ -276,60 +283,62 @@ fun CampusNetScreen(
             }
         }
 
-        // 4. 实时日志
-        SmallTitle(text = if (state.logs.isEmpty()) "诊断日志" else "诊断日志 · ${state.logs.size} 条")
-        QingkeCard(
-            modifier = CampusGroupModifier,
-            insideMargin = Inset.card,
-        ) {
-            if (state.logs.isEmpty()) {
-                Text(
-                    "连接校园 Wi-Fi 后点击「一键认证」或「检测网络」，此处将实时显示探测、ZSM 算法协商与认证回执。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = Tone.muted(),
-                )
-            } else {
-                state.logs.takeLast(14).reversed().forEachIndexed { idx, entry ->
-                    if (idx > 0) Spacer(Modifier.height(Space.xs))
+        // 4. 实时日志（默认关闭，用户主动开启「诊断日志」后展示）
+        if (state.config.diagnosticsEnabled) {
+            SmallTitle(text = if (state.logs.isEmpty()) "诊断日志" else "诊断日志 · ${state.logs.size} 条")
+            QingkeCard(
+                modifier = CampusGroupModifier,
+                insideMargin = Inset.card,
+            ) {
+                if (state.logs.isEmpty()) {
+                    Text(
+                        "连接校园 Wi-Fi 后点击「一键认证」或「检测网络」，此处将实时显示探测、ZSM 算法协商与认证回执。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = Tone.muted(),
+                    )
+                } else {
+                    state.logs.takeLast(14).reversed().forEachIndexed { idx, entry ->
+                        if (idx > 0) Spacer(Modifier.height(Space.xs))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Space.s),
+                        ) {
+                            Text(
+                                entry.time,
+                                fontSize = Type.tiny,
+                                color = Tone.muted(),
+                                maxLines = 1,
+                            )
+                            Text(
+                                entry.text,
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = if (entry.isError) Tone.danger() else MiuixTheme.colorScheme.onBackground,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(Space.m))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
-                        Text(
-                            entry.time,
-                            fontSize = Type.tiny,
-                            color = Tone.muted(),
-                            maxLines = 1,
-                        )
-                        Text(
-                            entry.text,
+                        TextButton(
+                            text = "复制日志",
+                            onClick = {
+                                val dump = state.logs.joinToString("\n") { "[${it.time}] ${it.text}" }
+                                copyToClipboard(dump)
+                                onToast("已复制 ${state.logs.size} 条日志")
+                            },
                             modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = if (entry.isError) Tone.danger() else MiuixTheme.colorScheme.onBackground,
+                            minHeight = 38.dp,
+                        )
+                        TextButton(
+                            text = "清空",
+                            onClick = { manager.clearLogs() },
+                            modifier = Modifier.weight(1f),
+                            minHeight = 38.dp,
                         )
                     }
-                }
-                Spacer(Modifier.height(Space.m))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    TextButton(
-                        text = "复制日志",
-                        onClick = {
-                            val dump = state.logs.joinToString("\n") { "[${it.time}] ${it.text}" }
-                            copyToClipboard(dump)
-                            onToast("已复制 ${state.logs.size} 条日志")
-                        },
-                        modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
-                    )
-                    TextButton(
-                        text = "清空",
-                        onClick = { manager.clearLogs() },
-                        modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
-                    )
                 }
             }
         }
@@ -546,9 +555,10 @@ private fun OnlineElapsedMeta(
     authedAtMillis: Long,
     color: Color,
 ) {
+    val tabActive = LocalQingkeTabActive.current
     var nowMs by remember(authedAtMillis) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
-    LaunchedEffect(authedAtMillis) {
-        if (authedAtMillis <= 0L) return@LaunchedEffect
+    LaunchedEffect(tabActive, authedAtMillis) {
+        if (!tabActive || authedAtMillis <= 0L) return@LaunchedEffect
         while (isActive) {
             val current = Clock.System.now().toEpochMilliseconds()
             nowMs = current

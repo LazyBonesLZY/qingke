@@ -41,6 +41,7 @@ internal class DampedDragAnimation(
     val initialScale: Float,
     val pressedScale: Float,
     val canDrag: (Offset) -> Boolean = { true },
+    val trackLensPhysics: () -> Boolean = { true },
     val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: DampedDragAnimation.() -> Unit,
     val onDragCancelled: DampedDragAnimation.() -> Unit = onDragStopped,
@@ -104,10 +105,13 @@ internal class DampedDragAnimation(
         releaseJob?.cancel()
         pressJob?.cancel()
         velocityTracker.resetTracking()
+        val withLens = trackLensPhysics()
         pressJob = animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-            launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
-            launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
+            if (withLens) {
+                launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
+                launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
+            }
         }
     }
 
@@ -120,15 +124,21 @@ internal class DampedDragAnimation(
                 snapshotFlow { valueAnimation.value }.first { abs(it - valueAnimation.targetValue) < threshold }
             }
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-            launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
-            launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+            if (scaleXAnimation.value != initialScale || scaleXAnimation.isRunning) {
+                launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
+            }
+            if (scaleYAnimation.value != initialScale || scaleYAnimation.isRunning) {
+                launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+            }
         }
     }
 
     fun updateValue(value: Float) {
         val targetValue = value.coerceIn(valueRange)
         animationScope.launch {
-            valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() }
+            valueAnimation.animateTo(targetValue, valueAnimationSpec) {
+                if (trackLensPhysics()) updateVelocity()
+            }
         }
     }
 

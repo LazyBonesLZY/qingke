@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,14 +39,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.lazzyy.qingke.LocalQingkeBlurEnabled
 import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.PeriodBlock
 import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.ProgressTrack
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Radius
@@ -54,7 +59,12 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.edgeStroke
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -232,16 +242,21 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (live) {
-            val pulseTransition = rememberInfiniteTransition(label = "live-dot")
-            val pulse by pulseTransition.animateFloat(
-                initialValue = 0.45f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 950),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "live-dot-alpha",
-            )
+            val animatePulse = LocalQingkeTabActive.current
+            val pulse = if (animatePulse) {
+                val pulseTransition = rememberInfiniteTransition(label = "live-dot")
+                pulseTransition.animateFloat(
+                    initialValue = 0.45f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 950),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "live-dot-alpha",
+                ).value
+            } else {
+                1f
+            }
             Box(
                 Modifier
                     .size(Dot)
@@ -363,18 +378,46 @@ internal fun TodayTimeline(
 ) {
     val dark = LocalQingkeDark.current
     val showBands = rows.map { it.band }.filter { it.isNotBlank() }.distinct().size >= 2
-    GroupCard {
+    val singleFullBleed = rows.size == 1 && !showBands
+    if (singleFullBleed) {
+        val row = rows.first()
+        QingkeCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            TimelineItem(
+                row = row,
+                accent = lessonAccent(row.accentKey, dark, customTintHex, courseColors),
+                fullBleed = true,
+            )
+        }
+        return
+    }
+    val innerInset = 6.dp
+    val rowPadH = Inset.page - innerInset
+    QingkeCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+        insideMargin = PaddingValues(innerInset),
+    ) {
         var lastBand = ""
         rows.forEachIndexed { index, row ->
+            val prevNow = index > 0 && rows[index - 1].state == LessonState.Now
+            val currNow = row.state == LessonState.Now
             val bandChanged = showBands && row.band.isNotBlank() && row.band != lastBand
             if (bandChanged) {
-                if (index > 0) HairlineDivider(modifier = Modifier.padding(horizontal = Inset.page))
+                if (index > 0) {
+                    if (prevNow) {
+                        Spacer(Modifier.height(Space.xs))
+                    } else {
+                        HairlineDivider(modifier = Modifier.padding(horizontal = rowPadH))
+                    }
+                }
                 Text(
                     row.band,
                     modifier = Modifier.padding(
-                        start = Inset.page,
-                        end = Inset.page,
-                        top = if (index == 0) Space.s else Space.m,
+                        start = rowPadH,
+                        end = rowPadH,
+                        top = if (index == 0) Space.xs else Space.s,
                         bottom = Space.xs,
                     ),
                     style = MiuixTheme.textStyles.footnote1,
@@ -383,31 +426,89 @@ internal fun TodayTimeline(
                 )
                 lastBand = row.band
             } else if (index > 0) {
-                // 分隔线从课名那一列起：行内边距 + 时间列 + 色条两侧间距 + 色条。
-                RowDivider(start = Inset.page + TimeCol + Space.m * 2 + AccentBar)
+                if (prevNow || currNow) {
+                    Spacer(Modifier.height(Space.xs))
+                } else {
+                    // 分隔线从课名那一列起：行内边距 + 时间列 + 色条两侧间距 + 色条。
+                    HairlineDivider(
+                        modifier = Modifier.padding(end = rowPadH),
+                        startIndent = rowPadH + TimeCol + Space.m * 2 + AccentBar,
+                    )
+                }
             }
-            TimelineItem(row, accent = lessonAccent(row.accentKey, dark, customTintHex, courseColors))
+            TimelineItem(
+                row = row,
+                accent = lessonAccent(row.accentKey, dark, customTintHex, courseColors),
+                fullBleed = false,
+                innerInset = innerInset,
+            )
         }
     }
 }
 
 @Composable
-private fun TimelineItem(row: TimelineRow, accent: Color) {
+private fun TimelineItem(
+    row: TimelineRow,
+    accent: Color,
+    fullBleed: Boolean = false,
+    innerInset: Dp = 6.dp,
+) {
     val dark = LocalQingkeDark.current
+    val cardStyle = LocalQingkeCardStyle.current
+    val blurEnabled = LocalQingkeBlurEnabled.current
+    val tabActive = LocalQingkeTabActive.current
     val muted = Tone.muted()
-    val highlight = row.state == LessonState.Now || row.state == LessonState.Next
-    val activeBg = if (row.state == LessonState.Now) {
-        accent.copy(alpha = if (dark) 0.12f else 0.07f)
-    } else {
-        Color.Transparent
+    val isNow = row.state == LessonState.Now
+    val highlight = isNow || row.state == LessonState.Next
+    val itemCorner = (CardDefaults.CornerRadius - innerInset).coerceAtLeast(8.dp)
+    val itemShape = remember(fullBleed, itemCorner) {
+        if (fullBleed) Radius.squircle(CardDefaults.CornerRadius) else Radius.squircle(itemCorner)
     }
+    val nowWash = when {
+        !isNow -> Color.Transparent
+        cardStyle == COURSE_STYLE_SOFT_GLASS -> accent.copy(alpha = if (dark) 0.14f else 0.09f)
+        cardStyle == COURSE_STYLE_FROSTED -> accent.copy(alpha = if (dark) 0.13f else 0.08f)
+        else -> accent.copy(alpha = if (dark) 0.12f else 0.07f)
+    }
+    // 单课铺满外卡时直接继承外卡 16dp 超椭圆与原生玻璃/磨砂边光；
+    // 多课列表内「上课中」采用同心圆角（16dp - 6dp = 10dp）并复用与外卡一致的 Miuix 材质边光。
+    val nowSurfaceMod = if (isNow && !fullBleed) {
+        val rimMod = when {
+            cardStyle == COURSE_STYLE_SOFT_GLASS && blurEnabled && isRuntimeShaderSupported() -> Modifier.edgeStroke(
+                shape = itemShape,
+                stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark),
+                alpha = if (dark) 0.62f else 0.52f,
+            )
+            cardStyle == COURSE_STYLE_SOFT_GLASS -> Modifier.border(
+                width = 0.75.dp,
+                color = accent.copy(alpha = if (dark) 0.34f else 0.22f),
+                shape = itemShape,
+            )
+            cardStyle == COURSE_STYLE_FROSTED && blurEnabled && isRuntimeShaderSupported() -> Modifier.edgeStroke(
+                shape = itemShape,
+                stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
+                alpha = if (dark) 0.45f else 0.36f,
+            )
+            else -> Modifier
+        }
+        Modifier
+            .clip(itemShape)
+            .background(nowWash)
+            .then(rimMod)
+    } else if (fullBleed) {
+        Modifier.background(nowWash)
+    } else {
+        Modifier.clip(itemShape)
+    }
+    val padH = if (fullBleed) Inset.page else Inset.page - innerInset
+    val padV = if (fullBleed) RowPadV + Space.xs else RowPadV
     Row(
         Modifier
             .fillMaxWidth()
-            .background(activeBg)
+            .then(nowSurfaceMod)
             .clickable(onClick = row.onClick)
             .heightIn(min = Inset.rowMin)
-            .padding(horizontal = Inset.page, vertical = RowPadV)
+            .padding(horizontal = padH, vertical = padV)
             .height(IntrinsicSize.Min)
             .alpha(if (row.state == LessonState.Past) 0.45f else 1f),
         verticalAlignment = Alignment.CenterVertically,
@@ -437,7 +538,7 @@ private fun TimelineItem(row: TimelineRow, accent: Color) {
             Text(
                 row.title,
                 modifier = Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
+                    iterations = if (tabActive) Int.MAX_VALUE else 0,
                     repeatDelayMillis = 2400,
                     velocity = 24.dp,
                 ),
@@ -490,12 +591,23 @@ internal data class BriefRow(
 @Composable
 internal fun BriefGroup(rows: List<BriefRow>, footer: String = "", onFooter: (() -> Unit)? = null) {
     if (rows.isEmpty()) return
+    val hasFooter = footer.isNotBlank() && onFooter != null
+    val singleFullBleed = rows.size == 1 && !hasFooter
+    if (singleFullBleed) {
+        QingkeCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            BriefItem(rows.first(), verticalPad = RowPadV + Space.xs)
+        }
+        return
+    }
     GroupCard {
         rows.forEachIndexed { index, row ->
             if (index > 0) RowDivider(start = Inset.page)
             BriefItem(row)
         }
-        if (footer.isNotBlank() && onFooter != null) {
+        if (hasFooter) {
             RowDivider(start = Inset.page)
             Row(
                 Modifier
@@ -520,14 +632,15 @@ internal fun BriefGroup(rows: List<BriefRow>, footer: String = "", onFooter: (()
 }
 
 @Composable
-private fun BriefItem(row: BriefRow) {
+private fun BriefItem(row: BriefRow, verticalPad: Dp = RowPadV) {
     val muted = Tone.muted()
+    val tabActive = LocalQingkeTabActive.current
     Row(
         Modifier
             .fillMaxWidth()
             .then(if (row.onClick != null) Modifier.clickable(onClick = row.onClick) else Modifier)
             .heightIn(min = Inset.rowMin)
-            .padding(horizontal = Inset.page, vertical = RowPadV)
+            .padding(horizontal = Inset.page, vertical = verticalPad)
             .alpha(if (row.dimmed) 0.45f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -535,7 +648,7 @@ private fun BriefItem(row: BriefRow) {
             Text(
                 row.title,
                 modifier = Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
+                    iterations = if (tabActive) Int.MAX_VALUE else 0,
                     repeatDelayMillis = 2400,
                     velocity = 24.dp,
                 ),

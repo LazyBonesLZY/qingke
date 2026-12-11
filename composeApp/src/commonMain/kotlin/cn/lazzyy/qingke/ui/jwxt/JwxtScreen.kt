@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,8 +58,8 @@ fun JwxtScreen(
     nav: QingkeNavigator,
     contentPadding: PaddingValues,
 ) {
-    val courses = uniqueCourses(snapshot.allSlots())
-    val school = snapshot.resolved()
+    val courses = remember(snapshot.slots, snapshot.settings.customSlots) { uniqueCourses(snapshot.allSlots()) }
+    val school = remember(snapshot) { snapshot.resolved() }
     val jwxt = school.jwxtName
     Column(
         modifier = Modifier

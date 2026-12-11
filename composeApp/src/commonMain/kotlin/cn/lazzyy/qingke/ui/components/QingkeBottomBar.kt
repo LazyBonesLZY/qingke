@@ -388,6 +388,7 @@ fun QingkeBottomBar(
             canDrag = { position ->
                 position.x in 0f..totalWidthPx
             },
+            trackLensPhysics = { draggingLens || lensTail },
             onDragStarted = { position ->
                 dragDistancePx = 0f
                 draggingLens = false
@@ -422,6 +423,7 @@ fun QingkeBottomBar(
                     if (!draggingLens && dragDistancePx >= dragSlopPx) {
                         draggingLens = true
                         lensTail = true
+                        press()
                     }
                     updateValue(
                         (targetValue + dragAmount.x / w * if (isLtr) 1f else -1f)
@@ -481,8 +483,6 @@ fun QingkeBottomBar(
         )
     }
 
-    val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
-
     val navBarBottomPadding = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
     val bottomPaddingValue = when {
         !floating -> navBarBottomPadding
@@ -501,74 +501,17 @@ fun QingkeBottomBar(
     val dockedContainer = MiuixTheme.colorScheme.surfaceContainer
 
     val renderTabs: @Composable RowScope.(highlightSelected: Boolean) -> Unit = { highlightSelected ->
-        val tabScale = LocalIosTabScale.current
         items.forEachIndexed { index, item ->
-            val isSelected = hasSelected && index == currentIndex
-            val itemTint by animateColorAsState(
-                targetValue = if (highlightSelected && isSelected) accentColor else LocalContentColor.current,
-                animationSpec = QingkeMotion.colorSpring(),
-                label = "bar-tab-tint",
+            BottomBarTabItem(
+                symbol = item.second.first,
+                label = item.second.second,
+                isSelected = hasSelected && index == currentIndex,
+                highlightSelected = highlightSelected,
+                accentColor = accentColor,
+                showLabels = showLabels,
+                denseSixTabs = denseSixTabs,
+                onActivate = { activateTab(index) },
             )
-            Column(
-                modifier = Modifier
-                    .semantics(mergeDescendants = true) {
-                        this.selected = isSelected
-                        this.role = Role.Tab
-                        onClick {
-                            activateTab(index)
-                            true
-                        }
-                    }
-                    .onKeyEvent { event ->
-                        val isActivationKey = event.key == Key.Enter ||
-                            event.key == Key.NumPadEnter ||
-                            event.key == Key.Spacebar
-                        if (isActivationKey) {
-                            if (event.type == KeyEventType.KeyUp) activateTab(index)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    .focusable()
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        val s = tabScale()
-                        scaleX = s
-                        scaleY = s
-                    },
-                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-                horizontalAlignment = CenterHorizontally,
-            ) {
-                Icon(
-                    modifier = Modifier.size(
-                        when {
-                            !showLabels -> 24.dp
-                            denseSixTabs -> 20.dp
-                            else -> 22.dp
-                        },
-                    ),
-                    painter = rememberSymbolPainter(
-                        item.second.first,
-                        weight = if (isSelected) SymbolWeights.Medium else SymbolWeights.Regular,
-                    ),
-                    contentDescription = if (showLabels) null else item.second.second,
-                    tint = itemTint,
-                )
-                if (showLabels) {
-                    Text(
-                        text = item.second.second,
-                        fontSize = if (denseSixTabs) 10.sp else Type.tiny,
-                        lineHeight = if (denseSixTabs) 12.sp else 13.sp,
-                        fontWeight = if (highlightSelected && isSelected) FontWeight.Medium else FontWeight.Normal,
-                        color = itemTint,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
     }
 
@@ -698,6 +641,7 @@ fun QingkeBottomBar(
 
             // Layer 4：横向拖动期间临时启用液态折射放大镜（常态与点击切换完全跳过）
             if (lensActive && tabWidthPx > 0f) {
+                val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
                 CompositionLocalProvider(
                     LocalIosTabScale provides { lerp(1f, 1.2f, dampedDrag.pressProgress) },
                     LocalContentColor provides accentColor,
@@ -787,6 +731,86 @@ fun QingkeBottomBar(
                         .width(tabWidthDp),
                 )
             }
+        }
+    }
+}
+
+/** 独立拆出单项 Tab 组合作用域，避免切 Tab 颜色过渡期间触发整个底栏与模糊层逐帧重组。 */
+@Composable
+private fun RowScope.BottomBarTabItem(
+    symbol: top.yukonga.miuix.kmp.symbol.VariableSymbol,
+    label: String,
+    isSelected: Boolean,
+    highlightSelected: Boolean,
+    accentColor: Color,
+    showLabels: Boolean,
+    denseSixTabs: Boolean,
+    onActivate: () -> Unit,
+) {
+    val tabScale = LocalIosTabScale.current
+    val itemTint by animateColorAsState(
+        targetValue = if (highlightSelected && isSelected) accentColor else LocalContentColor.current,
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "bar-tab-tint",
+    )
+    Column(
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {
+                this.selected = isSelected
+                this.role = Role.Tab
+                onClick {
+                    onActivate()
+                    true
+                }
+            }
+            .onKeyEvent { event ->
+                val isActivationKey = event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter ||
+                    event.key == Key.Spacebar
+                if (isActivationKey) {
+                    if (event.type == KeyEventType.KeyUp) onActivate()
+                    true
+                } else {
+                    false
+                }
+            }
+            .focusable()
+            .weight(1f)
+            .fillMaxHeight()
+            .graphicsLayer {
+                val s = tabScale()
+                scaleX = s
+                scaleY = s
+            },
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+        horizontalAlignment = CenterHorizontally,
+    ) {
+        Icon(
+            modifier = Modifier.size(
+                when {
+                    !showLabels -> 24.dp
+                    denseSixTabs -> 20.dp
+                    else -> 22.dp
+                },
+            ),
+            painter = rememberSymbolPainter(
+                symbol,
+                weight = if (isSelected) SymbolWeights.Medium else SymbolWeights.Regular,
+            ),
+            contentDescription = if (showLabels) null else label,
+            tint = itemTint,
+        )
+        if (showLabels) {
+            Text(
+                text = label,
+                fontSize = if (denseSixTabs) 10.sp else Type.tiny,
+                lineHeight = if (denseSixTabs) 12.sp else 13.sp,
+                fontWeight = if (highlightSelected && isSelected) FontWeight.Medium else FontWeight.Normal,
+                color = itemTint,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

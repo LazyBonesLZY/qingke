@@ -3,8 +3,11 @@
 package cn.lazzyy.qingke.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
@@ -63,7 +66,11 @@ import cn.lazzyy.qingke.ui.mine.MineScreen
 import cn.lazzyy.qingke.ui.mine.ScheduleShiftsScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
+import cn.lazzyy.qingke.ui.today.LessonState
+import cn.lazzyy.qingke.ui.today.TimelineRow
 import cn.lazzyy.qingke.ui.today.TodayScreen
+import cn.lazzyy.qingke.ui.today.TodayTimeline
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import java.awt.Color as AwtColor
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
@@ -495,7 +502,11 @@ class VisualShowcaseRenderTest {
         val onlineManager = CampusNetManager(
             client = ESurfingClient(previewTransport),
             initialStateOverride = CampusNetUiState(
-                config = CampusNetConfig(account = "2640153101", channelId = ESurfingChannel.Android.id),
+                config = CampusNetConfig(
+                    account = "2640153101",
+                    channelId = ESurfingChannel.Android.id,
+                    diagnosticsEnabled = true,
+                ),
                 savedPassword = "••••••••",
                 phase = CampusNetPhase.Online,
                 statusTitle = "校园网已认证",
@@ -596,6 +607,88 @@ class VisualShowcaseRenderTest {
                         onSelect = {},
                     )
                 }
+            }
+        }
+
+        // 「今天的课」上课中材质与圆角一致性回归（单课铺满 16dp + 多课同心 10dp，覆盖柔光玻璃深浅色与壁纸轻透磨砂）
+        val singleNowRow = listOf(
+            TimelineRow(
+                title = "中国近现代史纲要",
+                detail = "1-2节 · H4-612(江) · 陈婷",
+                startClock = "09:00",
+                endClock = "10:20",
+                state = LessonState.Now,
+                accentKey = "his101",
+                band = "上午",
+                onClick = {},
+            ),
+        )
+        val multiNowRows = listOf(
+            TimelineRow(
+                title = "计算机科学导论",
+                detail = "1-2节 · H3-104 · 陈明",
+                startClock = "08:00",
+                endClock = "09:20",
+                state = LessonState.Past,
+                accentKey = "cs101",
+                band = "上午",
+                onClick = {},
+            ),
+            TimelineRow(
+                title = "中国近现代史纲要",
+                detail = "3-4节 · H4-612(江) · 陈婷",
+                startClock = "09:40",
+                endClock = "11:00",
+                state = LessonState.Now,
+                accentKey = "his101",
+                band = "上午",
+                onClick = {},
+            ),
+            TimelineRow(
+                title = "大学英语",
+                detail = "7-8节 · H3-508 · 周敏",
+                startClock = "14:00",
+                endClock = "15:20",
+                state = LessonState.Next,
+                accentKey = "eng101",
+                band = "下午",
+                onClick = {},
+            ),
+        )
+        renderPreview("showcase-today-timeline-now-softglass-dark", softGlassDark, width = 412, height = 640) {
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(16.dp))
+                SmallTitle(text = "今天的课 · 1 节（上课中）")
+                TodayTimeline(rows = singleNowRow)
+                Spacer(Modifier.height(12.dp))
+                SmallTitle(text = "今天的课 · 3 节（上课中）")
+                TodayTimeline(rows = multiNowRows)
+            }
+        }
+        renderPreview("showcase-today-timeline-now-softglass-light", softGlassLight, width = 412, height = 640) {
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(16.dp))
+                SmallTitle(text = "今天的课 · 1 节（上课中）")
+                TodayTimeline(rows = singleNowRow)
+                Spacer(Modifier.height(12.dp))
+                SmallTitle(text = "今天的课 · 3 节（上课中）")
+                TodayTimeline(rows = multiNowRows)
+            }
+        }
+        renderPreview(
+            name = "showcase-today-timeline-now-frosted-wallpaper",
+            snapshot = wallpaperFrostedLight,
+            backgroundImage = sampleHighContrastWallpaper(),
+            width = 412,
+            height = 640,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(16.dp))
+                SmallTitle(text = "今天的课 · 1 节（上课中）")
+                TodayTimeline(rows = singleNowRow)
+                Spacer(Modifier.height(12.dp))
+                SmallTitle(text = "今天的课 · 3 节（上课中）")
+                TodayTimeline(rows = multiNowRows)
             }
         }
     }

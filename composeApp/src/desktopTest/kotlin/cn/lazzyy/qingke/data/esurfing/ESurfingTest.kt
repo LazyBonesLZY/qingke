@@ -276,6 +276,33 @@ class ESurfingTest {
         assertTrue(failed.fatal)
     }
 
+    @Test
+    fun campusNetDiagnosticsDisabledByDefaultAndClearsOnToggleOff() {
+        val defaultConfig = CampusNetConfig()
+        assertEquals(false, defaultConfig.diagnosticsEnabled)
+
+        val transport = MockTransport { ESurfingHttpResponse(204) }
+        val manager = CampusNetManager(
+            client = ESurfingClient(transport),
+            initialStateOverride = CampusNetUiState(
+                config = defaultConfig,
+                logs = listOf(CampusNetLogLine("09:00:00", "stale")),
+            ),
+            persistToDisk = false,
+        )
+        // 默认关闭诊断日志时，更新设置维持关闭会清空残留日志且不记录新日志
+        manager.updateSettings(autoKeepAlive = true, diagnosticsEnabled = false)
+        assertEquals(false, manager.state.value.config.diagnosticsEnabled)
+        assertTrue(manager.state.value.logs.isEmpty())
+
+        // 手动开启后允许写入日志，再关闭时立刻清空
+        manager.updateSettings(diagnosticsEnabled = true)
+        assertEquals(true, manager.state.value.config.diagnosticsEnabled)
+        manager.updateSettings(diagnosticsEnabled = false)
+        assertEquals(false, manager.state.value.config.diagnosticsEnabled)
+        assertTrue(manager.state.value.logs.isEmpty())
+    }
+
     /** 构造真实 ZSM 帧：前缀 "001" + Pascal(meta) + Pascal(36字节UUID)。 */
     private fun buildFakeZsm(algoUuid: String): ByteArray {
         val meta = "ZSM".encodeToByteArray()

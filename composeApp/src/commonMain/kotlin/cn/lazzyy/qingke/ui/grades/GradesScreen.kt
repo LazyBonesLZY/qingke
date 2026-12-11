@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,249 +115,273 @@ fun GradesScreen(
     val queryState = remember { TextFieldState("") }
     var termFilter by remember { mutableStateOf<GradeTermFilter>(GradeTermFilter.All) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(tabPagePadding(contentPadding)),
-    ) {
-        Spacer(Modifier.height(Space.l))
-        ScreenHeader(
-            "",
-            "成绩",
-            when {
-                snapshot.grades.isNotEmpty() -> "绩点按学分加权"
-                loggedIn -> "出分后自动同步"
-                else -> "登录后同步"
-            },
-        )
-        Spacer(Modifier.height(Space.m))
-        // A failed fetch is different from a valid empty grade list. Never mislead students.
-        val gradeWarning = snapshot.syncWarnings.firstOrNull { it.startsWith("成绩未更新") }
-        if (gradeWarning != null) {
-            QingkeCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
-                Column {
-                    Text(gradeWarning, color = Tone.warning(), style = MiuixTheme.textStyles.body2)
-                    Text("以下可能是上次保存的成绩，稍后可重试同步。", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
-                }
+    val gradeWarning = snapshot.syncWarnings.firstOrNull { it.startsWith("成绩未更新") }
+    val termRows = remember(courses, termGrades) {
+        courses
+            .map { course ->
+                course to termGrades.filter { it.matchesCourse(course.courseId, course.courseName) }
+                    .maxByOrNull { it.resolvedGpa() ?: -1.0 }
             }
-            Spacer(Modifier.height(Space.s))
+            .sortedBy { (_, grade) -> if (grade?.score?.isNotBlank() == true) 0 else 1 }
+    }
+    val allTermKeys = remember(scored) {
+        scored.groupBy { gradeTermKey(it.term) }
+            .entries
+            .sortedByDescending { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: -1 }
+            .map { entry ->
+                val filter = entry.key?.let { GradeTermFilter.Term(it) } ?: GradeTermFilter.Unknown
+                val label = formatGradeTermLabel(entry.key, entry.value.map { it.term }.distinct().singleOrNull().orEmpty())
+                filter to label
+            }
+    }
+    LaunchedEffect(allTermKeys) {
+        if (termFilter != GradeTermFilter.All && allTermKeys.none { it.first == termFilter }) {
+            termFilter = GradeTermFilter.All
         }
-        GpaHero(
-            value = gpa.weighted?.let { formatGpa(it) },
-            summary = when {
-                gpa.counted > 0 -> "已计 ${gpa.counted} 门 · ${formatScore(gpa.credits)} 学分"
-                planned > 0.0 -> "本学期 ${formatScore(planned)} 学分，出分后统计"
-                loggedIn -> "${jwxt}还没有成绩"
-                else -> "登录${jwxt}后同步成绩"
-            },
-            progress = progress,
-            progressLabel = if (planned > 0.0) {
-                "本学期已出分 ${formatScore(termGpa.credits)}/${formatScore(planned)} 学分"
-            } else {
-                ""
-            },
-            actionText = if (!loggedIn) "去登录" else "",
-            onClick = if (!loggedIn) goLogin else null,
+    }
+    val query = queryState.text.toString().trim()
+    val filteredScored = remember(scored, termFilter, query) {
+        filterGrades(
+            grades = scored,
+            selectedTermKey = (termFilter as? GradeTermFilter.Term)?.key,
+            unknownTermOnly = termFilter is GradeTermFilter.Unknown,
+            query = query,
         )
-        Spacer(Modifier.height(Space.s))
-        StatRow(
-            items = listOf(
-                (termGpa.weighted?.let { formatGpa(it) } ?: "—") to "本学期绩点",
-                (gpa.averageScore?.let { formatScore(it) } ?: "—") to "算术均分",
-                scored.size.toString() to "已出成绩",
-                formatScore(gpa.credits) to "已计学分",
-            ),
-            onClicks = emptyList(),
-        )
-        if (distribution.total > 0 || termTrend.any { it.weightedGpa != null }) {
-            SmallTitle(text = "绩点趋势与成绩分布")
-            GradeAnalyticsCard(distribution = distribution, trend = termTrend)
-        }
-        if (courses.isEmpty()) {
-            SmallTitle(text = "本学期")
-            EmptyState(
-                title = "本学期还没有课程",
-                detail = if (loggedIn) "同步课表后，这学期的课和出分进度会列在这里" else "登录${jwxt}后同步课表和成绩",
-                actionText = if (loggedIn) "去课表" else "去登录",
-                onAction = if (loggedIn) {
-                    { nav.goTab(TabDest.Timetable) }
-                } else {
-                    goLogin
+    }
+    val termGroups = remember(filteredScored) {
+        filteredScored.groupBy { gradeTermKey(it.term) }
+            .entries
+            .sortedByDescending { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: -1 }
+            .map { entry ->
+                val items = entry.value
+                Triple(
+                    entry.key,
+                    items,
+                    summarizeGpa(items).weighted,
+                )
+            }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = tabPagePadding(contentPadding),
+    ) {
+        item(key = "header") {
+            Spacer(Modifier.height(Space.l))
+            ScreenHeader(
+                "",
+                "成绩",
+                when {
+                    snapshot.grades.isNotEmpty() -> "绩点按学分加权"
+                    loggedIn -> "出分后自动同步"
+                    else -> "登录后同步"
                 },
             )
-        } else {
-            // 重修 / 补考会有多条：显示最好的那次，和绩点统计的取法一致。
-            // 已出分的排前面，未出分的沉底，一眼看出还差几门。
-            val termRows = courses
-                .map { course ->
-                    course to termGrades.filter { it.matchesCourse(course.courseId, course.courseName) }
-                        .maxByOrNull { it.resolvedGpa() ?: -1.0 }
+            Spacer(Modifier.height(Space.m))
+            // A failed fetch is different from a valid empty grade list. Never mislead students.
+            if (gradeWarning != null) {
+                QingkeCard(modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page), insideMargin = Inset.card) {
+                    Column {
+                        Text(gradeWarning, color = Tone.warning(), style = MiuixTheme.textStyles.body2)
+                        Text("以下可能是上次保存的成绩，稍后可重试同步。", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+                    }
                 }
-                .sortedBy { (_, grade) -> if (grade?.score?.isNotBlank() == true) 0 else 1 }
-            val out = termRows.count { (_, grade) -> grade?.score?.isNotBlank() == true }
-            SmallTitle(text = "本学期 · 已出分 $out/${termRows.size} 门")
-            ListGroup(
-                rows = termRows.map { (course, grade) ->
-                    val shown = grade?.takeIf { it.score.isNotBlank() }
-                    ListRow(
-                        title = course.courseName.ifBlank { course.courseId.ifBlank { "未命名课程" } },
-                        summary = listOfNotNull(
-                            grade?.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
-                            course.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
-                            course.assess.takeIf { shown == null && it.isNotBlank() },
-                        ).joinToString(" · "),
-                        badge = shown?.score ?: "未出分",
-                        tone = shown?.let { scoreTone(it) } ?: BadgeTone.Muted,
-                        // 课程号为空时退回课程名查询详情；两者都空才不让点。
-                        onClick = course.courseId.ifBlank { course.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
-                    )
+                Spacer(Modifier.height(Space.s))
+            }
+            GpaHero(
+                value = gpa.weighted?.let { formatGpa(it) },
+                summary = when {
+                    gpa.counted > 0 -> "已计 ${gpa.counted} 门 · ${formatScore(gpa.credits)} 学分"
+                    planned > 0.0 -> "本学期 ${formatScore(planned)} 学分，出分后统计"
+                    loggedIn -> "${jwxt}还没有成绩"
+                    else -> "登录${jwxt}后同步成绩"
                 },
+                progress = progress,
+                progressLabel = if (planned > 0.0) {
+                    "本学期已出分 ${formatScore(termGpa.credits)}/${formatScore(planned)} 学分"
+                } else {
+                    ""
+                },
+                actionText = if (!loggedIn) "去登录" else "",
+                onClick = if (!loggedIn) goLogin else null,
             )
+            Spacer(Modifier.height(Space.s))
+            StatRow(
+                items = listOf(
+                    (termGpa.weighted?.let { formatGpa(it) } ?: "—") to "本学期绩点",
+                    (gpa.averageScore?.let { formatScore(it) } ?: "—") to "算术均分",
+                    scored.size.toString() to "已出成绩",
+                    formatScore(gpa.credits) to "已计学分",
+                ),
+                onClicks = emptyList(),
+            )
+        }
+        if (distribution.total > 0 || termTrend.any { it.weightedGpa != null }) {
+            item(key = "analytics") {
+                SmallTitle(text = "绩点趋势与成绩分布")
+                GradeAnalyticsCard(distribution = distribution, trend = termTrend)
+            }
+        }
+        item(key = "current-term") {
+            if (courses.isEmpty()) {
+                SmallTitle(text = "本学期")
+                EmptyState(
+                    title = "本学期还没有课程",
+                    detail = if (loggedIn) "同步课表后，这学期的课和出分进度会列在这里" else "登录${jwxt}后同步课表和成绩",
+                    actionText = if (loggedIn) "去课表" else "去登录",
+                    onAction = if (loggedIn) {
+                        { nav.goTab(TabDest.Timetable) }
+                    } else {
+                        goLogin
+                    },
+                )
+            } else {
+                // 重修 / 补考会有多条：显示最好的那次，和绩点统计的取法一致。
+                // 已出分的排前面，未出分的沉底，一眼看出还差几门。
+                val out = termRows.count { (_, grade) -> grade?.score?.isNotBlank() == true }
+                SmallTitle(text = "本学期 · 已出分 $out/${termRows.size} 门")
+                ListGroup(
+                    rows = termRows.map { (course, grade) ->
+                        val shown = grade?.takeIf { it.score.isNotBlank() }
+                        ListRow(
+                            title = course.courseName.ifBlank { course.courseId.ifBlank { "未命名课程" } },
+                            summary = listOfNotNull(
+                                grade?.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
+                                course.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+                                course.assess.takeIf { shown == null && it.isNotBlank() },
+                            ).joinToString(" · "),
+                            badge = shown?.score ?: "未出分",
+                            tone = shown?.let { scoreTone(it) } ?: BadgeTone.Muted,
+                            // 课程号为空时退回课程名查询详情；两者都空才不让点。
+                            onClick = course.courseId.ifBlank { course.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
+                        )
+                    },
+                )
+            }
         }
         if (scored.isEmpty()) {
-            SmallTitle(text = "全部成绩")
-            // 没登录且上面已经有「去登录」时，这里不再重复放同一个按钮。
-            val showLogin = !loggedIn && courses.isNotEmpty()
-            EmptyState(
-                title = "还没有成绩",
-                detail = if (loggedIn) "${jwxt}出分后按学期列出分数和绩点" else "登录后按学期列出分数和绩点",
-                actionText = if (showLogin) "去登录" else "",
-                onAction = if (showLogin) goLogin else null,
-            )
+            item(key = "all-empty") {
+                SmallTitle(text = "全部成绩")
+                // 没登录且上面已经有「去登录」时，这里不再重复放同一个按钮。
+                val showLogin = !loggedIn && courses.isNotEmpty()
+                EmptyState(
+                    title = "还没有成绩",
+                    detail = if (loggedIn) "${jwxt}出分后按学期列出分数和绩点" else "登录后按学期列出分数和绩点",
+                    actionText = if (showLogin) "去登录" else "",
+                    onAction = if (showLogin) goLogin else null,
+                )
+            }
         } else {
-            val allTermKeys = remember(scored) {
-                scored.groupBy { gradeTermKey(it.term) }
-                    .entries
-                    .sortedByDescending { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: -1 }
-                    .map { entry ->
-                        val filter = entry.key?.let { GradeTermFilter.Term(it) } ?: GradeTermFilter.Unknown
-                        val label = formatGradeTermLabel(entry.key, entry.value.map { it.term }.distinct().singleOrNull().orEmpty())
-                        filter to label
-                    }
-            }
-            LaunchedEffect(allTermKeys) {
-                if (termFilter != GradeTermFilter.All && allTermKeys.none { it.first == termFilter }) {
-                    termFilter = GradeTermFilter.All
-                }
-            }
-            val query = queryState.text.toString().trim()
-            val filteredScored = remember(scored, termFilter, query) {
-                filterGrades(
-                    grades = scored,
-                    selectedTermKey = (termFilter as? GradeTermFilter.Term)?.key,
-                    unknownTermOnly = termFilter is GradeTermFilter.Unknown,
-                    query = query,
-                )
-            }
-
-            SmallTitle(text = "筛选与搜索")
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassTextField(
-                    state = queryState,
-                    label = "搜索课程或分数…",
-                    inputTransformation = InputTransformation.maxLengthTrim(32),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.weight(1f),
-                )
-                if (query.isNotEmpty()) {
-                    Text(
-                        "清空",
-                        modifier = Modifier
-                            .padding(start = Space.s)
-                            .clip(Radius.small)
-                            .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
-                            .padding(horizontal = Space.s, vertical = Space.xs),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
-                }
-            }
-            if (allTermKeys.size > 1) {
-                Spacer(Modifier.height(Space.s))
+            item(key = "filter") {
+                SmallTitle(text = "筛选与搜索")
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = Inset.page),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        label = "全部学期",
-                        selected = termFilter is GradeTermFilter.All,
-                        onClick = { termFilter = GradeTermFilter.All },
+                    GlassTextField(
+                        state = queryState,
+                        label = "搜索课程或分数…",
+                        inputTransformation = InputTransformation.maxLengthTrim(32),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier.weight(1f),
                     )
-                    allTermKeys.forEach { (filter, label) ->
-                        FilterChip(
-                            label = label,
-                            selected = termFilter == filter,
-                            onClick = { termFilter = filter },
+                    if (query.isNotEmpty()) {
+                        Text(
+                            "清空",
+                            modifier = Modifier
+                                .padding(start = Space.s)
+                                .clip(Radius.small)
+                                .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
+                                .padding(horizontal = Space.s, vertical = Space.xs),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary,
                         )
+                    }
+                }
+                if (allTermKeys.size > 1) {
+                    Spacer(Modifier.height(Space.s))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = Inset.page),
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        FilterChip(
+                            label = "全部学期",
+                            selected = termFilter is GradeTermFilter.All,
+                            onClick = { termFilter = GradeTermFilter.All },
+                        )
+                        allTermKeys.forEach { (filter, label) ->
+                            FilterChip(
+                                label = label,
+                                selected = termFilter == filter,
+                                onClick = { termFilter = filter },
+                            )
+                        }
                     }
                 }
             }
 
             if (filteredScored.isEmpty()) {
-                Spacer(Modifier.height(Space.m))
-                EmptyState(
-                    title = "没有匹配的成绩",
-                    detail = "换个关键词或切换学期筛选试试",
-                    actionText = "重置筛选",
-                    onAction = {
-                        queryState.setTextAndPlaceCursorAtEnd("")
-                        termFilter = GradeTermFilter.All
-                    },
-                )
-            } else {
-                // 按学期分组，新学期在前；学期认不出来的归到最后一组，组内保持教务原顺序。
-                val termGroups = remember(filteredScored) {
-                    filteredScored.groupBy { gradeTermKey(it.term) }
-                        .entries
-                        .sortedByDescending { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: -1 }
-                }
-                termGroups.forEach { entry ->
-                    val items = entry.value
-                    val groupGpa = summarizeGpa(items).weighted
-                    SmallTitle(
-                        text = listOfNotNull(
-                            formatGradeTermLabel(entry.key, items.map { it.term }.distinct().singleOrNull().orEmpty()),
-                            groupGpa?.let { "绩点 ${formatGpa(it)}" },
-                            "${items.size} 门",
-                        ).joinToString(" · "),
-                    )
-                    ListGroup(
-                        rows = items.map { item ->
-                            ListRow(
-                                title = item.courseName.ifBlank { item.courseId.ifBlank { "未命名课程" } },
-                                summary = listOfNotNull(
-                                    item.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
-                                    item.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
-                                    item.assess.takeIf { it.isNotBlank() },
-                                ).joinToString(" · "),
-                                badge = item.score.ifBlank { "已出分" },
-                                tone = scoreTone(item),
-                                onClick = item.courseId.ifBlank { item.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
-                            )
+                item(key = "filter-empty") {
+                    Spacer(Modifier.height(Space.m))
+                    EmptyState(
+                        title = "没有匹配的成绩",
+                        detail = "换个关键词或切换学期筛选试试",
+                        actionText = "重置筛选",
+                        onAction = {
+                            queryState.setTextAndPlaceCursorAtEnd("")
+                            termFilter = GradeTermFilter.All
                         },
                     )
+                }
+            } else {
+                // 按学期分组，新学期在前；学期认不出来的归到最后一组，组内保持教务原顺序。
+                termGroups.forEach { (termKey, items, groupGpa) ->
+                    item(key = "term-${termKey?.first ?: -1}-${termKey?.second ?: -1}") {
+                        SmallTitle(
+                            text = listOfNotNull(
+                                formatGradeTermLabel(termKey, items.map { it.term }.distinct().singleOrNull().orEmpty()),
+                                groupGpa?.let { "绩点 ${formatGpa(it)}" },
+                                "${items.size} 门",
+                            ).joinToString(" · "),
+                        )
+                        ListGroup(
+                            rows = items.map { item ->
+                                ListRow(
+                                    title = item.courseName.ifBlank { item.courseId.ifBlank { "未命名课程" } },
+                                    summary = listOfNotNull(
+                                        item.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" },
+                                        item.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" },
+                                        item.assess.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · "),
+                                    badge = item.score.ifBlank { "已出分" },
+                                    tone = scoreTone(item),
+                                    onClick = item.courseId.ifBlank { item.courseName }.takeIf { it.isNotBlank() }?.let { id -> { nav.open(Route.Course(id)) } },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
         if (snapshot.practices.isNotEmpty()) {
-            SmallTitle(text = "实践课 · ${snapshot.practices.size} 门")
-            ListGroup(
-                rows = snapshot.practices.map { item ->
-                    ListRow(
-                        title = item.name.ifBlank { "未命名实践" },
-                        summary = listOf(item.weeks, item.teacher, item.note).filter { it.isNotBlank() }.joinToString(" · "),
-                    )
-                },
-            )
+            item(key = "practices") {
+                SmallTitle(text = "实践课 · ${snapshot.practices.size} 门")
+                ListGroup(
+                    rows = snapshot.practices.map { item ->
+                        ListRow(
+                            title = item.name.ifBlank { "未命名实践" },
+                            summary = listOf(item.weeks, item.teacher, item.note).filter { it.isNotBlank() }.joinToString(" · "),
+                        )
+                    },
+                )
+            }
         }
-        Spacer(Modifier.height(Space.xl))
+        item(key = "bottom-space") {
+            Spacer(Modifier.height(Space.xl))
+        }
     }
 }
 

@@ -8,9 +8,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -69,22 +72,38 @@ class WidgetConfigActivity : ComponentActivity() {
                 val dark = LocalQingkeDark.current
                 val aspect = when (range) {
                     WidgetRange.Square -> 1f
-                    WidgetRange.Week, WidgetRange.Month -> 1.05f
+                    WidgetRange.Week -> 1.33f
+                    WidgetRange.Month -> 1.0f
                     WidgetRange.TodayTomorrow -> 2.0f
-                    WidgetRange.Day -> 1.72f
+                    WidgetRange.Day -> 1.95f
                 }
                 val previewBitmap = remember(selected, range, dark) {
-                    val density = resources.displayMetrics.density.coerceAtLeast(1f)
-                    val wDp = if (range == WidgetRange.Square) 180f else 330f
+                    val wDp = when (range) {
+                        WidgetRange.Square -> 158f
+                        WidgetRange.Week, WidgetRange.Month -> 320f
+                        WidgetRange.TodayTomorrow, WidgetRange.Day -> 320f
+                    }
                     val hDp = wDp / aspect
-                    QingkeWidgets.renderPreview(
+                    QingkeWidgets.renderPreviewDp(
                         context = this@WidgetConfigActivity,
                         range = range,
                         style = selected,
-                        widthPx = (wDp * density).toInt(),
-                        heightPx = (hDp * density).toInt(),
+                        widthDp = wDp,
+                        heightDp = hDp,
                         snap = snap,
                     ).asImageBitmap()
+                }
+                val microPreviewBitmap = remember(selected, range, dark) {
+                    if (range == WidgetRange.Square) {
+                        QingkeWidgets.renderPreviewDp(
+                            context = this@WidgetConfigActivity,
+                            range = WidgetRange.Square,
+                            style = selected,
+                            widthDp = 74f,
+                            heightDp = 74f,
+                            snap = snap,
+                        ).asImageBitmap()
+                    } else null
                 }
 
                 Column(
@@ -116,14 +135,35 @@ class WidgetConfigActivity : ComponentActivity() {
                             .padding(Space.l),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Image(
-                            bitmap = previewBitmap,
-                            contentDescription = "小组件实时预览",
-                            modifier = Modifier
-                                .fillMaxWidth(if (range == WidgetRange.Square) 0.56f else 1f)
-                                .aspectRatio(aspect),
-                            contentScale = ContentScale.Fit,
-                        )
+                        if (range == WidgetRange.Square && microPreviewBitmap != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    bitmap = microPreviewBitmap,
+                                    contentDescription = "1×1 小组件预览",
+                                    modifier = Modifier.size(82.dp),
+                                    contentScale = ContentScale.Fit,
+                                )
+                                Image(
+                                    bitmap = previewBitmap,
+                                    contentDescription = "2×2 小组件预览",
+                                    modifier = Modifier.size(164.dp),
+                                    contentScale = ContentScale.Fit,
+                                )
+                            }
+                        } else {
+                            Image(
+                                bitmap = previewBitmap,
+                                contentDescription = "小组件实时预览",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(aspect),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
                     }
 
                     SmallTitle(text = "材质外观")

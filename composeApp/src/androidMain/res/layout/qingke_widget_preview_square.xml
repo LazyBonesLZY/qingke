@@ -1,105 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 2x2 一格课表预览：对齐 SleepDown 方形双卡清单 -->
+<!-- 1x1 / 2x2 方形课程卡片选择器预览：顶部状态 + 完整多行课程名 + 教室 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_preview_bg"
+    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:layout_width="5dp"
+            android:layout_height="5dp"
+            android:background="@drawable/widget_preview_dot"
+            android:backgroundTint="#3482FF" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="09:00"
+            android:textColor="#3482FF"
+            android:textSize="9sp" />
+    </LinearLayout>
 
     <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
         android:fontFamily="sans-serif-medium"
-        android:text="今日课程"
+        android:gravity="center_vertical"
+        android:maxLines="2"
+        android:text="中国近现代史纲要"
         android:textColor="#101521"
-        android:textSize="14sp" />
+        android:textSize="11sp" />
 
-    <LinearLayout
+    <TextView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_preview_row"
-        android:backgroundTint="#F2F4F8"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
-
-        <View
-            android:layout_width="3.5dp"
-            android:layout_height="24dp"
-            android:background="@drawable/widget_preview_dot"
-            android:backgroundTint="#815CF5" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:text="高等数学"
-                android:textColor="#101521"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="09:00 · H2-510"
-                android:textColor="#88364152"
-                android:textSize="10sp" />
-        </LinearLayout>
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_preview_row"
-        android:backgroundTint="#F2F4F8"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
-
-        <View
-            android:layout_width="3.5dp"
-            android:layout_height="24dp"
-            android:background="@drawable/widget_preview_dot"
-            android:backgroundTint="#E89E14" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:text="大学英语"
-                android:textColor="#101521"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="14:00 · H3-508"
-                android:textColor="#88364152"
-                android:textSize="10sp" />
-        </LinearLayout>
-    </LinearLayout>
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="H4-612"
+        android:textColor="#88364152"
+        android:textSize="9sp" />
 </LinearLayout>

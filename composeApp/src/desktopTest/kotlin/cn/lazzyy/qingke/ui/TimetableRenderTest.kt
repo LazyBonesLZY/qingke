@@ -4,6 +4,8 @@ package cn.lazzyy.qingke.ui
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -15,7 +17,9 @@ import androidx.compose.ui.unit.Density
 import cn.lazzyy.qingke.QingkeTheme
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.CourseAdjustment
 import cn.lazzyy.qingke.data.LessonSlot
+import cn.lazzyy.qingke.data.ResolvedSchool
 import cn.lazzyy.qingke.data.PracticeCourse
 import cn.lazzyy.qingke.data.School
 import cn.lazzyy.qingke.data.SessionState
@@ -27,6 +31,7 @@ import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkePullRefresh
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -44,6 +49,39 @@ import kotlinx.datetime.plus
 
 /** 真实离屏分页交互回归；无需 compose-ui-test 依赖，JDK 21+ 运行。 */
 class TimetableRenderTest {
+    @Test
+    fun retainedSchoolTracksImportedCustomAndAdjustedPeriods() = onUiThread {
+        val snapshot = mutableStateOf(AppSnapshot())
+        lateinit var school: ResolvedSchool
+        val scene = ImageComposeScene(width = 360, height = 640, density = Density(1f)) {
+            val resolved = rememberResolvedSchool(snapshot.value)
+            SideEffect { school = resolved }
+        }
+        var time = 0L
+        fun labels(): Set<String> {
+            repeat(3) {
+                time += 16_000_000L
+                scene.render(time).close()
+            }
+            return school.periodBlocks.map { it.label }.toSet()
+        }
+        val first = LessonSlot("a", "早读", "", "", "", weekday = 1, weekdayName = "星期一",
+            period = "0", periodLabel = "早读", weeks = "1-16")
+        try {
+            val original = labels()
+            snapshot.value = snapshot.value.copy(slots = listOf(first))
+            assertEquals(original + "0", labels())
+            snapshot.value = snapshot.value.copy(settings = AppSettings(customSlots = listOf(first.copy(period = "17-18"))))
+            assertEquals(original + setOf("0", "17-18"), labels())
+            snapshot.value = snapshot.value.copy(settings = AppSettings(courseAdjustments = listOf(CourseAdjustment(toPeriod = "19"))))
+            assertEquals(original + setOf("0", "19"), labels())
+            snapshot.value = AppSnapshot()
+            assertEquals(original, labels())
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test
     fun hiddenWeekendsFillTheSameGridWidth() = onUiThread {
         for (wide in listOf(false, true)) {

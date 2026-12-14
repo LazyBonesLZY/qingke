@@ -41,9 +41,9 @@ import cn.lazzyy.qingke.data.coursePickStatusLabel
 import cn.lazzyy.qingke.data.formatCoursePickWhen
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.parseCoursePickWhen
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.EmptyState
@@ -96,7 +96,7 @@ fun CoursePickScreen(
     onRemove: (String) -> Unit,
     onRunQueued: (String) -> Unit,
 ) {
-    val school = snapshot.resolved()
+    val school = rememberResolvedSchool(snapshot)
     val queue = snapshot.settings.coursePickQueue
     val now = nowDateTime()
     val queryState = rememberTextFieldState()

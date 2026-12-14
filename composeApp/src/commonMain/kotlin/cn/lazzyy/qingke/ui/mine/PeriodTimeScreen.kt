@@ -42,6 +42,7 @@ import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.withFetchedPeriodTimes
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Radius
@@ -102,11 +103,11 @@ fun PeriodTimeScreen(
     contentPadding: PaddingValues,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    val blocks = snapshot.resolved().periodBlocks
+    val blocks = rememberResolvedSchool(snapshot).periodBlocks
     val overrides = snapshot.settings.periodTimeOverrides
     val fetched = snapshot.profile.periodTimes
     // 不含手动覆盖的「默认值」，用于提示「清空后会回到什么」。
-    val defaults = remember(snapshot.settings.schoolId, fetched) {
+    val defaults = remember(snapshot.settings.schoolId, snapshot.settings.customJwxt, fetched) {
         snapshot.settings.resolved().withFetchedPeriodTimes(fetched).periodBlocks
             .associate { block ->
                 val clock = if (block.start.isNotBlank() && block.end.isNotBlank()) "${block.start}–${block.end}" else ""
@@ -128,9 +129,7 @@ fun PeriodTimeScreen(
     var confirmClear by remember { mutableStateOf(false) }
     val sourceName = if (fetched.isNotEmpty()) "教务时间" else "内置预设"
 
-    val baseLabels = remember(snapshot.settings.schoolId, fetched) {
-        snapshot.settings.resolved().withFetchedPeriodTimes(fetched).periodBlocks.map { it.label }.toSet()
-    }
+    val baseLabels = defaults.keys
     val hasPeriodZero = blocks.any { parsePeriodSpan(it.label)?.let { s -> s.start == 0 && s.end == 0 } == true }
     val nextStartSection = ((blocks.mapNotNull { parsePeriodSpan(it.label)?.end }.maxOrNull() ?: 16) + 1).coerceAtMost(99)
     val nextEndSection = (nextStartSection + 1).coerceAtMost(99)

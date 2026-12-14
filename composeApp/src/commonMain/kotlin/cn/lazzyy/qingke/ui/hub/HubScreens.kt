@@ -44,9 +44,9 @@ import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.examSortKey
 import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.data.periodText
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.weekdayIndex
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
@@ -134,7 +134,7 @@ fun EmptyRoomScreen(
     /** 未登录时空状态卡点了去登录；不传就只显示提示。 */
     onLogin: (() -> Unit)? = null,
 ) {
-    val school = snapshot.resolved()
+    val school = rememberResolvedSchool(snapshot)
     if (!school.supportsFreeRooms) {
         HubColumn(contentPadding) {
             EmptyState(

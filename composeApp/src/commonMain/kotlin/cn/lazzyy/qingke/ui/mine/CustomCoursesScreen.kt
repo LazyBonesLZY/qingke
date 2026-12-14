@@ -46,7 +46,7 @@ import cn.lazzyy.qingke.data.canonicalPeriodLabel
 import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.data.parseWeekSet
 import cn.lazzyy.qingke.data.periodText
-import cn.lazzyy.qingke.data.resolved
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
@@ -103,7 +103,7 @@ fun CustomCoursesScreen(
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onSaved: (String) -> Unit,
 ) {
-    val school = snapshot.resolved()
+    val school = rememberResolvedSchool(snapshot)
     val blocks = school.periodBlocks
     val defaultPeriod = blocks.firstOrNull { parsePeriodSpan(it.label)?.start != 0 }?.label
         ?: blocks.firstOrNull()?.label

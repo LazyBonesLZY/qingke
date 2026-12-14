@@ -57,13 +57,13 @@ import cn.lazzyy.qingke.data.openBatteryWhitelistSettings
 import cn.lazzyy.qingke.data.openDndPolicySettings
 import cn.lazzyy.qingke.data.openExactAlarmSettings
 import cn.lazzyy.qingke.data.openLiveUpdateSettings
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedCareToneMode
 import cn.lazzyy.qingke.data.resolvedClassQuietMode
 import cn.lazzyy.qingke.data.resolvedLiveChipMode
 import cn.lazzyy.qingke.data.resolvedLiveStyleMode
 import cn.lazzyy.qingke.data.resolvedRemindLead
 import cn.lazzyy.qingke.data.smartTomorrowReminderScheduleLabel
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
@@ -154,7 +154,7 @@ fun LiveSettingsScreen(
     onLiveTest: () -> Unit,
     onStopLiveTest: () -> Unit,
 ) {
-    val school = snapshot.resolved()
+    val school = rememberResolvedSchool(snapshot)
     val settings = snapshot.settings
     val lead = settings.resolvedRemindLead()
     val chipMode = settings.resolvedLiveChipMode()

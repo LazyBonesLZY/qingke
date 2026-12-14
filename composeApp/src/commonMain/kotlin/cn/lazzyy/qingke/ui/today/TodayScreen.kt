@@ -40,21 +40,21 @@ import cn.lazzyy.qingke.data.lowPower
 import cn.lazzyy.qingke.data.nextHolidayCountdown
 import cn.lazzyy.qingke.data.termStartMonday
 import cn.lazzyy.qingke.data.nextExam
-import cn.lazzyy.qingke.data.nextLesson
+import cn.lazzyy.qingke.data.liveLessonFrom
 import cn.lazzyy.qingke.data.dateTimeAt
 import cn.lazzyy.qingke.data.todayRefreshDelayMillis
 import cn.lazzyy.qingke.data.resolvedCurrentWeek
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.isLeave
 import cn.lazzyy.qingke.data.showsGzusHall
 import cn.lazzyy.qingke.data.utilityBrief
 import cn.lazzyy.qingke.data.resolvedWeekCount
 import cn.lazzyy.qingke.data.teachingWeeks
-import cn.lazzyy.qingke.data.uniqueCourses
+import cn.lazzyy.qingke.data.uniqueCourseCount
 import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
@@ -81,16 +81,12 @@ fun TodayScreen(
     val now = remember(nowMs) { dateTimeAt(nowMs) }
     val week = resolvedCurrentWeek(snapshot.settings, now.date)
     val allSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
-    val weekCount = snapshot.settings.resolvedWeekCount(allSlots)
+    val termWeeks = remember(allSlots) { teachingWeeks(allSlots) }
+    val weekCount = snapshot.settings.resolvedWeekCount(termWeeks)
     val weekday = weekdayIndex(now.date)
     // 这几个只跟「哪一天/哪份数据」有关，跟秒无关，按天缓存，免得每秒重算。
-    val school = remember(
-        snapshot.settings.schoolId,
-        snapshot.settings.customJwxt,
-        snapshot.settings.periodTimeOverrides,
-        snapshot.profile.periodTimes,
-    ) { snapshot.resolved() }
-    val todaySlots = remember(snapshot, allSlots, now.date) {
+    val school = rememberResolvedSchool(snapshot)
+    val todaySlots = remember(allSlots, school, now.date, snapshot.settings, snapshot.scheduleAdjust, snapshot.holidays) {
         val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)
         // 保持节次逻辑顺序（早读 0 在最前、中午居中、17+ 在后），避免未设作息的早读因 clock==null 被沉到晚课后面；
         // 仅在两门课都有确切作息且次序不同（如自定义时间颠倒或「中午」类命名块）时按真实开课时间排。
@@ -103,24 +99,26 @@ fun TodayScreen(
     val holidayCountdown = remember(now.date, snapshot.holidays) {
         nextHolidayCountdown(now.date, snapshot.holidays)
     }
-    val weekPractices = remember(snapshot, week) {
+    val weekPractices = remember(snapshot.practices, week) {
         if (week >= 1) snapshot.practices.filter { it.activeIn(week) } else emptyList()
     }
     val hasClock = school.hasPeriodClock
-    val next = if (hasClock) {
-        nextLesson(
-            allSlots, now.date, snapshot.settings, now.date, now.time,
-            snapshot.scheduleAdjust, school.periodBlocks, snapshot.holidays,
-        )
-    } else {
-        null
+    // 倒计时与时间轴使用同一份调课结果，10 秒进度刷新无需重新筛课、解析作息。
+    val next = remember(todaySlots, school, now.hour, now.minute) {
+        if (hasClock) liveLessonFrom(todaySlots, now.time, school.periodBlocks) else null
     }
     // 学校只有部分节次带时间时，没时间的课算不出「下一节」，但也不能因此说今天的课上完了。
-    val hero = next?.first ?: todaySlots.firstOrNull { !hasClock || !school.clockKnown(it.period) }
-    val remain = next?.second
-    val heroHasClock = hasClock && hero != null && school.clockKnown(hero.period)
-    val startMillis = if (heroHasClock) combineMillis(now.date, school.periodStartOf(hero.period)) else 0L
-    val endMillis = if (heroHasClock) combineMillis(now.date, school.periodEndOf(hero.period)) else 0L
+    val hero = remember(next?.slot, todaySlots, school) {
+        next?.slot ?: todaySlots.firstOrNull { !hasClock || !school.clockKnown(it.period) }
+    }
+    val remain = next?.let { if (it.inClass) 0 else it.minutesToStart }
+    val heroHasClock = remember(school, hero) { hasClock && hero != null && school.clockKnown(hero.period) }
+    val startMillis = remember(school, hero, now.date) {
+        if (heroHasClock && hero != null) combineMillis(now.date, school.periodStartOf(hero.period)) else 0L
+    }
+    val endMillis = remember(school, hero, now.date) {
+        if (heroHasClock && hero != null) combineMillis(now.date, school.periodEndOf(hero.period)) else 0L
+    }
     val timing = if (heroHasClock) liveTiming(nowMs, startMillis, endMillis) else null
     val inClass = timing?.inClass == true
     val tabActive = LocalQingkeTabActive.current
@@ -143,8 +141,7 @@ fun TodayScreen(
         else -> ((nowMs - startMillis).toFloat() / (endMillis - startMillis).toFloat()).coerceIn(0f, 1f)
     }
     val weekdayLabel = WeekdayFull.getOrElse(weekday - 1) { "" }.replace("星期", "周")
-    val courseCount = remember(allSlots) { uniqueCourses(allSlots).size }
-    val termWeeks = remember(allSlots) { teachingWeeks(allSlots) }
+    val courseCount = remember(allSlots) { uniqueCourseCount(allSlots) }
     val soonestExam = remember(snapshot.exams, now.date) { nextExam(snapshot.exams, now.date) }
     // 首页只露 5 场：没考的按日期在前，日期待定的随后，已考的最近的排前面放最后。
     // 以前纯按日期升序，学期末已考的会把真正要准备的挤出前 5 条。

@@ -77,7 +77,6 @@ import cn.lazzyy.qingke.data.normalizeTermCodeForSchool
 import cn.lazzyy.qingke.data.normalizedKind
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.parseTermIndexOrNull
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedCareToneMode
 import cn.lazzyy.qingke.data.resolvedCurrentWeek
 import cn.lazzyy.qingke.data.resolvedRemindLead
@@ -85,13 +84,14 @@ import cn.lazzyy.qingke.data.school
 import cn.lazzyy.qingke.data.selectableAcademicYears
 import cn.lazzyy.qingke.data.teachingWeeks
 import cn.lazzyy.qingke.data.termStartMonday
-import cn.lazzyy.qingke.data.uniqueCourses
+import cn.lazzyy.qingke.data.uniqueCourseCount
 import cn.lazzyy.qingke.data.uniqueRooms
 import cn.lazzyy.qingke.data.usesKingosoftTermCodes
 import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.ExpandPanel
@@ -261,15 +261,10 @@ fun MineScreen(
     val pickAvatar = rememberQingkeAvatarPicker(onPicked = onUpdateAvatar)
     val avatarImage = rememberQingkeAvatarImage(snapshot.settings.avatarUri)
     val selected = remember(snapshot.settings.schoolId) { snapshot.school() }
-    val school = remember(
-        snapshot.settings.schoolId,
-        snapshot.settings.customJwxt,
-        snapshot.settings.periodTimeOverrides,
-        snapshot.profile.periodTimes,
-    ) { snapshot.resolved() }
+    val school = rememberResolvedSchool(snapshot)
     val hasLocalData = snapshot.session.loggedIn || snapshot.hasTimetable
     val mergedSlots = remember(snapshot.slots, snapshot.settings.customSlots) { snapshot.allSlots() }
-    val courses = remember(mergedSlots) { uniqueCourses(mergedSlots) }
+    val courseCount = remember(mergedSlots) { uniqueCourseCount(mergedSlots) }
     val rooms = remember(mergedSlots) { uniqueRooms(mergedSlots) }
     LazyColumn(
         state = listState,
@@ -382,6 +377,7 @@ fun MineScreen(
                 Column(Modifier.fillMaxWidth()) {
                     LoggedOutMine(
                         snapshot = snapshot,
+                        courseCount = courseCount,
                         nav = nav,
                         busy = busy,
                         error = error,
@@ -460,7 +456,7 @@ fun MineScreen(
                 )
                 ArrowPreference(
                     title = "课表缩写",
-                    summary = if (courses.isEmpty()) "暂无课程" else "${courses.size} 门课程",
+                    summary = if (courseCount == 0) "暂无课程" else "$courseCount 门课程",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Edit, Color(0xFF8255F0)) },
                     onClick = { nav.open(Route.CourseAliases) },
                 )
@@ -653,6 +649,7 @@ fun MineScreen(
 @Composable
 private fun LoggedOutMine(
     snapshot: AppSnapshot,
+    courseCount: Int,
     nav: QingkeNavigator,
     busy: Boolean,
     error: String?,
@@ -830,7 +827,7 @@ private fun LoggedOutMine(
         Spacer(Modifier.height(Space.m))
         InfoCard(
             title = "本地已有课表",
-            summary = "${uniqueCourses(snapshot.allSlots()).size} 门课 · ${formatSync(snapshot.session.lastSyncAt)}",
+            summary = "$courseCount 门课 · ${formatSync(snapshot.session.lastSyncAt)}",
             modifier = Modifier.padding(horizontal = Inset.page),
             onClick = { nav.goTab(TabDest.Timetable) },
         )

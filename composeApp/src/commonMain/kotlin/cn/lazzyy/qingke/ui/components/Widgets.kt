@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -340,6 +342,22 @@ data class ListRow(
     val leading: (@Composable () -> Unit)? = null,
     val onClick: (() -> Unit)? = null,
 )
+
+/** 长分组按小卡片懒加载，避免滑入一学期成绩时一次创建所有行。短列表保留单卡。 */
+internal fun LazyListScope.lazyListGroup(key: String, title: String, rows: List<ListRow>) {
+    if (rows.isEmpty()) return
+    val groupSize = 6
+    val count = (rows.size + groupSize - 1) / groupSize
+    items(
+        count = count,
+        key = { index -> if (index == 0) key else "$key-part-$index" },
+        contentType = { index -> if (index == 0) "list-group" else "list-continuation" },
+    ) { index ->
+        if (index == 0) SmallTitle(text = title) else Spacer(Modifier.height(Space.s))
+        val start = index * groupSize
+        ListGroup(rows.subList(start, minOf(start + groupSize, rows.size)))
+    }
+}
 
 /**
  * 一组同类条目放进一张卡，行间细分割线。以前每项一张 88dp 的独立卡，

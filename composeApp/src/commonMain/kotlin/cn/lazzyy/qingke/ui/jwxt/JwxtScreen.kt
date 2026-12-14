@@ -19,17 +19,18 @@ import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.coursePickBrief
 import cn.lazzyy.qingke.data.isLow
 import cn.lazzyy.qingke.data.leaveSummary
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.showsGzusHall
 import cn.lazzyy.qingke.data.uniqueCourses
 import cn.lazzyy.qingke.data.utilityBrief
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
+import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
@@ -57,12 +58,7 @@ fun JwxtScreen(
     contentPadding: PaddingValues,
 ) {
     val courses = remember(snapshot.slots, snapshot.settings.customSlots) { uniqueCourses(snapshot.allSlots()) }
-    val school = remember(
-        snapshot.settings.schoolId,
-        snapshot.settings.customJwxt,
-        snapshot.settings.periodTimeOverrides,
-        snapshot.profile.periodTimes,
-    ) { snapshot.resolved() }
+    val school = rememberResolvedSchool(snapshot)
     val jwxt = school.jwxtName
     val enrolledRows = remember(courses, snapshot.practices, nav) {
         courses.map { course ->
@@ -200,12 +196,7 @@ fun JwxtScreen(
                 },
             )
         }
-        if (enrolledRows.isNotEmpty()) {
-            item(key = "enrolled-courses", contentType = "list-group") {
-                SmallTitle(text = "已选课程 · ${enrolledRows.size} 门")
-                ListGroup(enrolledRows)
-            }
-        }
+        lazyListGroup("enrolled-courses", "已选课程 · ${enrolledRows.size} 门", enrolledRows)
         item(key = "bottom-space", contentType = "spacer") {
             Spacer(Modifier.height(Space.l))
         }

@@ -29,8 +29,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -437,7 +434,6 @@ fun App() {
         AppBackHandler(nav = nav, homeTab = homeTab)
 
         val stackProgress = remember { Animatable(0f) }
-        var pageWidthPx by remember { mutableFloatStateOf(1f) }
         val showToast: (String) -> Unit = remember(scope, snackbar) { { msg -> toast(msg) } }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -466,8 +462,7 @@ fun App() {
             Box(
                 Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .onSizeChanged { pageWidthPx = it.width.toFloat().coerceAtLeast(1f) },
+                    .fillMaxHeight(),
             ) {
         // 仅在「悬浮底栏 + 开启模糊 + 非经典纯色」时对主内容挂载实时 pageBackdrop 采样，
         // 经典纯色或贴底模式下完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
@@ -477,7 +472,6 @@ fun App() {
         OccludableMainLayer(
             nav = nav,
             stackProgress = stackProgress,
-            pageWidthPx = { pageWidthPx },
         ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -547,9 +541,8 @@ fun App() {
                 val onWeekendToggle: (Boolean, Boolean) -> Unit = remember(repo) {
                     { show, smart -> repo.updateSettings { it.copy(showWeekend = show, smartWeekend = smart) } }
                 }
-                // 懒挂载保活切页：通过 lambda 延迟读取 nav.tab，切 Tab 不触发 App() 及隐藏页重组。
                 KeepAliveTabHost(
-                    activeTabProvider = { nav.tab },
+                    nav = nav,
                     visibleTabs = visibleTabs,
                 ) { tab ->
                 tabStates.SaveableStateProvider(tab.name) {
@@ -844,7 +837,6 @@ fun App() {
             OverlayStackLayer(
                 nav = nav,
                 stackProgress = stackProgress,
-                pageWidthPx = { pageWidthPx },
                 blurEnabled = snapshot.settings.blurEnabled,
                 snackbar = snackbar,
             ) { dest, padding ->
@@ -1442,7 +1434,6 @@ private fun MainSnackbarSlot(nav: QingkeNavigator, snackbar: SnackbarHostState) 
 private fun OccludableMainLayer(
     nav: QingkeNavigator,
     stackProgress: Animatable<Float, AnimationVector1D>,
-    pageWidthPx: () -> Float,
     content: @Composable () -> Unit,
 ) {
     val fullyOccluded by remember(nav, stackProgress) {
@@ -1454,7 +1445,7 @@ private fun OccludableMainLayer(
             .fillMaxSize()
             .graphicsLayer {
                 val p = stackProgress.value
-                translationX = -p * pageWidthPx() * 0.25f
+                translationX = -p * size.width * 0.25f
             }
             .then(if (semanticsHidden) Modifier.clearAndSetSemantics {} else Modifier),
         content = content,
@@ -1474,7 +1465,6 @@ private fun OccludableMainLayer(
 private fun OverlayStackLayer(
     nav: QingkeNavigator,
     stackProgress: Animatable<Float, AnimationVector1D>,
-    pageWidthPx: () -> Float,
     blurEnabled: Boolean,
     snackbar: SnackbarHostState,
     content: @Composable (Route, PaddingValues) -> Unit,
@@ -1529,7 +1519,7 @@ private fun OverlayStackLayer(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationX = (1f - stackProgress.value) * pageWidthPx()
+                translationX = (1f - stackProgress.value) * size.width
             }
             // 拦截未命中的触摸事件，防止二级页空白区域误点穿到底层主页面与底栏。
             .pointerInput(Unit) {},
@@ -1628,60 +1618,53 @@ private fun routeTitle(route: Route): String = when (route) {
 }
 
 /**
- * 懒挂载保活切页容器：
- * - 首次访问某个 tab 时才挂载，不拖慢冷启动；
- * - 切走后保留 Composition 与滚动/分页状态，切回零冷构建卡顿；
- * - 通过 [activeTabProvider] 延迟读取当前 tab，避免切 Tab 触发外层 App() 重组；
- * - 通过 [LocalQingkeTabActive] 通知隐藏页暂停无限动画与定时刷新；
- * - 零离屏透明度图层（去掉整屏 alpha 叠画），单帧瞬切无卡顿。
+ * 每个标签有固定的布局位置。只测量当前页，切换时不用重建已访问列表或重排组合。
+ * 未访问的标签只有空 Box，没有页面内容。隐藏标签仍可由首页快捷入口临时打开。
  */
 @Composable
-private fun KeepAliveTabHost(
-    activeTabProvider: () -> TabDest,
+internal fun KeepAliveTabHost(
+    nav: QingkeNavigator,
     visibleTabs: List<TabDest>,
     content: @Composable (TabDest) -> Unit,
 ) {
-    val activeTab = activeTabProvider()
-    val mounted = remember { mutableStateListOf<TabDest>() }
-    val effectiveTabs = if (activeTab in mounted) mounted else mounted + activeTab
-    SideEffect {
-        if (activeTab !in mounted) mounted.add(activeTab)
-    }
-    LaunchedEffect(visibleTabs, activeTab) {
-        mounted.removeAll { it != activeTab && it !in visibleTabs }
-    }
-    val activeIndex = effectiveTabs.indexOf(activeTab)
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
-            for (tab in effectiveTabs) {
-                key(tab) {
-                    val isActive = tab == activeTab
-                    CompositionLocalProvider(LocalQingkeTabActive provides isActive) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(if (isActive) Modifier else Modifier.clearAndSetSemantics {}),
-                        ) {
-                            content(tab)
-                        }
-                    }
-                }
+            for (tab in TabDest.entries) {
+                RetainedTab(tab, nav, tab in visibleTabs, content)
             }
         },
     ) { measurables, constraints ->
-        val placeable = measurables.getOrNull(activeIndex)?.measure(constraints)
-        val width = placeable?.width ?: constraints.minWidth
-        val height = placeable?.height ?: constraints.minHeight
-        layout(width, height) {
-            placeable?.placeRelative(0, 0)
-        }
+        val page = measurables[nav.tab.ordinal].measure(constraints)
+        layout(page.width, page.height) { page.placeRelative(0, 0) }
+    }
+}
+
+@Composable
+private fun RetainedTab(
+    tab: TabDest,
+    nav: QingkeNavigator,
+    visible: Boolean,
+    content: @Composable (TabDest) -> Unit,
+) {
+    // 每个标签单独订阅自己的选中状态，A → B 不会唤醒 C。
+    val selected by remember(nav, tab) { derivedStateOf { nav.tab == tab } }
+    Box(
+        Modifier.fillMaxSize().then(if (selected) Modifier else Modifier.clearAndSetSemantics {}),
+    ) {
+        if (!selected && !visible) return@Box
+        var visited by remember { mutableStateOf(false) }
+        if (selected) {
+            // 首次挂载时不读 visited，提交后标记不会再触发一次重组。
+            SideEffect { visited = true }
+        } else if (!visited) return@Box
+        val active by remember(nav, tab) { derivedStateOf { nav.tab == tab && !nav.canPop } }
+        CompositionLocalProvider(LocalQingkeTabActive provides active) { content(tab) }
     }
 }
 
 private val PullTexts = listOf("下拉同步", "松手同步", "正在同步", "同步好了")
 
-/** 触发同步的下拉距离阈值。 */
 /**
  * 下拉同步容器：指示器视觉走 miuix 原生那套（见 [QingkePullRefresh]），
  * 只在「未刷新 + 用户手势」时消费滚动；刷新中一律不拦，列表仍可继续滑。
@@ -1699,7 +1682,7 @@ private fun SyncPull(
         return
     }
     QingkePullRefresh(
-        refreshing = refreshing,
+        refreshing = refreshing && LocalQingkeTabActive.current,
         onRefresh = onRefresh,
         contentPadding = PaddingValues(top = padding.calculateTopPadding()),
         refreshTexts = PullTexts,

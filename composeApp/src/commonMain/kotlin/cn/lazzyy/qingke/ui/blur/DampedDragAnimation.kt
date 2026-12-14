@@ -7,12 +7,11 @@ package cn.lazzyy.qingke.ui.blur
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -20,149 +19,56 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastFirstOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.time.TimeSource
 
+/** 拖动时只写位置，交给 graphicsLayer 读取。弹簧只在按下、松手与外部切页时启动。 */
 internal class DampedDragAnimation(
-    private val animationScope: CoroutineScope,
-    val initialValue: Float,
-    val valueRange: ClosedRange<Float>,
-    val visibilityThreshold: Float,
-    val initialScale: Float,
-    val pressedScale: Float,
-    val canDrag: (Offset) -> Boolean = { true },
-    val trackLensPhysics: () -> Boolean = { true },
-    val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
-    val onDragStopped: DampedDragAnimation.() -> Unit,
-    val onDragCancelled: DampedDragAnimation.() -> Unit = onDragStopped,
-    val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
+    private val scope: CoroutineScope,
+    initialIndex: Int,
 ) {
+    private val position = Animatable(initialIndex.toFloat(), 0.001f)
+    private val press = Animatable(0f, 0.001f)
+    private val rebound = Animatable(0f)
+    private val motion = spring(1f, 1000f, 0.001f)
+    private var dragPosition by mutableFloatStateOf(Float.NaN)
+    private var dragDistance by mutableFloatStateOf(0f)
 
-    private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
-    private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
-    private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
-    private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
-    private val scaleYAnimationSpec = spring(0.7f, 250f, 0.001f)
+    val value: Float get() = if (dragPosition.isNaN()) position.value else dragPosition
+    val pressProgress: Float get() = press.value
+    val offset: Float get() = dragDistance + rebound.value
 
-    private val valueAnimation = Animatable(initialValue, visibilityThreshold)
-    private val velocityAnimation = Animatable(0f, 5f)
-    private val pressProgressAnimation = Animatable(0f, 0.001f)
-    private val scaleXAnimation = Animatable(initialScale, 0.001f)
-    private val scaleYAnimation = Animatable(initialScale, 0.001f)
-
-    private val mutatorMutex = MutatorMutex()
-
-    private var pressJob: Job? = null
-    private var releaseJob: Job? = null
-
-    private val velocityTracker = VelocityTracker()
-
-    private val startMark = TimeSource.Monotonic.markNow()
-
-    private fun nowMillis(): Long = startMark.elapsedNow().inWholeMilliseconds
-
-    val value: Float get() = valueAnimation.value
-    val targetValue: Float get() = valueAnimation.targetValue
-    val pressProgress: Float get() = pressProgressAnimation.value
-    val scaleX: Float get() = scaleXAnimation.value
-    val scaleY: Float get() = scaleYAnimation.value
-    val velocity: Float get() = velocityAnimation.value
-
-    val modifier: Modifier = Modifier.pointerInput(this) {
-        inspectDragGestures(
-            onDragStart = { down ->
-                onDragStarted(down.position)
-                press()
-            },
-            onDragEnd = {
-                onDragStopped()
-                release()
-            },
-            onDragCancel = {
-                onDragCancelled()
-                release()
-            },
-        ) { change, dragAmount ->
-            val isInside = canDrag(change.position)
-            val wasInside = canDrag(change.previousPosition)
-            if (isInside && wasInside) {
-                onDrag(size, dragAmount)
-            }
-        }
+    fun start(index: Int) {
+        val targetValue = index.toFloat()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { press.animateTo(1f, motion) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { position.animateTo(targetValue, motion) }
     }
 
-    fun press() {
-        releaseJob?.cancel()
-        pressJob?.cancel()
-        velocityTracker.resetTracking()
-        val withLens = trackLensPhysics()
-        pressJob = animationScope.launch {
-            launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-            if (withLens) {
-                launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
-                launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
-            }
-        }
+    fun dragTo(fractionalIndex: Float, pixels: Float) {
+        dragPosition = fractionalIndex
+        dragDistance += pixels
     }
 
-    fun release() {
-        releaseJob?.cancel()
-        releaseJob = animationScope.launch {
-            withFrameMillis { }
-            if (value != targetValue) {
-                val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                snapshotFlow { valueAnimation.value }.first { abs(it - valueAnimation.targetValue) < threshold }
-            }
-            launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-            if (scaleXAnimation.value != initialScale || scaleXAnimation.isRunning) {
-                launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
-            }
-            if (scaleYAnimation.value != initialScale || scaleYAnimation.isRunning) {
-                launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+    fun settle(index: Int) {
+        val targetValue = index.toFloat()
+        if (!dragPosition.isNaN()) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                rebound.snapTo(offset)
+                dragDistance = 0f
+                rebound.animateTo(0f, spring(1f, 300f, 0.5f))
             }
         }
-    }
-
-    fun updateValue(value: Float) {
-        val targetValue = value.coerceIn(valueRange)
-        animationScope.launch {
-            valueAnimation.animateTo(targetValue, valueAnimationSpec) {
-                if (trackLensPhysics()) updateVelocity()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (!dragPosition.isNaN()) {
+                position.snapTo(dragPosition)
+                dragPosition = Float.NaN
             }
+            if (position.targetValue != targetValue) position.animateTo(targetValue, motion)
         }
-    }
-
-    fun animateToValue(value: Float) {
-        animationScope.launch {
-            mutatorMutex.mutate {
-                press()
-                val targetValue = value.coerceIn(valueRange)
-                launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
-                if (velocity != 0f) {
-                    launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
-                }
-                release()
-            }
-        }
-    }
-
-    private fun updateVelocity() {
-        velocityTracker.addPosition(nowMillis(), Offset(value, 0f))
-        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
-        val targetVelocity = velocityTracker.calculateVelocity().x / span
-        animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            velocityAnimation.snapTo(targetVelocity)
-        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { press.animateTo(0f, motion) }
     }
 }
 
@@ -176,7 +82,6 @@ internal suspend fun PointerInputScope.inspectDragGestures(
         val initialDown = awaitFirstDown(false, PointerEventPass.Initial)
         val down = awaitFirstDown(false)
         onDragStart(down)
-        onDrag(initialDown, Offset.Zero)
         val upEvent = drag(
             pointerId = initialDown.id,
             onDrag = { onDrag(it, it.positionChange()) },

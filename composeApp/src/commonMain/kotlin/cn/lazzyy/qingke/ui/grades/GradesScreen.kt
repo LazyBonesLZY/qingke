@@ -47,7 +47,6 @@ import cn.lazzyy.qingke.data.gradeTermKey
 import cn.lazzyy.qingke.data.inTerm
 import cn.lazzyy.qingke.data.matchesCourse
 import cn.lazzyy.qingke.data.numericScore
-import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedGpa
 import cn.lazzyy.qingke.data.summarizeGpa
 import cn.lazzyy.qingke.data.summarizeScoreDistribution
@@ -56,10 +55,11 @@ import cn.lazzyy.qingke.data.uniqueCourses
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.Inset
-import cn.lazzyy.qingke.ui.components.ListGroup
+import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ProgressTrack
 import cn.lazzyy.qingke.ui.components.QingkeCard
@@ -108,7 +108,7 @@ fun GradesScreen(
     }
     val termGpa = remember(termGrades) { summarizeGpa(termGrades) }
     val progress = if (planned <= 0.0) null else (termGpa.credits / planned).toFloat().coerceIn(0f, 1f)
-    val jwxt = snapshot.resolved().jwxtName
+    val jwxt = rememberResolvedSchool(snapshot).jwxtName
     val loggedIn = snapshot.session.loggedIn
     val goLogin: () -> Unit = { nav.goTab(TabDest.Mine) }
 
@@ -271,8 +271,8 @@ fun GradesScreen(
                 GradeAnalyticsCard(distribution = distribution, trend = termTrend)
             }
         }
-        item(key = "current-term", contentType = "list-group") {
-            if (courses.isEmpty()) {
+        if (courses.isEmpty()) {
+            item(key = "current-term", contentType = "empty") {
                 SmallTitle(text = "本学期")
                 EmptyState(
                     title = "本学期还没有课程",
@@ -284,13 +284,10 @@ fun GradesScreen(
                         goLogin
                     },
                 )
-            } else {
-                // 重修 / 补考会有多条：显示最好的那次，和绩点统计的取法一致。
-                // 已出分的排前面，未出分的沉底，一眼看出还差几门。
-                val out = termRows.count { (_, grade) -> grade?.score?.isNotBlank() == true }
-                SmallTitle(text = "本学期 · 已出分 $out/${termRows.size} 门")
-                ListGroup(rows = termListRows)
             }
+        } else {
+            val out = termRows.count { (_, grade) -> grade?.score?.isNotBlank() == true }
+            lazyListGroup("current-term", "本学期 · 已出分 $out/${termRows.size} 门", termListRows)
         }
         if (scored.isEmpty()) {
             item(key = "all-empty", contentType = "empty") {
@@ -372,19 +369,11 @@ fun GradesScreen(
             } else {
                 // 按学期分组，新学期在前；学期认不出来的归到最后一组，组内保持教务原顺序。
                 termGroupViewModels.forEach { (itemKey, headerText, rows) ->
-                    item(key = itemKey, contentType = "list-group") {
-                        SmallTitle(text = headerText)
-                        ListGroup(rows = rows)
-                    }
+                    lazyListGroup(itemKey, headerText, rows)
                 }
             }
         }
-        if (practiceRows.isNotEmpty()) {
-            item(key = "practices", contentType = "list-group") {
-                SmallTitle(text = "实践课 · ${practiceRows.size} 门")
-                ListGroup(rows = practiceRows)
-            }
-        }
+        lazyListGroup("practices", "实践课 · ${practiceRows.size} 门", practiceRows)
         item(key = "bottom-space", contentType = "spacer") {
             Spacer(Modifier.height(Space.xl))
         }

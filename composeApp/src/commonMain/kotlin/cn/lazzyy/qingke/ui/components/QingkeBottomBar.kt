@@ -1,10 +1,8 @@
 package cn.lazzyy.qingke.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
@@ -86,7 +85,7 @@ import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.blur.DampedDragAnimation
-import kotlinx.coroutines.launch
+import cn.lazzyy.qingke.ui.blur.inspectDragGestures
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -426,14 +425,16 @@ fun QingkeBottomBar(
         }
     }
     val tabWidthPx = tabWidthPxState.value
-    val offsetAnimation = remember { Animatable(0f) }
+    val dampedDrag = remember(animationScope, items, density, isLtr) {
+        DampedDragAnimation(animationScope, selectedIndex)
+    }
     val rubberBandPx = with(density) { 4.dp.toPx() }
-    val panelOffset by remember(rubberBandPx) {
+    val panelOffset by remember(rubberBandPx, dampedDrag) {
         derivedStateOf {
             if (totalWidthPx == 0f) {
                 0f
             } else {
-                val fraction = (offsetAnimation.value / totalWidthPx).coerceIn(-1f, 1f)
+                val fraction = (dampedDrag.offset / totalWidthPx).coerceIn(-1f, 1f)
                 rubberBandPx * fraction.sign * EaseOut.transform(abs(fraction))
             }
         }
@@ -446,78 +447,38 @@ fun QingkeBottomBar(
         label = "bar-indicator-vis",
     )
 
-    fun indexAt(positionX: Float): Int {
-        val w = tabWidthPxState.value
-        if (w <= 0f) return currentIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-        val horizontalPaddingPx = with(density) { 4.dp.toPx() }
-        val logicalX = if (isLtr) positionX else totalWidthPx - positionX
-        return ((logicalX - horizontalPaddingPx) / w)
-            .toInt()
-            .coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-    }
-
-    val dampedDrag = remember(animationScope, tabsCount, density, isLtr) {
-        DampedDragAnimation(
-            animationScope = animationScope,
-            initialValue = selectedIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat(),
-            valueRange = 0f..(tabsCount - 1).coerceAtLeast(0).toFloat(),
-            visibilityThreshold = 0.001f,
-            initialScale = 1f,
-            pressedScale = 1.04f,
-            canDrag = { position -> position.x in 0f..totalWidthPx },
-            trackLensPhysics = { false },
-            onDragStarted = { position ->
-                updateValue(indexAt(position.x).toFloat())
-            },
-            onDragStopped = {
-                val targetIndex = targetValue.roundToInt().coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-                val targetDest = itemsUpdated.getOrNull(targetIndex)?.first
-                if (currentIndex != targetIndex || targetDest != selectedUpdated) {
-                    currentIndex = targetIndex
-                    targetDest?.let(onSelectUpdated)
-                }
-                updateValue(targetIndex.toFloat())
-                animationScope.launch {
-                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                }
-            },
-            onDragCancelled = {
-                updateValue(currentIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0)).toFloat())
-                animationScope.launch {
-                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                }
-            },
-            onDrag = { _, dragAmount ->
-                val w = tabWidthPxState.value
-                if (w > 0f && dragAmount.x != 0f) {
-                    updateValue(
-                        (targetValue + dragAmount.x / w * if (isLtr) 1f else -1f)
-                            .coerceIn(0f, (tabsCount - 1).coerceAtLeast(0).toFloat()),
-                    )
-                    animationScope.launch {
-                        offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
-                    }
-                }
-            },
-        )
-    }
-
-    LaunchedEffect(selectedIndex, tabsCount, items) {
-        val clamped = selectedIndex.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-        if (currentIndex != clamped) {
-            currentIndex = clamped
-            dampedDrag.animateToValue(clamped.toFloat())
-        }
+    // 指示器和松手命中共用同一坐标，边缘起拖或中途折返都不累积偏移。
+    fun positionAt(x: Float): Float {
+        val width = tabWidthPxState.value
+        if (width <= 0f) return currentIndex.toFloat()
+        val logicalX = if (isLtr) x else totalWidthPx - x
+        return ((logicalX - horizontalInsetPx / 2f) / width - 0.5f).coerceIn(0f, tabsCount - 1f)
     }
 
     fun activateTab(index: Int) {
-        val safe = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-        val targetDest = itemsUpdated.getOrNull(safe)?.first
-        if (currentIndex != safe || targetDest != selectedUpdated) {
-            currentIndex = safe
-            targetDest?.let(onSelectUpdated)
+        val targetDest = itemsUpdated.getOrNull(index)?.first ?: return
+        dampedDrag.settle(index)
+        if (currentIndex != index || targetDest != selectedUpdated) {
+            currentIndex = index
+            onSelectUpdated(targetDest)
         }
-        dampedDrag.animateToValue(safe.toFloat())
+    }
+
+    val gesture = Modifier.pointerInput(dampedDrag) {
+        inspectDragGestures(
+            onDragStart = { down -> dampedDrag.start(positionAt(down.position.x).roundToInt()) },
+            onDragEnd = { up -> activateTab(positionAt(up.position.x).roundToInt()) },
+            onDragCancel = { dampedDrag.settle(currentIndex) },
+        ) { change, amount ->
+            if (amount.x != 0f) dampedDrag.dragTo(positionAt(change.position.x), amount.x)
+        }
+    }
+
+    LaunchedEffect(selectedIndex, dampedDrag) {
+        if (currentIndex != selectedIndex) {
+            currentIndex = selectedIndex
+            dampedDrag.settle(selectedIndex)
+        }
     }
 
     val navBarBottomPadding = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
@@ -896,7 +857,7 @@ fun QingkeBottomBar(
                         .matchParentSize()
                         .selectableGroup()
                         .graphicsLayer { translationX = panelOffset }
-                        .then(dampedDrag.modifier)
+                        .then(gesture)
                         .then(
                             if (floating) Modifier.padding(4.dp)
                             else Modifier.padding(horizontal = 4.dp),

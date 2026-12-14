@@ -253,16 +253,17 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
                         repeatMode = RepeatMode.Reverse,
                     ),
                     label = "live-dot-alpha",
-                ).value
+                )
             } else {
-                1f
+                null
             }
             Box(
                 Modifier
                     .size(Dot)
                     .graphicsLayer {
-                        alpha = pulse
-                        val s = 0.85f + 0.25f * pulse
+                        val intensity = pulse?.value ?: 1f
+                        alpha = intensity
+                        val s = 0.85f + 0.25f * intensity
                         scaleX = s
                         scaleY = s
                     }

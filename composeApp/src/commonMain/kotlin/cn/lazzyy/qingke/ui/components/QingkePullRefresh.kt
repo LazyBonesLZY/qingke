@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,7 +79,7 @@ import kotlin.math.sin
  * PullToRefresh（Apache-2.0，见文件末尾说明），保证与 miuix 原生观感逐帧一致：
  * 下拉画圆环 → 过阈值画"拉伸胶囊" → 刷新中圆环 + 轨道点匀速旋转 → 完成时缩放淡出。
  *
- * 与 miuix 原版唯一的行为差异：**刷新期间不消费嵌套滚动**。
+ * 刷新期间不消费嵌套滚动，拖动时保持内容区约束不变。
  * miuix 在 RefreshState.Refreshing / RefreshComplete 时 onPreScroll 与 onPostScroll
  * 直接 `return available`，把滚动全部吃掉，同步期间列表被锁死、手指滑不动。
  * 这里改成返回 Offset.Zero，把滚动原样交还 content。
@@ -96,10 +98,16 @@ private class PullState {
     var triggerProgressOffset = 0f
 
     var dragOffset by mutableFloatStateOf(0f)
-    var currentTouch by mutableFloatStateOf(0f)
+    var currentTouch = 0f
     var phase by mutableStateOf(PullPhase.Idle)
-    var isRebounding by mutableStateOf(false)
+    var isRebounding = false
     var refreshCompleteAnimProgress by mutableFloatStateOf(1f)
+
+    val visualProgress: Float
+        get() {
+            val end = min(refreshThresholdOffset, triggerProgressOffset)
+            return if (end > 0f) (dragOffset / end).coerceIn(0f, 1f) else 0f
+        }
 
     var isGestureActive = false
     var isProcessingRelease = false
@@ -151,8 +159,10 @@ fun QingkePullRefresh(
                         available.y < 0f && (state.dragOffset > 0f || state.currentTouch > 0f)
                     ) {
                         state.animationJob?.cancel()
-                        applyDrag(state, available.y)
-                        return Offset(0f, available.y)
+                        // 一帧内既可收回刷新头，也可继续向上滚动列表。
+                        val consumed = available.y.coerceAtLeast(-state.currentTouch)
+                        applyDrag(state, consumed)
+                        return Offset(0f, consumed)
                     }
                     return Offset.Zero
                 }
@@ -175,10 +185,9 @@ fun QingkePullRefresh(
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity =
-                    if (state.phase == PullPhase.Idle || state.phase == PullPhase.Refreshing) {
-                        Velocity.Zero
-                    } else {
-                        available
+                    when (state.phase) {
+                        PullPhase.Pulling, PullPhase.ThresholdReached -> Velocity(0f, available.y)
+                        else -> Velocity.Zero
                     }
 
                 override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
@@ -244,16 +253,28 @@ fun QingkePullRefresh(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize().nestedScroll(connection).then(pointerModifier)) {
-            Column {
+        // 刷新头与列表叠放。仅在放置阶段平移内容，LazyColumn / Pager 始终用完整视口测量。
+        val density = LocalDensity.current
+        val headerHeight = remember(state, circleSize, density, containerHeightPx) {
+            derivedStateOf {
+                val extra = with(density) { (state.dragOffset - state.refreshThresholdOffset).toDp() }
+                if (state.phase == PullPhase.Idle) 0.dp
+                else (circleSize + 36.dp) * state.visualProgress + maxOf(0.dp, extra)
+            }
+        }
+        Box(modifier = Modifier.fillMaxSize().clipToBounds().nestedScroll(connection).then(pointerModifier)) {
+            if (state.phase != PullPhase.Idle) {
                 RefreshHeader(
                     state = state,
+                    headerHeight = headerHeight,
                     circleSize = circleSize,
                     color = color,
                     refreshTexts = refreshTexts,
                     refreshTextStyle = refreshTextStyle,
                     modifier = Modifier.offset(y = contentPadding.calculateTopPadding()),
                 )
+            }
+            Box(Modifier.fillMaxSize().offset { IntOffset(0, headerHeight.value.roundToPx()) }) {
                 content()
             }
         }
@@ -262,13 +283,11 @@ fun QingkePullRefresh(
 
 /** 按 miuix 的阻尼模型累积下拉位移。 */
 private fun applyDrag(state: PullState, delta: Float) {
-    if (delta == 0f) return
-    state.currentTouch += delta
-    state.currentTouch = state.currentTouch.coerceIn(-state.maxDragDistancePx, state.maxDragDistancePx)
+    if (delta == 0f || state.maxDragDistancePx <= 0f) return
+    state.currentTouch = (state.currentTouch + delta).coerceIn(0f, state.maxDragDistancePx)
 
-    val normalized = min(abs(state.currentTouch) / state.maxDragDistancePx, 1.0f)
-    val damped = obtainDampingDistance(normalized, state.maxDragDistancePx)
-    state.dragOffset = sign(state.currentTouch) * damped
+    val normalized = state.currentTouch / state.maxDragDistancePx
+    state.dragOffset = obtainDampingDistance(normalized, state.maxDragDistancePx)
 
     state.phase = when {
         state.dragOffset > 0f && state.dragOffset >= state.triggerProgressOffset -> PullPhase.ThresholdReached
@@ -394,6 +413,7 @@ private suspend fun animateToSpring(state: PullState, targetValue: Float) {
 @Composable
 private fun RefreshHeader(
     state: PullState,
+    headerHeight: State<Dp>,
     circleSize: Dp,
     color: Color,
     refreshTexts: List<String>,
@@ -402,23 +422,11 @@ private fun RefreshHeader(
 ) {
     val density = LocalDensity.current
 
-    // 缩放阶段：阈值以下按 visualProgress 长大。
-    val visualProgress by remember(state) {
-        derivedStateOf {
-            val scaleEndOffset = min(state.refreshThresholdOffset, state.triggerProgressOffset)
-            when {
-                scaleEndOffset > 0f -> (state.dragOffset / scaleEndOffset).coerceIn(0f, 1f)
-                state.dragOffset > 0f -> 1f
-                else -> 0f
-            }
-        }
-    }
-
     val refreshText by remember(state, refreshTexts) {
         derivedStateOf {
             when (state.phase) {
                 PullPhase.Idle -> ""
-                PullPhase.Pulling -> if (visualProgress > 0.5f) refreshTexts.getOrElse(0) { "" } else ""
+                PullPhase.Pulling -> if (state.visualProgress > 0.5f) refreshTexts.getOrElse(0) { "" } else ""
                 PullPhase.ThresholdReached -> refreshTexts.getOrElse(1) { "" }
                 PullPhase.Refreshing -> refreshTexts.getOrElse(2) { "" }
                 PullPhase.RefreshComplete -> refreshTexts.getOrElse(3) { "" }
@@ -430,9 +438,9 @@ private fun RefreshHeader(
         derivedStateOf {
             when (state.phase) {
                 PullPhase.Idle -> 0f
-                PullPhase.Pulling -> if (visualProgress > 0.6f) (visualProgress - 0.5f) * 2f else 0f
+                PullPhase.Pulling -> if (state.visualProgress > 0.6f) (state.visualProgress - 0.5f) * 2f else 0f
                 PullPhase.ThresholdReached -> 1f
-                PullPhase.Refreshing -> ((visualProgress - 0.5f) * 2f).coerceIn(0f, 1f)
+                PullPhase.Refreshing -> ((state.visualProgress - 0.5f) * 2f).coerceIn(0f, 1f)
                 PullPhase.RefreshComplete ->
                     (1f - state.refreshCompleteAnimProgress * 1.95f).coerceAtLeast(0f)
             }
@@ -451,27 +459,15 @@ private fun RefreshHeader(
             if (state.phase == PullPhase.Idle) {
                 0.dp
             } else if (stretchExtraDp <= 0.dp) {
-                circleSize * visualProgress
+                circleSize * state.visualProgress
             } else {
                 circleSize + stretchExtraDp
             }
         }
     }
 
-    val headerHeight by remember(state, circleSize, density) {
-        derivedStateOf {
-            if (state.phase == PullPhase.Idle) {
-                0.dp
-            } else if (stretchExtraDp <= 0.dp) {
-                (circleSize + 36.dp) * visualProgress
-            } else {
-                (circleSize + 36.dp) + stretchExtraDp
-            }
-        }
-    }
-
     Column(
-        modifier = modifier.fillMaxWidth().height(headerHeight),
+        modifier = modifier.fillMaxWidth().height(headerHeight.value),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
     ) {

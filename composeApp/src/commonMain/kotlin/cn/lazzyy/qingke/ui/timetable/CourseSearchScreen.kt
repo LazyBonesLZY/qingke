@@ -1,6 +1,8 @@
 package cn.lazzyy.qingke.ui.timetable
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,31 +11,42 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.AppSnapshot
-import cn.lazzyy.qingke.data.searchCourses
+import cn.lazzyy.qingke.data.CourseSearchHit
+import cn.lazzyy.qingke.data.CourseSearchIndex
+import cn.lazzyy.qingke.data.WeekdayNames
+import cn.lazzyy.qingke.data.courseKey
+import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
-import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.Inset
-import cn.lazzyy.qingke.ui.components.ListGroup
-import cn.lazzyy.qingke.ui.components.ListRow
+import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Radius
+import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.Space
+import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTextField
@@ -45,18 +58,16 @@ fun CourseSearchScreen(
     nav: QingkeNavigator,
     contentPadding: PaddingValues,
 ) {
-    val queryState = remember { TextFieldState("") }
+    val queryState = rememberTextFieldState()
     val query = queryState.text.toString().trim()
-    val hits = remember(snapshot.slots, snapshot.settings.customSlots, snapshot.settings.courseAliases, snapshot.settings.roomAliases, snapshot.settings.courseNotes, query) {
-        searchCourses(snapshot, query)
+    val settings = snapshot.settings
+    val index = remember(snapshot.slots, settings.customSlots, settings.courseAliases, settings.roomAliases, settings.courseNotes) {
+        CourseSearchIndex(snapshot)
     }
+    val customKeys = remember(settings.customSlots) { settings.customSlots.mapTo(HashSet()) { it.courseKey() } }
+    val hits = remember(index, query) { index.search(query) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
+    Column(Modifier.fillMaxSize().padding(contentPadding)) {
         Spacer(Modifier.height(Space.m))
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
@@ -64,61 +75,93 @@ fun CourseSearchScreen(
         ) {
             GlassTextField(
                 state = queryState,
-                label = "搜索课程、教师、教室或备注…",
+                label = "课名、教师、教室或星期",
                 inputTransformation = InputTransformation.maxLengthTrim(40),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.weight(1f),
             )
-            if (query.isNotEmpty()) {
+            if (queryState.text.isNotEmpty()) {
                 Text(
                     "清空",
                     modifier = Modifier
                         .padding(start = Space.s)
                         .clip(Radius.small)
                         .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
-                        .padding(horizontal = Space.s, vertical = Space.xs),
+                        .padding(horizontal = Space.s, vertical = Space.m),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.primary,
                 )
             }
         }
-
         if (hits.isEmpty()) {
             Spacer(Modifier.height(Space.l))
             EmptyState(
-                title = if (query.isBlank()) "还没有课程" else "没有匹配的课程",
-                detail = if (query.isBlank()) "同步或手动添加课程后即可搜索" else "换个关键词（课名、教室、老师或课程备注）试试",
+                title = if (query.isEmpty()) "还没有课程" else "没有匹配的课程",
+                detail = if (query.isEmpty()) "同步或手动添加课程后即可搜索" else "试试课程缩写、教室号或「周一」",
             )
         } else {
-            SmallTitle(text = if (query.isBlank()) "全部课程 · ${hits.size} 门" else "匹配结果 · ${hits.size} 门")
-            ListGroup(
-                rows = hits.map { hit ->
-                    val detail = hit.detail
-                    val key = detail.courseId.ifBlank { detail.courseName }
-                    val summaryLines = buildList {
-                        val line1 = listOf(detail.teacher, detail.rooms, detail.weeks.takeIf { it.isNotBlank() }?.let { if ("周" in it) it else "${it}周" })
-                            .filter { !it.isNullOrBlank() }
-                            .joinToString(" · ")
-                        if (line1.isNotBlank()) add(line1)
-                        if (hit.matchHint.isNotBlank()) {
-                            add(hit.matchHint)
-                        } else if (hit.note.isNotBlank()) {
-                            add("备注：${hit.note}")
-                        }
-                    }
-                    val isCustom = detail.courseId.startsWith("custom:") ||
-                        detail.courseId.startsWith("ai-") ||
-                        snapshot.settings.customSlots.any { it.courseId == detail.courseId }
-                    ListRow(
-                        title = detail.courseName.ifBlank { key },
-                        summary = summaryLines.joinToString("\n"),
-                        badge = hit.alias.ifBlank { if (isCustom) "自定义" else "" },
-                        tone = if (isCustom) BadgeTone.Accent else BadgeTone.Muted,
-                        onClick = { nav.open(Route.Course(key)) },
+            SmallTitle(text = if (query.isEmpty()) "全部课程 · ${hits.size} 门" else "匹配结果 · ${hits.size} 门")
+            // 换关键词从首项开始，打开详情返回时保留原来的滚动位置。
+            val listState = key(query) { rememberLazyListState() }
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(start = Inset.page, end = Inset.page, bottom = Space.xl),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                items(hits, key = { it.detail.courseId }) { hit ->
+                    val id = hit.detail.courseId
+                    CourseResult(
+                        hit = hit,
+                        isCustom = id in customKeys || id.startsWith("custom:") || id.startsWith("ai-"),
+                        onClick = { nav.open(Route.Course(id)) },
                     )
-                },
-            )
+                }
+            }
         }
-        Spacer(Modifier.height(Space.xl))
+    }
+}
+
+@Composable
+private fun CourseResult(hit: CourseSearchHit, isCustom: Boolean, onClick: () -> Unit) {
+    val detail = hit.detail
+    val accent = resolveCourseAccent(detail.courseId, LocalQingkeDark.current)
+    val schedule = remember(detail) {
+        detail.slots.map { slot ->
+            val day = WeekdayNames.getOrNull(slot.weekday - 1)?.let { "周$it" } ?: slot.weekdayName
+            listOf(day, periodText(slot.period, slot.periodLabel), slot.room).filter { it.isNotBlank() }.joinToString(" ")
+        }.distinct().joinToString("\n")
+    }
+    val info = remember(detail) {
+        val teachers = detail.slots.map { it.teacher }.filter { it.isNotBlank() }.distinct().joinToString("、")
+        val weeks = detail.weeks.let { if (it.isBlank() || '周' in it) it else "${it}周" }
+        listOf(teachers, weeks).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+    QingkeCard(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = Inset.page, vertical = Space.m),
+        onClick = onClick,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Spacer(Modifier.width(4.dp).height(18.dp).background(accent, Radius.pill))
+            Text(
+                detail.courseName.ifBlank { detail.courseId },
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.main,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onBackground,
+            )
+            val badge = hit.alias.ifBlank { if (isCustom) "自定义" else "" }
+            if (badge.isNotBlank()) StatusTag(badge, modifier = Modifier.widthIn(max = 88.dp))
+            RowChevron()
+        }
+        Column(Modifier.padding(start = 4.dp + Space.s, top = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            if (info.isNotBlank()) Text(info, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+            if (schedule.isNotBlank()) Text(schedule, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onBackground)
+            if (hit.matchHint.isNotBlank()) {
+                Text(hit.matchHint, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+            } else if (hit.note.isNotBlank()) {
+                Text("备注：${hit.note}", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+            }
+        }
     }
 }

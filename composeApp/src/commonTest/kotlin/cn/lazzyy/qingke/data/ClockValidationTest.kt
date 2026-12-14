@@ -39,6 +39,26 @@ class ClockValidationTest {
         assertEquals("c2", next?.slot?.courseId)
     }
 
+    @Test fun singlePeriodsChangeAtTheirOwnBoundaryWithinABlock() {
+        val blocks = listOf(
+            PeriodBlock(1, "1-2", "08:00", "09:21", "上午"),
+            PeriodBlock(2, "3-4", "09:40", "11:00", "上午"),
+        )
+        val school = AppSettings().resolved().copy(periodBlocks = blocks)
+        val first = LessonSlot("a", "数学", "", "", "A101", weekday = 1, weekdayName = "星期一",
+            period = "1", periodLabel = "1节", weeks = "1-16周")
+        val second = first.copy(courseId = "b", courseName = "语文", period = "2", periodLabel = "2节")
+        val slots = listOf(first, second)
+        assertEquals(first, nextLiveLesson(slots, 1, 1, LocalTime(8, 39), blocks)?.slot)
+        val current = nextLiveLesson(slots, 1, 1, LocalTime(8, 40), blocks)
+        assertEquals(second, current?.slot)
+        assertEquals(41, current?.minutesToEnd)
+        assertEquals("08:40-10:20", clockRangeIn("2-3", blocks))
+        for (period in listOf("1", "2", "1-2", "2-3", "1-4", "3-5")) {
+            assertEquals(school.clockRangeOf(period), clockRangeIn(period, blocks))
+        }
+    }
+
     @Test fun widgetBoundaryOnlyWakesForActualTodayClasses() {
         val monday = LocalDate(2026, 11, 16)
         val tuesday = LocalDate(2026, 11, 17)

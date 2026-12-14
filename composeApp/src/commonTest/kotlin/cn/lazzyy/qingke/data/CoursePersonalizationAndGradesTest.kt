@@ -2,6 +2,7 @@ package cn.lazzyy.qingke.data
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CoursePersonalizationAndGradesTest {
@@ -63,6 +64,36 @@ class CoursePersonalizationAndGradesTest {
         assertEquals(listOf("EN201"), searchCourses(snap, "口语占30%").map { it.detail.courseId })
         assertEquals("#D8F3E4", snap.settings.courseColorFor("CS101", "数据结构与算法"))
         assertEquals("期末口语占30%", snap.settings.courseNoteFor("EN201", "大学英语"))
+    }
+
+    @Test
+    fun searchReusesDetailsAndFindsEveryTeacherRoomAndWeekday() {
+        val first = slot("CS101", "数据结构", 1, "1-2", "1-16", teacher = "李教授")
+        val lab = slot("CS101", "数据结构", 7, "3-4", "2-16(双)", room = "实验楼 302", teacher = "吴老师")
+        val index = CourseSearchIndex(AppSnapshot(
+            slots = listOf(first),
+            settings = AppSettings(customSlots = listOf(lab), roomAliases = mapOf(lab.room to "机房")),
+        ))
+        val detail = index.search("").single().detail
+        for (query in listOf("周一", "星期日", "周天", "  cs101 ", "机房", "李教授", "吴老师")) {
+            assertSame(detail, index.search(query).single().detail, query)
+        }
+        assertEquals("教师：吴老师", index.search("吴").single().matchHint)
+        assertEquals("教室缩写：机房", index.search("机房").single().matchHint)
+        assertTrue(index.search("星期三").isEmpty())
+    }
+
+    @Test
+    fun missingCourseIdsKeepDifferentCoursesSeparateAndNavigable() {
+        val math = slot("", "高等数学", 1, "1-2", "1-8")
+        val art = slot("", "美术", 1, "3-4", "10-18(双)")
+        val snap = AppSnapshot(slots = listOf(math, art, math.copy(weekday = 2)))
+        assertEquals(2, uniqueCourseCount(snap.slots))
+        val key = searchCourses(snap, "高等").single().detail.courseId
+        assertEquals("高等数学", key)
+        assertEquals(2, resolveCourseDetail(snap, key)?.slots?.size)
+        assertEquals((1..8).toList() + listOf(10, 12, 14, 16, 18), weeksInUse(snap.slots))
+        assertEquals(18, snap.settings.resolvedWeekCount(snap.slots))
     }
 
     @Test

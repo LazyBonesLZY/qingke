@@ -106,6 +106,15 @@ fun List<LessonSlot>.forDay(week: Int, weekday: Int): List<LessonSlot> =
 /** 解析后的数字节次区间（支持第 0 节早读与任意正整数节次，不限死 1..16）。 */
 data class PeriodSpan(val start: Int, val end: Int)
 
+// 网格、配色和作息匹配会反复解析同一批节次。常见单节和连续两节直接复用只读表，
+// 其他格式仍由完整解析器处理，不把任意输入长期留在内存中。
+private val commonPeriodSpans = buildMap {
+    for (start in 0..20) {
+        put("$start", PeriodSpan(start, start))
+        put("$start-${start + 1}", PeriodSpan(start, start + 1))
+    }
+}
+
 /**
  * 解析节次文本为数字区间：
  * - "0" / "0-0" / "早读" / "早自习" / "晨读" → PeriodSpan(0, 0)
@@ -114,6 +123,7 @@ data class PeriodSpan(val start: Int, val end: Int)
  * 倒置区间（如 "4-3"）或非数字命名块（如 "中午"）返回 null。
  */
 fun parsePeriodSpan(raw: String): PeriodSpan? {
+    commonPeriodSpans[raw]?.let { return it }
     val clean = raw.trim()
         .replace("第", "")
         .replace("节", "")
@@ -269,78 +279,47 @@ private fun coversFullPeriod(period: String, matched: List<PeriodBlock>): Boolea
     return true
 }
 
-/** 整所学校有没有任何一节带作息。用来区分「这个块没时间」和「全校都没作息」。 */
-private fun ResolvedSchool.anyBlockHasClock(): Boolean =
-    periodBlocks.any { it.start.isNotBlank() && it.end.isNotBlank() }
-
-/**
- * 这一节的时间是不是已知的。
- *
- * 消费方靠它决定「不显示时间」还是「显示算出来的时间」——比如上课提醒在未知时必须不弹，
- * 而不是拿别的学校的作息顶上去。
- */
-fun ResolvedSchool.clockKnown(period: String): Boolean =
-    blocksFor(periodBlocks, period).let { blocks ->
-        coversFullPeriod(period, blocks) && blocks.all { it.start.isNotBlank() && it.end.isNotBlank() }
+/** 连堂要有完整的节次覆盖与作息。只知道其中几节时不推算整门课的时间。 */
+private fun knownBlocks(period: String, blocks: List<PeriodBlock>): List<PeriodBlock>? =
+    blocksFor(blocks, period).takeIf { matched ->
+        coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }
     }
 
-/**
- * 下面这组是**按学校自己的作息**算时间，而不是用写死的表。
- *
- * 内置的 [periodStart] / [periodEnd] 是照广软的作息抄的；广生态之类的学校作息完全不同，
- * 拿它去算课程时间，就会出现「课表左边一列写 08:30，课程行却写 09:00」这种对不上的情况，
- * 上课提醒也会在错的时间弹。
- *
- * 关键：**只有在整所学校都没有作息时才退回内置表**。某个块单独没时间（仲恺预设、自定义强智
- * 的块本来就是空的，或教务只抄到一部分）必须返回空串——否则课表左列「没时间」、今日卡和提醒
- * 「有别的学校的时间」，又变成两处对不上。
- */
+fun ResolvedSchool.clockKnown(period: String): Boolean = knownBlocks(period, periodBlocks) != null
+
+private fun PeriodBlock.startFor(span: PeriodSpan?): String {
+    val first = parsePeriodSpan(label)?.start ?: return start
+    return if (span != null && span.start > first) sectionTime(span.start)?.first ?: start else start
+}
+
+private fun PeriodBlock.endFor(span: PeriodSpan?): String {
+    val last = parsePeriodSpan(label)?.end ?: return end
+    return if (span != null && span.end < last) sectionTime(span.end)?.second ?: end else end
+}
+
+/** 只有全校都没有作息时才回退内置表，部分缺失的节次保持空白。 */
+private fun List<PeriodBlock>.hasAnyClock(): Boolean = any { it.start.isNotBlank() && it.end.isNotBlank() }
+
 fun ResolvedSchool.periodStartOf(period: String): String {
-    val matched = blocksFor(periodBlocks, period)
-    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
-        val span = parsePeriodSpan(period)
-        val first = matched.first()
-        val firstSpan = parsePeriodSpan(first.label)
-        if (span != null && firstSpan != null && span.start > firstSpan.start) {
-            sectionTime(span.start)?.first?.takeIf { it.isNotBlank() }?.let { return it }
-        }
-        return first.start
-    }
-    return if (anyBlockHasClock()) "" else periodStart(period)
+    val matched = knownBlocks(period, periodBlocks)
+        ?: return if (periodBlocks.hasAnyClock()) "" else periodStart(period)
+    return matched.first().startFor(parsePeriodSpan(period))
 }
 
 fun ResolvedSchool.periodEndOf(period: String): String {
-    val matched = blocksFor(periodBlocks, period)
-    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
-        val span = parsePeriodSpan(period)
-        val last = matched.last()
-        val lastSpan = parsePeriodSpan(last.label)
-        if (span != null && lastSpan != null && span.end < lastSpan.end) {
-            sectionTime(span.end)?.second?.takeIf { it.isNotBlank() }?.let { return it }
-        }
-        return last.end
-    }
-    return if (anyBlockHasClock()) "" else periodEnd(period)
+    val matched = knownBlocks(period, periodBlocks)
+        ?: return if (periodBlocks.hasAnyClock()) "" else periodEnd(period)
+    return matched.last().endFor(parsePeriodSpan(period))
 }
 
-fun ResolvedSchool.clockRangeOf(period: String): String {
-    val matched = blocksFor(periodBlocks, period)
-    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
-        val start = periodStartOf(period)
-        val end = periodEndOf(period)
-        if (start.isNotBlank() && end.isNotBlank()) return "$start-$end"
-    }
-    return if (anyBlockHasClock()) "" else periodClockRange(period)
-}
+fun ResolvedSchool.clockRangeOf(period: String): String = clockRangeIn(period, periodBlocks)
 
-/** 同上，但直接吃节次块列表（调用方手上没有 ResolvedSchool 时用）。 */
+/** 选课、倒计时与详情页使用同一组小节边界。只查一次匹配的节次块。 */
 fun clockRangeIn(period: String, blocks: List<PeriodBlock>): String {
-    val matched = blocksFor(blocks, period)
-    if (coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }) {
-        return "${matched.first().start}-${matched.last().end}"
-    }
-    val anyClock = blocks.any { it.start.isNotBlank() && it.end.isNotBlank() }
-    return if (anyClock) "" else periodClockRange(period)
+    val matched = knownBlocks(period, blocks)
+        ?: return if (blocks.hasAnyClock()) "" else periodClockRange(period)
+    val span = parsePeriodSpan(period)
+    return "${matched.first().startFor(span)}-${matched.last().endFor(span)}"
 }
 
 /** 把 "8:5" / "08：05" / "0805" 之类都归一成 "HH:mm"，非法返回 null。 */
@@ -393,13 +372,14 @@ private fun minutesToClock(total: Int): String =
  * 广软的块是 09:00-10:20，均分出来 09:00-09:40 / 09:40-10:20，和原来写死的表几乎一致；
  * 广生态那种作息不同的学校则能拿到正确值。块里没时间就返回 null，调用方自己回落。
  */
-fun ResolvedSchool.sectionTime(index: Int): Pair<String, String>? {
-    val block = blocksFor(periodBlocks, "$index").firstOrNull() ?: return null
-    if (block.start.isBlank() || block.end.isBlank()) return null
-    val span = parsePeriodSpan(block.label) ?: return null
+fun ResolvedSchool.sectionTime(index: Int): Pair<String, String>? =
+    blocksFor(periodBlocks, "$index").firstOrNull()?.sectionTime(index)
+
+private fun PeriodBlock.sectionTime(index: Int): Pair<String, String>? {
+    val span = parsePeriodSpan(label) ?: return null
     val count = (span.end - span.start + 1).coerceAtLeast(1)
-    val from = clockMinutes(block.start) ?: return null
-    val to = clockMinutes(block.end) ?: return null
+    val from = clockMinutes(start) ?: return null
+    val to = clockMinutes(end) ?: return null
     if (to <= from) return null
     val step = (to - from) / count
     if (step <= 0) return null
@@ -464,21 +444,24 @@ fun nextLiveLesson(
     holidays: HolidayCalendar = HolidayCalendar(),
 ): LiveLesson? = liveLessonFrom(slots.forDate(date, settings, today, adjust, holidays), time, blocks)
 
-private fun liveLessonFrom(
+internal fun liveLessonFrom(
     day: List<LessonSlot>,
     time: LocalTime,
     blocks: List<PeriodBlock> = emptyList(),
 ): LiveLesson? {
     // 按真实开课时间挑最早还没下课的一节，而不是按节次编号的第一个：
-    // 「中午」这类没编号的块排序键是 99，按列表顺序会被下午的课抢先。
+    // 「中午」这类没编号的块可能排在后面，按列表顺序会被下午的课抢先。
     // 只有整段起止时间都已知的课才参与计算，避免半截时间把整节当成已下课或卡住后续提醒。
-    return day.mapNotNull { slot ->
+    var next: LiveLesson? = null
+    for (slot in day) {
         val range = clockRangeIn(slot.period, blocks)
-        if (!range.contains("-")) return@mapNotNull null
-        val toStart = minutesUntil(time, range.substringBefore("-")) ?: return@mapNotNull null
-        val toEnd = minutesUntil(time, range.substringAfter("-")) ?: return@mapNotNull null
-        if (toEnd > 0) LiveLesson(slot, toStart, toEnd) else null
-    }.minByOrNull { it.minutesToStart }
+        if (range.isEmpty()) continue
+        val toStart = minutesUntil(time, range.substringBefore("-")) ?: continue
+        if (next != null && toStart >= next.minutesToStart) continue
+        val toEnd = minutesUntil(time, range.substringAfter("-")) ?: continue
+        if (toEnd > 0) next = LiveLesson(slot, toStart, toEnd)
+    }
+    return next
 }
 
 fun nextLesson(
@@ -506,8 +489,12 @@ fun nextLesson(
     return next.slot to if (next.inClass) 0 else next.minutesToStart
 }
 
+internal fun LessonSlot.courseKey(): String = courseId.ifBlank { courseName }
+
+internal fun uniqueCourseCount(slots: List<LessonSlot>): Int = slots.mapTo(HashSet()) { it.courseKey() }.size
+
 fun uniqueCourses(slots: List<LessonSlot>): List<CourseDetail> =
-    slots.groupBy { it.courseId }.map { (id, items) -> items.toCourseDetail(id) }
+    slots.groupBy { it.courseKey() }.map { (id, items) -> items.toCourseDetail(id) }
 
 /** 课表里出现过的教室，去重排序，给缩写页用。 */
 fun uniqueRooms(slots: List<LessonSlot>): List<String> =
@@ -609,10 +596,10 @@ fun List<LessonSlot>.toCourseDetail(courseId: String): CourseDetail {
 }
 
 fun teachingWeeks(slots: List<LessonSlot>): Int =
-    slots.flatMap { parseWeekSet(it.weeks) }.maxOrNull() ?: 0
+    slots.maxOfOrNull { parseWeekSet(it.weeks).maxOrNull() ?: 0 } ?: 0
 
 fun weeksInUse(slots: List<LessonSlot>): List<Int> =
-    slots.flatMap { parseWeekSet(it.weeks) }.toSortedSet().toList()
+    slots.flatMapTo(mutableSetOf()) { parseWeekSet(it.weeks) }.sorted()
 
 fun combineMillis(date: LocalDate, hm: String): Long {
     val clock = normalizeClock(hm) ?: return 0L
@@ -661,10 +648,10 @@ fun resolvedCurrentWeek(settings: AppSettings, today: LocalDate): Int {
     return settings.currentWeek
 }
 
-fun AppSettings.resolvedWeekCount(slots: List<LessonSlot>): Int {
-    val used = weeksInUse(slots).maxOrNull() ?: 0
-    return listOf(weekCount, used, currentWeek, 16).maxOrNull() ?: 16
-}
+fun AppSettings.resolvedWeekCount(slots: List<LessonSlot>): Int = resolvedWeekCount(teachingWeeks(slots))
+
+internal fun AppSettings.resolvedWeekCount(lastTeachingWeek: Int): Int =
+    maxOf(weekCount, lastTeachingWeek, currentWeek, 16)
 
 fun termStartFromCurrentWeek(today: LocalDate, week: Int): LocalDate =
     mondayOf(today).minus(DatePeriod(days = (week.coerceAtLeast(1) - 1) * 7))
@@ -717,54 +704,6 @@ fun List<LessonSlot>.nonCurrentWeekForBlock(week: Int, weekday: Int, block: Peri
     }
         .sortedBy { periodSortKey(it.period) }
         .distinctBy { it.courseId.ifBlank { it.courseName } }
-}
-
-data class CourseSearchHit(
-    val detail: CourseDetail,
-    val alias: String,
-    val note: String,
-    val matchHint: String,
-)
-
-/** 全局搜索课表课程（支持课名、缩写、课程号、教师、教室、教室缩写、备注与星期）。 */
-fun searchCourses(snapshot: AppSnapshot, rawQuery: String): List<CourseSearchHit> {
-    val query = rawQuery.trim()
-    val settings = snapshot.settings
-    val courses = uniqueCourses(snapshot.allSlots())
-        .sortedBy { it.courseName.ifBlank { it.courseId } }
-    if (query.isEmpty()) {
-        return courses.map { detail ->
-            CourseSearchHit(
-                detail = detail,
-                alias = settings.courseAliases[detail.courseId].orEmpty().ifBlank { settings.courseAliases[detail.courseName].orEmpty() },
-                note = settings.courseNoteFor(detail.courseId, detail.courseName),
-                matchHint = "",
-            )
-        }
-    }
-    return courses.mapNotNull { detail ->
-        val alias = settings.courseAliases[detail.courseId].orEmpty()
-            .ifBlank { settings.courseAliases[detail.courseName].orEmpty() }
-        val note = settings.courseNoteFor(detail.courseId, detail.courseName)
-        val roomAliases = detail.slots
-            .mapNotNull { slot -> settings.roomAliases[slot.room.trim()]?.takeIf { it.isNotBlank() } }
-            .distinct()
-        val teachers = detail.teacher.ifBlank {
-            detail.slots.map { it.teacher }.filter { it.isNotBlank() }.distinct().joinToString("、")
-        }
-        val hint = when {
-            detail.courseName.contains(query, ignoreCase = true) -> ""
-            alias.contains(query, ignoreCase = true) -> "缩写：$alias"
-            detail.rooms.contains(query, ignoreCase = true) -> "教室匹配"
-            roomAliases.any { it.contains(query, ignoreCase = true) } -> "教室缩写：${roomAliases.first { it.contains(query, ignoreCase = true) }}"
-            teachers.contains(query, ignoreCase = true) -> "教师：$teachers"
-            note.contains(query, ignoreCase = true) -> "备注：$note"
-            detail.courseId.contains(query, ignoreCase = true) -> "课程号：${detail.courseId}"
-            detail.times.contains(query, ignoreCase = true) || detail.weeks.contains(query, ignoreCase = true) -> "时间匹配"
-            else -> return@mapNotNull null
-        }
-        CourseSearchHit(detail = detail, alias = alias, note = note, matchHint = hint)
-    }
 }
 
 fun applicableAdjust(settings: AppSettings, adjust: CloudScheduleAdjust): CloudScheduleAdjust {

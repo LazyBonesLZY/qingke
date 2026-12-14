@@ -67,6 +67,7 @@ import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
 import cn.lazzyy.qingke.ui.mine.MineScreen
 import cn.lazzyy.qingke.ui.mine.ScheduleShiftsScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
+import cn.lazzyy.qingke.ui.timetable.CourseSearchScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.LessonState
 import cn.lazzyy.qingke.ui.today.TimelineRow
@@ -221,6 +222,12 @@ class VisualShowcaseRenderTest {
         }
         renderPreview("showcase-narrow-360-largefont-timetable", narrowConflict, width = 360, height = 780, fontScale = 1.25f) {
             TimetableScreen(narrowConflict, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("showcase-course-search-largefont", narrowConflict, width = 360, height = 780, fontScale = 1.25f) {
+            CourseSearchScreen(narrowConflict, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("showcase-course-search-light", lightFive) {
+            CourseSearchScreen(lightFive, QingkeNavigator(TabDest.Timetable), PaddingValues())
         }
         renderPreview("showcase-narrow-360-mine", narrowConflict, width = 360, height = 780) {
             MineScreen(

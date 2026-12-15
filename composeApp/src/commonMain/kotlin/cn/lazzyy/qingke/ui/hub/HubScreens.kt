@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +54,7 @@ import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
-import cn.lazzyy.qingke.ui.components.ListGroup
+import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.Radius
@@ -73,21 +75,12 @@ import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
-/** 空教室结果一次最多画这么多行；整列在滚动 Column 里一次性组合，太多会卡。 */
-private const val RoomLimit = 200
-
-/** 二级页统一外壳：可滚动、顶部留 [Space.s]、底部留 [Space.xl]。 */
 @Composable
-private fun HubColumn(contentPadding: PaddingValues, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(bottom = Space.xl),
-    ) {
-        Spacer(Modifier.height(Space.s))
+private fun HubColumn(contentPadding: PaddingValues, content: LazyListScope.() -> Unit) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "top") { Spacer(Modifier.height(Space.s)) }
         content()
+        item(key = "bottom") { Spacer(Modifier.height(Space.xl)) }
     }
 }
 
@@ -137,10 +130,12 @@ fun EmptyRoomScreen(
     val school = rememberResolvedSchool(snapshot)
     if (!school.supportsFreeRooms) {
         HubColumn(contentPadding) {
-            EmptyState(
-                title = "暂不支持空教室查询",
-                detail = "${school.jwxtName}未开启空教室接口，可切换至支持空教室的学校或在自定义教务中开启。",
-            )
+            item {
+                EmptyState(
+                    title = "暂不支持空教室查询",
+                    detail = "${school.jwxtName}未开启空教室接口，可切换至支持空教室的学校或在自定义教务中开启。",
+                )
+            }
         }
         return
     }
@@ -161,8 +156,8 @@ fun EmptyRoomScreen(
     val period = queryBlocks[periodIndex.coerceIn(0, queryBlocks.lastIndex)]
     var queried by remember(dayIndex, periodIndex) { mutableStateOf(false) }
     // 同楼栋的排在一起、房号按自然顺序，找起来比教务原顺序快。
-    val displayedRooms = remember(queried, rooms) {
-        if (!queried) emptyList() else rooms.sortedWith(compareBy<FreeRoom>({ it.building }, { it.name.length }, { it.name }))
+    val displayedRooms = remember(queried, rooms, busy, error, snapshot.session.loggedIn) {
+        if (!queried || busy || !error.isNullOrBlank() || !snapshot.session.loggedIn) emptyList() else rooms.sortedWith(compareBy<FreeRoom>({ it.building }, { it.name.length }, { it.name }))
     }
     val queryError = if (queried) error else null
     val loggedIn = snapshot.session.loggedIn
@@ -174,110 +169,102 @@ fun EmptyRoomScreen(
         onQuery((dayIndex + 1).toString(), start, end)
     }
     HubColumn(contentPadding) {
-        GlassSegmentedTabRow(
-            tabs = WeekdayNames,
-            selectedIndex = dayIndex,
-            onSelect = { if (!busy) dayIndex = it },
-            backdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop(),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        )
-        SmallTitle(text = "大节")
-        QingkeCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
-        ) {
-            val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-            queryBlocks.forEachIndexed { index, item ->
-                val selected = index == periodIndex
-                // 查今天时，已经下课的大节淡一点，但仍可选（比如想看刚才那节）。
-                val over = dayIndex == todayIndex &&
-                    runCatching { LocalTime.parse(item.end) }.getOrNull()?.let { now.time >= it } == true
-                if (index > 0) {
-                    HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
-                }
-                val clockText = if (item.start.isNotBlank() && item.end.isNotBlank()) "${item.start}-${item.end}" else null
-                RadioButtonPreference(
-                    title = periodText(item.label),
-                    summary = listOfNotNull(clockText, item.band.takeIf { it.isNotBlank() }).joinToString(" · "),
-                    selected = selected,
-                    radioButtonLocation = RadioButtonLocation.End,
-                    enabled = !busy,
-                    endActions = if (over) {
-                        {
-                            StatusTag("已下课", color = Tone.muted(), modifier = Modifier.padding(end = Space.s))
-                        }
-                    } else null,
-                    onClick = { periodIndex = index },
-                )
-            }
-        }
-        Spacer(Modifier.height(Space.l))
-        Button(
-            onClick = runQuery,
-            enabled = !busy && loggedIn,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            minHeight = 50.dp,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) {
-            if (busy) {
-                InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
-                Spacer(Modifier.width(Space.s))
-            }
-            Text(
-                when {
-                    !loggedIn -> "登录后查询"
-                    busy -> "查询中"
-                    else -> "查询 周${WeekdayNames[dayIndex]} ${periodText(period.label)}"
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        item(key = "room-filters") {
+            GlassSegmentedTabRow(
+                tabs = WeekdayNames,
+                selectedIndex = dayIndex,
+                onSelect = { if (!busy) dayIndex = it },
+                backdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
+            SmallTitle(text = "大节")
+            QingkeCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                insideMargin = PaddingValues(0.dp),
+            ) {
+                val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
+                queryBlocks.forEachIndexed { index, item ->
+                    val selected = index == periodIndex
+                    // 查今天时，已经下课的大节淡一点，但仍可选（比如想看刚才那节）。
+                    val over = dayIndex == todayIndex &&
+                        runCatching { LocalTime.parse(item.end) }.getOrNull()?.let { now.time >= it } == true
+                    if (index > 0) {
+                        HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
+                    }
+                    val clockText = if (item.start.isNotBlank() && item.end.isNotBlank()) "${item.start}-${item.end}" else null
+                    RadioButtonPreference(
+                        title = periodText(item.label),
+                        summary = listOfNotNull(clockText, item.band.takeIf { it.isNotBlank() }).joinToString(" · "),
+                        selected = selected,
+                        radioButtonLocation = RadioButtonLocation.End,
+                        enabled = !busy,
+                        endActions = if (over) {
+                            {
+                                StatusTag("已下课", color = Tone.muted(), modifier = Modifier.padding(end = Space.s))
+                            }
+                        } else null,
+                        onClick = { periodIndex = index },
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.l))
+            Button(
+                onClick = runQuery,
+                enabled = !busy && loggedIn,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                minHeight = 50.dp,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                if (busy) {
+                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                    Spacer(Modifier.width(Space.s))
+                }
+                Text(
+                    when {
+                        !loggedIn -> "登录后查询"
+                        busy -> "查询中"
+                        else -> "查询 周${WeekdayNames[dayIndex]} ${periodText(period.label)}"
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        SmallTitle(text = if (displayedRooms.isEmpty()) "结果" else "找到 ${displayedRooms.size} 间")
         if (displayedRooms.isEmpty()) {
-            when {
-                !loggedIn -> EmptyState(
-                    title = "还没登录",
-                    detail = "登录${school.jwxtName}后才能查空教室。",
-                    actionText = "去登录",
-                    onAction = onLogin,
-                )
-                queried && busy -> LoadingState("正在查询周${WeekdayNames[dayIndex]} ${periodText(period.label)}的空教室")
-                queried && !queryError.isNullOrBlank() -> EmptyState(
-                    title = "查询失败",
-                    detail = queryError.orEmpty(),
-                    actionText = "重试",
-                    onAction = runQuery,
-                )
-                queried -> EmptyState(
-                    title = "这个时段没有空教室",
-                    detail = "换个大节或星期再试试。",
-                )
-                else -> EmptyState(
-                    title = "还没查询",
-                    detail = "选好星期和大节后点上方的查询。",
-                )
+            item(key = "room-status") {
+                SmallTitle(text = "结果")
+                when {
+                    !loggedIn -> EmptyState(
+                        title = "还没登录",
+                        detail = "登录${school.jwxtName}后才能查空教室。",
+                        actionText = "去登录",
+                        onAction = onLogin,
+                    )
+                    queried && busy -> LoadingState("正在查询周${WeekdayNames[dayIndex]} ${periodText(period.label)}的空教室")
+                    queried && !queryError.isNullOrBlank() -> EmptyState(
+                        title = "查询失败",
+                        detail = queryError.orEmpty(),
+                        actionText = "重试",
+                        onAction = runQuery,
+                    )
+                    queried -> EmptyState(
+                        title = "这个时段没有空教室",
+                        detail = "换个大节或星期再试试。",
+                    )
+                    else -> EmptyState(
+                        title = "还没查询",
+                        detail = "选好星期和大节后点上方的查询。",
+                    )
+                }
             }
         } else {
-            ListGroup(
-                rows = displayedRooms.take(RoomLimit).map { room ->
-                    ListRow(
-                        title = room.name.ifBlank { "未命名教室" },
-                        summary = listOf(room.building, room.campus, room.type)
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                            .joinToString(" · "),
-                        badge = room.capacity.takeIf { it.isNotBlank() }?.let { "${it}座" }.orEmpty(),
-                        tone = BadgeTone.Muted,
-                    )
-                },
-            )
-            if (displayedRooms.size > RoomLimit) {
-                Text(
-                    "只列出前 $RoomLimit 间，共 ${displayedRooms.size} 间。",
-                    modifier = Modifier.padding(horizontal = Inset.page, vertical = Space.s),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = Tone.muted(),
+            lazyListGroup("rooms", "找到 ${displayedRooms.size} 间", displayedRooms) { room ->
+                ListRow(
+                    title = room.name.ifBlank { "未命名教室" },
+                    summary = listOf(room.building, room.campus, room.type)
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · "),
+                    badge = room.capacity.takeIf { it.isNotBlank() }?.let { "${it}座" }.orEmpty(),
+                    tone = BadgeTone.Muted,
                 )
             }
         }
@@ -300,11 +287,8 @@ private fun noticeDateKey(date: String): Int? {
  * 全部认不出时保持教务原顺序（sortedWith 是稳定排序）。
  */
 private fun sortNotices(notices: List<NoticeItem>): List<NoticeItem> {
-    val anyDated = notices.any { noticeDateKey(it.date) != null }
-    return notices.sortedWith(
-        compareBy<NoticeItem> { if (it.pinned) 0 else 1 }
-            .thenByDescending { if (anyDated) noticeDateKey(it.date) ?: -1 else 0 },
-    )
+    val dates = notices.associate { it.date to noticeDateKey(it.date) }
+    return notices.sortedWith(compareByDescending<NoticeItem> { it.pinned }.thenByDescending { dates[it.date] })
 }
 
 @Composable
@@ -322,39 +306,39 @@ fun NoticesScreen(
         onOpen(id)
     }
     val notices = remember(snapshot.notices) { sortNotices(snapshot.notices) }
+    val fresh = remember(notices) { notices.count { it.isNew } }
     HubColumn(contentPadding) {
         if (notices.isEmpty()) {
-            if (snapshot.session.loggedIn) {
-                EmptyState(
-                    title = "暂时没有通知",
-                    detail = "返回「服务」页下拉同步，或稍后再来看看。",
-                )
-            } else {
-                EmptyState(
-                    title = "还没登录",
-                    detail = "登录后同步教务通知。",
-                    actionText = "去登录",
-                    onAction = onLogin,
-                )
+            item {
+                if (snapshot.session.loggedIn) {
+                    EmptyState(
+                        title = "暂时没有通知",
+                        detail = "返回「服务」页下拉同步，或稍后再来看看。",
+                    )
+                } else {
+                    EmptyState(
+                        title = "还没登录",
+                        detail = "登录后同步教务通知。",
+                        actionText = "去登录",
+                        onAction = onLogin,
+                    )
+                }
             }
             return@HubColumn
         }
-        val fresh = notices.count { it.isNew }
-        PageLead(listOfNotNull("共 ${notices.size} 条", if (fresh > 0) "$fresh 条新通知" else null, "点开看正文").joinToString(" · "))
-        Spacer(Modifier.height(Space.m))
-        Column(
-            modifier = Modifier.padding(horizontal = Inset.page),
-            verticalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            notices.forEach { notice ->
-                NoticeCard(
-                    notice = notice,
-                    open = expandedId == notice.id,
-                    loading = notice.id in bodyLoading,
-                    onToggle = { expandedId = if (expandedId == notice.id) null else notice.id },
-                    onRetry = { onOpen(notice.id) },
-                )
-            }
+        item(key = "notice-header") {
+            PageLead(listOfNotNull("共 ${notices.size} 条", if (fresh > 0) "$fresh 条新通知" else null, "点开看正文").joinToString(" · "))
+            Spacer(Modifier.height(Space.m))
+        }
+        itemsIndexed(notices, key = { index, notice -> "notice-$index-${notice.id}" }, contentType = { _, _ -> "notice" }) { index, notice ->
+            if (index > 0) Spacer(Modifier.height(Space.s))
+            NoticeCard(
+                notice = notice,
+                open = expandedId == notice.id,
+                loading = notice.id in bodyLoading,
+                onToggle = { expandedId = if (expandedId == notice.id) null else notice.id },
+                onRetry = { onOpen(notice.id) },
+            )
         }
     }
 }
@@ -369,7 +353,7 @@ private fun NoticeCard(
 ) {
     val titleOnly = notice.id.startsWith("msg:")
     QingkeCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onToggle,
@@ -572,55 +556,50 @@ fun ExamsScreen(
             ExamEntry(exam, if (key == Long.MAX_VALUE) null else (key - todayKey).toInt())
         }
         Triple(
-            entries.filter { it.days != null && it.days >= 0 }.sortedBy { examSortKey(it.exam.time) },
+            entries.filter { it.days != null && it.days >= 0 }.sortedBy { it.days },
             entries.filter { it.days == null },
-            entries.filter { it.days != null && it.days < 0 }.sortedByDescending { examSortKey(it.exam.time) },
+            entries.filter { it.days != null && it.days < 0 }.sortedByDescending { it.days },
         )
     }
     val (upcoming, undated, past) = groups
     HubColumn(contentPadding) {
         if (snapshot.exams.isEmpty()) {
-            if (snapshot.session.loggedIn) {
-                EmptyState(
-                    title = "暂无考试安排",
-                    detail = "教务排考后会同步到这里。",
-                )
-            } else {
-                EmptyState(
-                    title = "还没登录",
-                    detail = "登录后同步考试安排。",
-                    actionText = "去登录",
-                    onAction = onLogin,
-                )
+            item {
+                if (snapshot.session.loggedIn) {
+                    EmptyState(
+                        title = "暂无考试安排",
+                        detail = "教务排考后会同步到这里。",
+                    )
+                } else {
+                    EmptyState(
+                        title = "还没登录",
+                        detail = "登录后同步考试安排。",
+                        actionText = "去登录",
+                        onAction = onLogin,
+                    )
+                }
             }
             return@HubColumn
         }
-        PageLead(
-            when {
-                upcoming.isNotEmpty() -> {
-                    val next = upcoming.first()
-                    val gap = when (next.days) {
-                        0 -> "今天就考"
-                        1 -> "明天考"
-                        else -> "${next.days} 天后"
+        item(key = "exam-header") {
+            PageLead(
+                when {
+                    upcoming.isNotEmpty() -> {
+                        val next = upcoming.first()
+                        val gap = when (next.days) {
+                            0 -> "今天就考"
+                            1 -> "明天考"
+                            else -> "${next.days} 天后"
+                        }
+                        "还有 ${upcoming.size} 场待考，最近一场「${next.exam.courseName.ifBlank { "未命名考试" }}」$gap。"
                     }
-                    "还有 ${upcoming.size} 场待考，最近一场「${next.exam.courseName.ifBlank { "未命名考试" }}」$gap。"
-                }
-                undated.isNotEmpty() -> "有 ${undated.size} 场考试时间还没定。"
-                else -> "本学期的考试都考完了。"
-            },
-        )
-        if (upcoming.isNotEmpty()) {
-            SmallTitle(text = "待考 · ${upcoming.size} 场")
-            ListGroup(rows = upcoming.map(::examRow))
+                    undated.isNotEmpty() -> "有 ${undated.size} 场考试时间还没定。"
+                    else -> "本学期的考试都考完了。"
+                },
+            )
         }
-        if (undated.isNotEmpty()) {
-            SmallTitle(text = "时间待定 · ${undated.size} 场")
-            ListGroup(rows = undated.map(::examRow))
-        }
-        if (past.isNotEmpty()) {
-            SmallTitle(text = "已结束 · ${past.size} 场")
-            ListGroup(rows = past.map(::examRow))
-        }
+        lazyListGroup("upcoming", "待考 · ${upcoming.size} 场", upcoming, ::examRow)
+        lazyListGroup("undated", "时间待定 · ${undated.size} 场", undated, ::examRow)
+        lazyListGroup("past", "已结束 · ${past.size} 场", past, ::examRow)
     }
 }

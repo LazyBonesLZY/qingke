@@ -75,14 +75,18 @@ fun summarizeGpa(grades: List<GradeItem>): GpaSummary {
     )
 }
 
+private val TermYear = Regex("""20\d{2}""")
+private val TermLabel = Regex("""(?:第\s*)?([一二三1-3])\s*学期""")
+private val TermSuffix = Regex("""[-－—\s]([1-3])\s*$""")
+
 /**
  * 成绩所属学期 → (起始学年, 第几学期)。正方是「2026-2027 1」，仲恺是「2026-2027-1」；
  * 认不出来返回 null，调用方就不按学期筛它。
  */
 fun gradeTermKey(term: String): Pair<Int, Int>? {
     // Keep unrecognised labels unfiltered instead of silently placing grades in the wrong term.
-    val year = Regex("""20\d{2}""").find(term)?.value?.toIntOrNull() ?: return null
-    val label = Regex("""(?:第\s*)?([一二三1-3])\s*学期""").find(term)?.groupValues?.get(1)
+    val year = TermYear.find(term)?.value?.toIntOrNull() ?: return null
+    val label = TermLabel.find(term)?.groupValues?.get(1)
     val semester = when (label) {
         "一", "1" -> 1
         "二", "2" -> 2
@@ -90,7 +94,7 @@ fun gradeTermKey(term: String): Pair<Int, Int>? {
         else -> when {
             term.contains("上学期") -> 1
             term.contains("下学期") -> 2
-            else -> Regex("""[-－—\s]([1-3])\s*$""").find(term)?.groupValues?.get(1)?.toIntOrNull()
+            else -> TermSuffix.find(term)?.groupValues?.get(1)?.toIntOrNull()
         }
     } ?: return null
     return year to semester
@@ -185,22 +189,28 @@ fun summarizeScoreDistribution(grades: List<GradeItem>): ScoreDistribution {
     return ScoreDistribution(exc, good, med, pass, fail)
 }
 
-fun summarizeTermTrend(grades: List<GradeItem>): List<TermGpaPoint> =
-    grades.filter { it.score.isNotBlank() || it.gpa.isNotBlank() }
-        .groupBy { gradeTermKey(it.term) }
-        .entries
-        .sortedBy { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: Int.MAX_VALUE }
+/** 按原始学期标签复用解析结果。每组的绩点和趋势图共用一份统计。 */
+internal fun groupScoredGrades(grades: List<GradeItem>): List<Pair<TermGpaPoint, List<GradeItem>>> {
+    val keys = mutableMapOf<String, Pair<Int, Int>?>()
+    return grades.groupBy { grade ->
+        if (grade.term !in keys) keys[grade.term] = gradeTermKey(grade.term)
+        keys[grade.term]
+    }.entries.sortedBy { entry -> entry.key?.let { (y, t) -> y * 10 + t } ?: Int.MAX_VALUE }
         .map { (key, items) ->
             val summary = summarizeGpa(items)
-            val fallback = items.map { it.term }.distinct().singleOrNull().orEmpty()
+            val fallback = items.first().term.takeIf { raw -> key == null && items.all { it.term == raw } }.orEmpty()
             TermGpaPoint(
                 key = key,
                 label = formatGradeTermLabel(key, fallback),
                 weightedGpa = summary.weighted,
                 credits = summary.credits,
                 count = items.size,
-            )
+            ) to items
         }
+}
+
+fun summarizeTermTrend(grades: List<GradeItem>): List<TermGpaPoint> =
+    groupScoredGrades(grades.filter { it.score.isNotBlank() || it.gpa.isNotBlank() }).map { it.first }
 
 fun filterGrades(
     grades: List<GradeItem>,

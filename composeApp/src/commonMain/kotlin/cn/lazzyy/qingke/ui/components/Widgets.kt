@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -344,7 +345,11 @@ data class ListRow(
 )
 
 /** 长分组按小卡片懒加载，避免滑入一学期成绩时一次创建所有行。短列表保留单卡。 */
-internal fun LazyListScope.lazyListGroup(key: String, title: String, rows: List<ListRow>) {
+internal fun LazyListScope.lazyListGroup(key: String, title: String, rows: List<ListRow>) =
+    lazyListGroup(key, title, rows) { it }
+
+/** 大量结果仅为可见分组生成文字与回调，滚出屏幕后由 LazyColumn 回收。 */
+internal fun <T> LazyListScope.lazyListGroup(key: String, title: String, rows: List<T>, row: (T) -> ListRow) {
     if (rows.isEmpty()) return
     val groupSize = 6
     val count = (rows.size + groupSize - 1) / groupSize
@@ -355,7 +360,10 @@ internal fun LazyListScope.lazyListGroup(key: String, title: String, rows: List<
     ) { index ->
         if (index == 0) SmallTitle(text = title) else Spacer(Modifier.height(Space.s))
         val start = index * groupSize
-        ListGroup(rows.subList(start, minOf(start + groupSize, rows.size)))
+        val visible = remember(rows, start, row) {
+            rows.subList(start, minOf(start + groupSize, rows.size)).map(row)
+        }
+        ListGroup(visible)
     }
 }
 

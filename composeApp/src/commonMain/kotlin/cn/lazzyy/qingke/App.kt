@@ -106,6 +106,7 @@ import cn.lazzyy.qingke.ui.components.QingkePullRefresh
 import cn.lazzyy.qingke.ui.components.QingkeSideRail
 import cn.lazzyy.qingke.ui.components.QingkeWideFrame
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
 import cn.lazzyy.qingke.ui.blur.rememberSolidColorBackdrop
@@ -861,39 +862,46 @@ fun App() {
                     ) { current ->
                         when (current) {
                             is Route.Tab -> {}
-                            is Route.Course -> CourseDetailScreen(
-                                detail = resolveCourseDetail(snapshot, current.courseId),
-                                contentPadding = padding,
-                                hasClock = snapshot.resolved().hasPeriodClock,
-                                settings = snapshot.settings,
-                                blocks = snapshot.resolved().periodBlocks,
-                                today = nowDateTime().date,
-                                adjust = snapshot.scheduleAdjust,
-                                grade = snapshot.bestGradeForCourse(current.courseId),
-                                onBack = { nav.pop() },
-                                onSaveColor = { courseKey, hex ->
-                                    repo.updateSettings { settings ->
-                                        val map = settings.courseColors.toMutableMap()
-                                        if (hex.isBlank()) map.remove(courseKey) else map[courseKey] = hex.trim()
-                                        settings.copy(courseColors = map)
-                                    }
-                                    toast(if (hex.isBlank()) "已恢复自动配色" else "已更新课程颜色")
-                                },
-                                onSaveNote = { courseKey, note ->
-                                    repo.updateSettings { settings ->
-                                        val map = settings.courseNotes.toMutableMap()
-                                        if (note.isBlank()) map.remove(courseKey) else map[courseKey] = note.trim()
-                                        settings.copy(courseNotes = map)
-                                    }
-                                    toast(if (note.isBlank()) "已清空课程备注" else "已保存课程备注")
-                                },
-                                onCopyText = { label, text ->
-                                    copyToClipboard(text)
-                                    toast("已复制$label")
-                                },
-                                onEditCustomCourse = { nav.open(Route.CustomCourses(editCourseId = current.courseId)) },
-                                onAdjustCourse = { nav.open(Route.ScheduleShifts(initialCourseId = current.courseId)) },
-                            )
+                            is Route.Course -> {
+                                val school = rememberResolvedSchool(snapshot)
+                                CourseDetailScreen(
+                                    detail = remember(current.courseId, snapshot.slots, snapshot.settings.customSlots, snapshot.grades) {
+                                        resolveCourseDetail(snapshot, current.courseId)
+                                    },
+                                    contentPadding = padding,
+                                    hasClock = school.hasPeriodClock,
+                                    settings = snapshot.settings,
+                                    blocks = school.periodBlocks,
+                                    today = calendarDay,
+                                    adjust = snapshot.scheduleAdjust,
+                                    grade = remember(current.courseId, snapshot.slots, snapshot.grades) {
+                                        snapshot.bestGradeForCourse(current.courseId)
+                                    },
+                                    onBack = { nav.pop() },
+                                    onSaveColor = { courseKey, hex ->
+                                        repo.updateSettings { settings ->
+                                            val map = settings.courseColors.toMutableMap()
+                                            if (hex.isBlank()) map.remove(courseKey) else map[courseKey] = hex.trim()
+                                            settings.copy(courseColors = map)
+                                        }
+                                        toast(if (hex.isBlank()) "已恢复自动配色" else "已更新课程颜色")
+                                    },
+                                    onSaveNote = { courseKey, note ->
+                                        repo.updateSettings { settings ->
+                                            val map = settings.courseNotes.toMutableMap()
+                                            if (note.isBlank()) map.remove(courseKey) else map[courseKey] = note.trim()
+                                            settings.copy(courseNotes = map)
+                                        }
+                                        toast(if (note.isBlank()) "已清空课程备注" else "已保存课程备注")
+                                    },
+                                    onCopyText = { label, text ->
+                                        copyToClipboard(text)
+                                        toast("已复制$label")
+                                    },
+                                    onEditCustomCourse = { nav.open(Route.CustomCourses(editCourseId = current.courseId)) },
+                                    onAdjustCourse = { nav.open(Route.ScheduleShifts(initialCourseId = current.courseId)) },
+                                )
+                            }
                             is Route.EmptyRoom -> EmptyRoomScreen(
                                 snapshot = snapshot,
                                 contentPadding = padding,

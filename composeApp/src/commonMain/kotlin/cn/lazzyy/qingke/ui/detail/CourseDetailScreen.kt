@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,13 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
@@ -56,7 +61,7 @@ import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.FactGrid
 import cn.lazzyy.qingke.ui.components.Inset
-import cn.lazzyy.qingke.ui.components.ListGroup
+import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
@@ -93,14 +98,8 @@ fun CourseDetailScreen(
     onEditCustomCourse: (() -> Unit)? = null,
     onAdjustCourse: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(bottom = Space.xl),
-    ) {
-        if (detail == null) {
+    if (detail == null) {
+        Column(Modifier.fillMaxSize().padding(contentPadding)) {
             Spacer(Modifier.height(Space.l))
             EmptyState(
                 title = "没有这门课",
@@ -108,136 +107,137 @@ fun CourseDetailScreen(
                 actionText = "返回",
                 onAction = onBack,
             )
-            return
         }
-        val courseKey = detail.courseId.ifBlank { detail.courseName }
-        // 课表里所有时段的老师 / 校区去重后拼起来，详情头和下面每行都要用。
-        val teachers = detail.teacher.ifBlank {
-            detail.slots.map { it.teacher }.filter { it.isNotBlank() }.distinct().joinToString("、")
-        }
-        val campuses = detail.campus.ifBlank {
-            detail.slots.map { it.campus }.filter { it.isNotBlank() }.distinct().joinToString("、")
-        }
-        val distinctRooms = detail.slots.map { it.room.trim() }.filter { it.isNotBlank() }.distinct()
-        // 按星期、节次排好：教务给的顺序常常是乱的。调课说明先算出来，头部要标「有调课」。
-        val slots = detail.slots
-            .sortedWith(compareBy<LessonSlot>({ it.weekday }, { periodSortKey(it.period) }))
+        return
+    }
+    val courseKey = detail.courseId.ifBlank { detail.courseName }
+    // 课表里所有时段的老师 / 校区去重后拼起来，详情头和下面每行都要用。
+    val teachers = detail.teacher.ifBlank {
+        detail.slots.map { it.teacher }.filter { it.isNotBlank() }.distinct().joinToString("、")
+    }
+    val campuses = detail.campus.ifBlank {
+        detail.slots.map { it.campus }.filter { it.isNotBlank() }.distinct().joinToString("、")
+    }
+    val distinctRooms = detail.slots.map { it.room.trim() }.filter { it.isNotBlank() }.distinct()
+    // 按星期、节次排好：教务给的顺序常常是乱的。调课说明先算出来，头部要标「有调课」。
+    val slots = remember(detail, hasClock, blocks, today, adjust, settings.schoolId, settings.currentWeek,
+        settings.termStart, settings.scheduleShifts, settings.courseAdjustments, settings.autoPullScheduleAdjust) {
+        detail.slots.sortedWith(compareBy<LessonSlot>({ it.weekday }, { periodSortKey(it.period) }))
             .map { slot -> slot.toLine(teachers, campuses, hasClock, blocks, today?.let { settings.shiftNoteFor(slot, it, adjust) }.orEmpty()) }
-        val shifts = slots.filter { it.note.isNotBlank() }.distinctBy { it.title to it.note }
+    }
+    val shifts = remember(slots) { slots.filter { it.note.isNotBlank() }.distinctBy { it.title to it.note } }
 
-        Spacer(Modifier.height(Space.m))
-        CourseHeader(
-            name = detail.courseName.ifBlank { detail.courseId.ifBlank { "未命名课程" } },
-            courseId = detail.courseId,
-            teachers = teachers,
-            kind = detail.required.ifBlank { detail.category },
-            hasShift = shifts.isNotEmpty(),
-            grade = grade,
-        )
-        val isCustomCourse = detail.courseId.startsWith("custom:") ||
-            detail.courseId.startsWith("ai-") ||
-            settings.customSlots.any { it.courseId == detail.courseId }
-        if (onCopyText != null || onAdjustCourse != null || (isCustomCourse && onEditCustomCourse != null)) {
-            val actions = buildList<Pair<String, () -> Unit>> {
-                if (onAdjustCourse != null && detail.slots.isNotEmpty()) {
-                    add("临时调课/停课" to onAdjustCourse)
-                }
-                if (isCustomCourse && onEditCustomCourse != null) {
-                    add("编辑自定义课程" to onEditCustomCourse)
-                }
-                if (onCopyText != null) {
-                    if (distinctRooms.isNotEmpty()) {
-                        add("复制教室" to { onCopyText("教室", distinctRooms.joinToString(" / ")) })
+    // 让未保存的草稿独立于列表项生命周期，滚出屏幕后仍可继续编辑。
+    val savedNote = settings.courseNoteFor(detail.courseId, detail.courseName)
+    val noteState = remember(courseKey, savedNote) { TextFieldState(savedNote) }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "overview") {
+            Spacer(Modifier.height(Space.m))
+            CourseHeader(
+                name = detail.courseName.ifBlank { detail.courseId.ifBlank { "未命名课程" } },
+                courseId = detail.courseId,
+                teachers = teachers,
+                kind = detail.required.ifBlank { detail.category },
+                hasShift = shifts.isNotEmpty(),
+                grade = grade,
+            )
+            val isCustomCourse = detail.courseId.startsWith("custom:") ||
+                detail.courseId.startsWith("ai-") ||
+                settings.customSlots.any { it.courseId == detail.courseId }
+            if (onCopyText != null || onAdjustCourse != null || (isCustomCourse && onEditCustomCourse != null)) {
+                val actions = buildList<Pair<String, () -> Unit>> {
+                    if (onAdjustCourse != null && detail.slots.isNotEmpty()) {
+                        add("临时调课/停课" to onAdjustCourse)
                     }
-                    if (teachers.isNotBlank()) {
-                        add("复制教师" to { onCopyText("教师", teachers) })
+                    if (isCustomCourse && onEditCustomCourse != null) {
+                        add("编辑自定义课程" to onEditCustomCourse)
                     }
-                    if (detail.courseId.isNotBlank() && !isCustomCourse) {
-                        add("复制课程号" to { onCopyText("课程号", detail.courseId) })
+                    if (onCopyText != null) {
+                        if (distinctRooms.isNotEmpty()) {
+                            add("复制教室" to { onCopyText("教室", distinctRooms.joinToString(" / ")) })
+                        }
+                        if (teachers.isNotBlank()) {
+                            add("复制教师" to { onCopyText("教师", teachers) })
+                        }
+                        if (detail.courseId.isNotBlank() && !isCustomCourse) {
+                            add("复制课程号" to { onCopyText("课程号", detail.courseId) })
+                        }
+                    }
+                }
+                if (actions.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.m))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = Inset.page),
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        actions.forEach { (label, action) ->
+                            QuickActionChip(label = label, onClick = action)
+                        }
                     }
                 }
             }
-            if (actions.isNotEmpty()) {
-                Spacer(Modifier.height(Space.m))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = Inset.page),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    actions.forEach { (label, action) ->
-                        QuickActionChip(label = label, onClick = action)
-                    }
-                }
-            }
+            Spacer(Modifier.height(Space.l))
+            // 课程名、课程号、教师、属性、成绩已在头部，这里只放需要查的事实，空值不占格子。
+            FactGrid(
+                fields = listOf(
+                    "学分" to detail.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" }.orEmpty(),
+                    "考核" to detail.assess,
+                    "学时" to detail.hours,
+                    "校区" to campuses,
+                    "教学班" to detail.className,
+                ),
+                modifier = Modifier.padding(horizontal = Inset.page),
+            )
         }
-        Spacer(Modifier.height(Space.l))
-        // 课程名、课程号、教师、属性、成绩已在头部，这里只放需要查的事实，空值不占格子。
-        FactGrid(
-            fields = listOf(
-                "学分" to detail.credit.takeIf { it.isNotBlank() }?.let { "$it 学分" }.orEmpty(),
-                "考核" to detail.assess,
-                "学时" to detail.hours,
-                "校区" to campuses,
-                "教学班" to detail.className,
-            ),
-            modifier = Modifier.padding(horizontal = Inset.page),
-        )
-
         if (slots.isEmpty()) {
-            SmallTitle(text = "上课安排")
-            // 只从成绩里来的课：分数已在头部，这里只说明为什么没有时段。
-            val fromGrades = grade != null || detail.highlight.startsWith("成绩") || detail.highlight.startsWith("绩点")
-            EmptyState(
-                title = if (fromGrades) "不在本学期课表" else "没有上课安排",
-                detail = if (fromGrades) {
-                    listOfNotNull(
-                        grade?.term?.takeIf { it.isNotBlank() }?.let { "成绩来自 $it" },
-                        "这门课只同步到了成绩，没有上课时段",
-                    ).joinToString("，")
-                } else {
-                    "课表里找不到这门课的时段，可以回课表页重新同步"
-                },
-            )
+            item(key = "empty") {
+                SmallTitle(text = "上课安排")
+                // 只从成绩里来的课：分数已在头部，这里只说明为什么没有时段。
+                val fromGrades = grade != null || detail.highlight.startsWith("成绩") || detail.highlight.startsWith("绩点")
+                EmptyState(
+                    title = if (fromGrades) "不在本学期课表" else "没有上课安排",
+                    detail = if (fromGrades) {
+                        listOfNotNull(
+                            grade?.term?.takeIf { it.isNotBlank() }?.let { "成绩来自 $it" },
+                            "这门课只同步到了成绩，没有上课时段",
+                        ).joinToString("，")
+                    } else {
+                        "课表里找不到这门课的时段，可以回课表页重新同步"
+                    },
+                )
+            }
         } else {
-            SmallTitle(text = "上课安排 · ${slots.size} 个时段")
-            // 每个时段一行：星期节次作标题，时间地点第一行，周次和不同于课程的老师 / 校区第二行。
-            ListGroup(
-                rows = slots.map { line ->
-                    ListRow(
-                        title = line.title,
-                        summary = line.summary,
-                        badge = if (line.note.isNotBlank()) "调课" else "",
-                        tone = BadgeTone.Warn,
-                    )
-                },
-            )
-            if (shifts.isNotEmpty()) {
-                SmallTitle(text = "调课 · ${shifts.size} 处")
-                ListGroup(rows = shifts.map { ListRow(title = it.title, summary = it.note) })
+            lazyListGroup("schedule", "上课安排 · ${slots.size} 个时段", slots) { line ->
+                ListRow(
+                    title = line.title,
+                    summary = line.summary,
+                    badge = if (line.note.isNotBlank()) "调课" else "",
+                    tone = BadgeTone.Warn,
+                )
+            }
+            lazyListGroup("shifts", "调课 · ${shifts.size} 处", shifts) { ListRow(title = it.title, summary = it.note) }
+        }
+        if (onSaveColor != null && courseKey.isNotBlank()) {
+            item(key = "color") {
+                val savedColor = settings.courseColorFor(detail.courseId, detail.courseName)
+                SmallTitle(text = "课程配色")
+                CourseColorPickerCard(
+                    selectedHex = savedColor,
+                    globalOverrideActive = settings.courseTintHex.isNotBlank(),
+                    onPick = { hex -> onSaveColor(courseKey, hex) },
+                )
             }
         }
-
-        if (onSaveColor != null && courseKey.isNotBlank()) {
-            val savedColor = settings.courseColorFor(detail.courseId, detail.courseName)
-            SmallTitle(text = "课程配色")
-            CourseColorPickerCard(
-                selectedHex = savedColor,
-                globalOverrideActive = settings.courseTintHex.isNotBlank(),
-                onPick = { hex -> onSaveColor(courseKey, hex) },
-            )
-        }
-
         if (onSaveNote != null && courseKey.isNotBlank()) {
-            val savedNote = settings.courseNoteFor(detail.courseId, detail.courseName)
-            SmallTitle(text = "课程备注")
-            CourseNoteCard(
-                courseKey = courseKey,
-                savedNote = savedNote,
-                onSave = { next -> onSaveNote(courseKey, next) },
-            )
+            item(key = "note") {
+                SmallTitle(text = "课程备注")
+                CourseNoteCard(noteState, savedNote) { next -> onSaveNote(courseKey, next) }
+            }
         }
+        item(key = "end") { Spacer(Modifier.height(Space.xl)) }
     }
 }
 
@@ -287,71 +287,79 @@ private fun CourseColorPickerCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            CourseColorSwatches.forEach { item ->
-                val isSelected = normalized == item.hex.removePrefix("#").uppercase()
-                val scale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.08f else 1f,
-                    animationSpec = QingkeMotion.floatSpring(),
-                    label = "swatch-scale",
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (isSelected) primary else outline,
-                    animationSpec = QingkeMotion.colorSpring(),
-                    label = "swatch-border",
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(Radius.small)
-                        .clickable { onPick(item.hex) }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
+        BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+            // 窄屏均匀换行，不将当前色或最后几个选项藏在横向滚动区。
+            val minWidth = maxOf(48.dp, 36.dp * LocalDensity.current.fontScale)
+            val capacity = (maxWidth / minWidth).toInt().coerceAtLeast(1)
+            val rowCount = (CourseColorSwatches.size + capacity - 1) / capacity
+            val columns = (CourseColorSwatches.size + rowCount - 1) / rowCount
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                CourseColorSwatches.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { item ->
+                            val isSelected = normalized == item.hex.removePrefix("#").uppercase()
+                            val scale by animateFloatAsState(
+                                targetValue = if (isSelected) 1.08f else 1f,
+                                animationSpec = QingkeMotion.floatSpring(),
+                                label = "swatch-scale",
+                            )
+                            val borderColor by animateColorAsState(
+                                targetValue = if (isSelected) primary else outline,
+                                animationSpec = QingkeMotion.colorSpring(),
+                                label = "swatch-border",
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(Radius.small)
+                                    .selectable(selected = isSelected, role = Role.RadioButton) { onPick(item.hex) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                        }
+                                        .clip(CircleShape)
+                                        .background(item.color ?: MiuixTheme.colorScheme.surfaceContainerHigh)
+                                        .border(
+                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                            color = borderColor,
+                                            shape = CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (item.color == null) {
+                                        Text(
+                                            "自",
+                                            fontSize = Type.tiny,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isSelected) primary else Tone.muted(),
+                                        )
+                                    } else if (isSelected) {
+                                        Box(
+                                            Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(primary),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    item.label,
+                                    fontSize = Type.tiny,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) primary else Tone.muted(),
+                                    maxLines = 1,
+                                )
                             }
-                            .clip(CircleShape)
-                            .background(item.color ?: MiuixTheme.colorScheme.surfaceContainerHigh)
-                            .border(
-                                width = if (isSelected) 2.5.dp else 1.dp,
-                                color = borderColor,
-                                shape = CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (item.color == null) {
-                            Text(
-                                "自",
-                                fontSize = Type.tiny,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isSelected) primary else Tone.muted(),
-                            )
-                        } else if (isSelected) {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(primary),
-                            )
                         }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        item.label,
-                        fontSize = Type.tiny,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) primary else Tone.muted(),
-                        maxLines = 1,
-                    )
                 }
             }
         }
@@ -368,11 +376,10 @@ private fun CourseColorPickerCard(
 
 @Composable
 private fun CourseNoteCard(
-    courseKey: String,
+    noteState: TextFieldState,
     savedNote: String,
     onSave: (String) -> Unit,
 ) {
-    val noteState = remember(courseKey, savedNote) { TextFieldState(savedNote) }
     val draft = noteState.text.toString().trim()
     val dirty = draft != savedNote.trim()
     QingkeCard(

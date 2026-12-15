@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -202,19 +203,29 @@ fun ThemeSettingsScreen(
                     }
                 }
                 ExpandPanel(visible = settings.backgroundMode != BACKGROUND_SYSTEM) {
-                    val blur = settings.resolvedWallpaperBlur()
-                    val dim = settings.resolvedWallpaperDim()
+                    val savedBlur = settings.resolvedWallpaperBlur()
+                    val savedDim = settings.resolvedWallpaperDim()
+                    var blur by remember(savedBlur) { mutableFloatStateOf(savedBlur) }
+                    var dim by remember(savedDim) { mutableFloatStateOf(savedDim) }
                     Column(Modifier.fillMaxWidth()) {
                         SliderPreference(
                             value = blur,
-                            onValueChange = { v -> onUpdate { it.copy(wallpaperBlur = v.coerceIn(0f, 24f)) } },
+                            onValueChange = { blur = it.coerceIn(0f, 24f) },
+                            onValueChangeFinished = {
+                                val value = blur
+                                if (value != savedBlur) onUpdate { it.copy(wallpaperBlur = value) }
+                            },
                             title = "背景模糊度",
                             valueText = if (blur < 0.5f) "无" else "${blur.toInt()} dp",
                             valueRange = 0f..24f,
                         )
                         SliderPreference(
                             value = dim,
-                            onValueChange = { v -> onUpdate { it.copy(wallpaperDim = v.coerceIn(0f, 0.6f)) } },
+                            onValueChange = { dim = it.coerceIn(0f, 0.6f) },
+                            onValueChangeFinished = {
+                                val value = dim
+                                if (value != savedDim) onUpdate { it.copy(wallpaperDim = value) }
+                            },
                             title = "背景遮罩浓度",
                             valueText = "${(dim * 100).toInt()}%",
                             valueRange = 0f..0.6f,
@@ -327,7 +338,12 @@ fun ThemeSettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = Inset.page),
             ) {
-                CourseTintPreview(settings)
+                // 拖动期间只刷新预览与数值，松手才通知仓库、桌面组件和其它页面。
+                val savedAlpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
+                val savedCorner = settings.resolvedCourseCornerRadius()
+                var alpha by remember(savedAlpha) { mutableFloatStateOf(savedAlpha) }
+                var corner by remember(savedCorner) { mutableFloatStateOf(savedCorner) }
+                CourseTintPreview(settings.copy(courseTintAlpha = alpha, courseCornerRadius = corner))
                 CourseCardStyleSelector(
                     selected = settings.resolvedCourseCardStyle(),
                     onSelect = { style -> onUpdate { it.copy(courseCardStyle = style) } },
@@ -339,16 +355,23 @@ fun ThemeSettingsScreen(
                     onClick = { showTintDialog = true },
                 )
                 SliderPreference(
-                    value = settings.courseTintAlpha.coerceIn(0.2f, 1f),
-                    onValueChange = { v -> onUpdate { it.copy(courseTintAlpha = v.coerceIn(0.2f, 1f)) } },
+                    value = alpha,
+                    onValueChange = { alpha = it.coerceIn(0.2f, 1f) },
+                    onValueChangeFinished = {
+                        val value = alpha
+                        if (value != savedAlpha) onUpdate { it.copy(courseTintAlpha = value) }
+                    },
                     title = "色块不透明度",
-                    valueText = "${(settings.courseTintAlpha.coerceIn(0.2f, 1f) * 100).toInt()}%",
+                    valueText = "${(alpha * 100).toInt()}%",
                     valueRange = 0.2f..1f,
                 )
-                val corner = settings.resolvedCourseCornerRadius()
                 SliderPreference(
                     value = corner,
-                    onValueChange = { v -> onUpdate { it.copy(courseCornerRadius = v.coerceIn(4f, 14f)) } },
+                    onValueChange = { corner = it.coerceIn(4f, 14f) },
+                    onValueChangeFinished = {
+                        val value = corner
+                        if (value != savedCorner) onUpdate { it.copy(courseCornerRadius = value) }
+                    },
                     title = "色块圆角",
                     valueText = "${corner.toInt()} dp",
                     valueRange = 4f..14f,

@@ -1,0 +1,217 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+package cn.lazzyy.qingke.ui
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import cn.lazzyy.qingke.QingkeTheme
+import cn.lazzyy.qingke.data.AppSettings
+import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.FreeRoom
+import cn.lazzyy.qingke.data.GradeItem
+import cn.lazzyy.qingke.data.LessonSlot
+import cn.lazzyy.qingke.data.NoticeItem
+import cn.lazzyy.qingke.data.SessionState
+import cn.lazzyy.qingke.data.toCourseDetail
+import cn.lazzyy.qingke.nav.QingkeNavigator
+import cn.lazzyy.qingke.ui.detail.CourseDetailScreen
+import cn.lazzyy.qingke.ui.grades.GradesScreen
+import cn.lazzyy.qingke.ui.hub.EmptyRoomScreen
+import cn.lazzyy.qingke.ui.hub.NoticesScreen
+import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
+import java.io.File
+import javax.swing.SwingUtilities
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ScrollingRenderTest {
+    @Test
+    fun noticesOnlyCreateNearbyCardsAndKeepExpansion() = onUiThread {
+        val data = AppSnapshot(notices = List(150) { i ->
+            NoticeItem("id$i", "通知编号$i", date = "2026-12-09", pinned = i == 42, content = "正文内容$i")
+        })
+        val opened = mutableListOf<String>()
+        withScene({ NoticesScreen(data, PaddingValues(), onOpen = { opened.add(it) }) }) {
+            val titles = nodes().filter { it.label.startsWith("通知编号") }.toList()
+            println("notice title nodes=${titles.size}/${data.notices.size}")
+            assertEquals("通知编号42", titles.first().label)
+            assertTrue(titles.size in 1..18)
+            val tap = titles.first().boundsInRoot.center
+            touch(PointerEventType.Press, tap)
+            touch(PointerEventType.Release, tap)
+            frames(25)
+            assertEquals(listOf("id42"), opened)
+            assertTrue(nodes().any { it.label == "正文内容42" })
+            preview("notice-list")
+        }
+    }
+
+    @Test
+    fun roomsBeyondTheOldLimitCanBeReached() = onUiThread {
+        val snapshot = AppSnapshot(session = SessionState(loggedIn = true))
+        val rooms = List(240) { index -> FreeRoom("自习室${index + 1}", "教学楼", "南校区", "42") }
+        var requests = 0
+        withScene({ EmptyRoomScreen(snapshot, PaddingValues(), false, rooms, null, { _, _, _ -> requests++ }) }, height = 1320) {
+            val tap = nodes().first { it.label.startsWith("查询 周") }.boundsInRoot.center
+            touch(PointerEventType.Press, tap)
+            touch(PointerEventType.Release, tap)
+            frames(4)
+            assertEquals(1, requests)
+            val visible = nodes().count { it.label.startsWith("自习室") }
+            println("visible room nodes=$visible/${rooms.size}")
+            assertTrue(visible in 1..24)
+            scrollToEnd()
+            assertTrue(nodes().any { it.label == "自习室240" })
+        }
+    }
+
+    @Test
+    fun courseColorsAndNotesLoadWhenScrolledIntoView() = onUiThread {
+        val detail = List(24) { index ->
+            LessonSlot("test", "数据结构", "3", "李老师", "A301", weekday = 2, weekdayName = "周二",
+                period = "3-4", periodLabel = "3-4节", weeks = "${index + 1}周")
+        }.toCourseDetail("test")
+        withScene({ CourseDetailScreen(detail, PaddingValues(), onSaveColor = { _, _ -> }, onSaveNote = { _, _ -> }) }) {
+            assertTrue(nodes().none { it.label == "课程备注" })
+            assertTrue(nodes().any { it.label == "数据结构" })
+            scrollToEnd()
+            assertTrue(nodes().any { it.label == "课程备注" })
+            assertTrue(nodes().any { it.label == "课程配色" })
+            val last = nodes().first { it.label == "春绿" }
+            assertTrue(last.boundsInRoot.width > 0f && last.boundsInRoot.height > 0f)
+            preview("course-actions")
+        }
+    }
+
+    @Test
+    fun gradesSearchOpensAtTopAndFiltersByTerm() = onUiThread {
+        val snapshot = AppSnapshot(grades = listOf(
+            GradeItem("MA", "高等数学", "3", "92", "4.2", "2025-2026 1"),
+            GradeItem("EN", "大学英语", "2", "86", "3.6", "2025-2026 2"),
+            GradeItem("CS", "数据结构", "4", "97", "4.7", "2025-2026 2"),
+        ))
+        val nav = QingkeNavigator()
+        withScene({ GradesScreen(snapshot, nav, PaddingValues()) }) {
+            fun tap(label: String) {
+                val point = nodes().first { it.label == label }.boundsInRoot.center
+                touch(PointerEventType.Press, point)
+                touch(PointerEventType.Release, point)
+                frames(16)
+            }
+            tap("搜索成绩")
+            assertTrue(nodes().any { it.label == "高等数学" })
+            preview("grade-search")
+            tap("2025-2026 第2学期")
+            assertTrue(nodes().none { it.label == "高等数学" })
+            assertTrue(nodes().any { it.label == "大学英语" })
+            tap("返回概览")
+            assertTrue(nodes().any { it.label == "搜索成绩" })
+        }
+    }
+
+    @Test
+    fun gradeSearchControlsRemainReachableAfterLongScroll() = onUiThread {
+        val data = AppSnapshot(grades = List(90) { index ->
+            GradeItem("ID$index", "选修课$index", "1", "87", "3.7", "2025-2026 2")
+        })
+        val nav = QingkeNavigator()
+        withScene({ GradesScreen(data, nav, PaddingValues()) }) {
+            fun tap(label: String) {
+                val point = nodes().first { it.label == label }.boundsInRoot.center
+                touch(PointerEventType.Press, point)
+                touch(PointerEventType.Release, point)
+                frames(4)
+            }
+            tap("搜索成绩")
+            scrollToEnd()
+            assertTrue(nodes().any { it.label == "选修课89" })
+            tap("返回概览")
+            assertTrue(nodes().any { it.label == "搜索成绩" })
+        }
+    }
+
+    @Test
+    fun draggingThemeSliderOnlyCommitsTheFinalValue() = onUiThread {
+        val settings = mutableStateOf(AppSettings(courseTintAlpha = 0.5f))
+        var writes = 0
+        withScene({ ThemeSettingsScreen(settings.value, PaddingValues(), onUpdate = { change ->
+            settings.value = change(settings.value)
+            writes++
+        }) }, height = 3400) {
+            val label = nodes().first { it.label == "色块不透明度" }
+            val y = label.boundsInRoot.bottom + 30f
+            touch(PointerEventType.Press, Offset(200f, y))
+            repeat(20) { touch(PointerEventType.Move, Offset(205f + it * 6f, y)) }
+            val during = writes
+            touch(PointerEventType.Release, Offset(319f, y))
+            frames(8)
+            println("theme slider commits during=$during total=$writes alpha=${settings.value.courseTintAlpha}")
+            assertEquals(0, during)
+            assertEquals(1, writes)
+            assertTrue(settings.value.courseTintAlpha > 0.7f)
+        }
+    }
+
+    private val SemanticsNode.label: String
+        get() = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text.orEmpty()
+
+    private class Scene(height: Int, content: @Composable () -> Unit) {
+        val scene = ImageComposeScene(400, height, Density(1f)) { QingkeTheme(AppSettings()) { content() } }
+        private var time = 0L
+        fun frames(count: Int) = repeat(count) {
+            time += 16
+            scene.render(time * 1_000_000L).close()
+        }
+        fun touch(type: PointerEventType, point: Offset) {
+            scene.sendPointerEvent(type, point, timeMillis = time, type = PointerType.Touch)
+            frames(1)
+        }
+        fun nodes(): Sequence<SemanticsNode> {
+            fun walk(node: SemanticsNode): Sequence<SemanticsNode> = sequence {
+                yield(node)
+                node.children.forEach { yieldAll(walk(it)) }
+            }
+            return scene.semanticsOwners.asSequence().flatMap { walk(it.unmergedRootSemanticsNode) }
+        }
+        fun scrollToEnd() {
+            val list = nodes().first { it.config.getOrNull(SemanticsActions.ScrollToIndex) != null }
+            val count = list.config.getOrNull(SemanticsProperties.CollectionInfo)?.rowCount ?: -1
+            val action = checkNotNull(list.config.getOrNull(SemanticsActions.ScrollToIndex)?.action)
+            // LazyColumn 的行数可能标记为未知。超出末尾的请求由列表夹到最后一项。
+            assertTrue(action(if (count > 0) count - 1 else 1000))
+            frames(8)
+        }
+        fun preview(name: String) {
+            val file = File("build/ui-preview/$name.png")
+            file.parentFile.mkdirs()
+            scene.render(time * 1_000_000L).use { file.writeBytes(it.encodeToData()!!.bytes) }
+        }
+    }
+
+    private fun withScene(content: @Composable () -> Unit, height: Int = 720, block: Scene.() -> Unit) {
+        val ui = Scene(height, content)
+        try {
+            ui.frames(6)
+            ui.block()
+        } finally {
+            ui.scene.close()
+        }
+    }
+
+    private fun onUiThread(block: () -> Unit) {
+        var failure: Throwable? = null
+        SwingUtilities.invokeAndWait { failure = runCatching(block).exceptionOrNull() }
+        failure?.let { throw it }
+    }
+}

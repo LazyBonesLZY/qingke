@@ -13,6 +13,7 @@ import cn.lazzyy.qingke.data.ExamItem
 import cn.lazzyy.qingke.data.GradeItem
 import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.School
+import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.SessionState
 import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
@@ -34,6 +35,21 @@ import kotlinx.datetime.plus
 class TodayRenderTest {
     @Test
     fun rendersToday() = render("today") { TodayScreen(sample(), QingkeNavigator(), PaddingValues(), onSync = {}) }
+
+    @Test
+    fun rendersTodayWithLargeText() = render("today-large", width = 320, height = 1400, fontScale = 1.35f) {
+        TodayScreen(sample(), QingkeNavigator(), PaddingValues(), onSync = {})
+    }
+
+    @Test
+    fun rendersDarkToday() = render("today-night", dark = true) {
+        TodayScreen(sample(), QingkeNavigator(), PaddingValues(), onSync = {})
+    }
+
+    @Test
+    fun rendersGradesWithLargeText() = render("grades-large", width = 320, height = 1200, fontScale = 1.35f, dark = true) {
+        GradesScreen(sample(), QingkeNavigator(), PaddingValues())
+    }
 
     @Test
     fun rendersTimetable() = render("timetable") { TimetableScreen(sample(), QingkeNavigator(), PaddingValues()) }
@@ -65,18 +81,24 @@ class TodayRenderTest {
         )
     }
 
-    private fun render(name: String, height: Int = 1100, content: @Composable () -> Unit) {
+    private fun render(
+        name: String,
+        width: Int = 400,
+        height: Int = 1100,
+        fontScale: Float = 1f,
+        dark: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
         var failure: Throwable? = null
         SwingUtilities.invokeAndWait {
             try {
-                val scene = ImageComposeScene(width = 400, height = height, density = Density(1f)) {
-                    QingkeTheme(settings = sample().settings) { content() }
+                val settings = sample().settings
+                val scene = ImageComposeScene(width = width, height = height, density = Density(1f, fontScale)) {
+                    QingkeTheme(settings = if (dark) settings.copy(themeMode = THEME_DARK) else settings) { content() }
                 }
                 try {
-                    var bytes = ByteArray(0)
-                    repeat(6) { frame ->
-                        scene.render(frame * 16_000_000L).use { image -> bytes = image.encodeToData()!!.bytes }
-                    }
+                    repeat(5) { frame -> scene.render(frame * 16_000_000L).close() }
+                    val bytes = scene.render(80_000_000L).use { it.encodeToData()!!.bytes }
                     val output = File("build/ui-preview/$name.png")
                     output.parentFile.mkdirs()
                     output.writeBytes(bytes)

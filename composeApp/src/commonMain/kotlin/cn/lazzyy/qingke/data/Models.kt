@@ -987,8 +987,9 @@ fun coursePickStatusLabel(status: String): String = when (status) {
 }
 
 fun AppSnapshot.coursePickBrief(): String {
-    if (!resolved().supportsCoursePick) return "${resolved().jwxtName}没有自主选课"
-    if (!session.loggedIn) return "登录后搜索、排队、到点提交"
+    val school = settings.resolved()
+    if (!school.supportsCoursePick) return "${school.jwxtName}没有自主选课"
+    if (!session.loggedIn) return "登录后选课"
     val queue = settings.coursePickQueue
     val waiting = queue.count { it.status == "waiting" }
     val ok = queue.count { it.status == "ok" }
@@ -996,7 +997,7 @@ fun AppSnapshot.coursePickBrief(): String {
         waiting > 0 -> "$waiting 门到点自动选"
         ok > 0 -> "队列 ${queue.size} 门 · 已选上 $ok"
         queue.isNotEmpty() -> "队列 ${queue.size} 门"
-        else -> "搜索、立即选、到点自动选"
+        else -> "搜索、选课与预约"
     }
 }
 

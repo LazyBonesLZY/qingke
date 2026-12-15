@@ -3,6 +3,7 @@ package cn.lazzyy.qingke.ui.today
 import kotlinx.coroutines.delay
 import cn.lazzyy.qingke.data.periodText
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.periodStartOf
 import cn.lazzyy.qingke.data.periodEndOf
 import cn.lazzyy.qingke.data.clockKnown
@@ -206,8 +209,8 @@ fun TodayScreen(
                 title = slot.courseName,
                 detail = listOf(
                     if (slot.isSingleAdjusted()) "临时调课" else "",
-                    if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
                     room,
+                    if (range.isNotBlank()) periodText(slot.period, slot.periodLabel) else "",
                     slot.teacher,
                 ).filter { it.isNotBlank() }.joinToString(" · "),
                 startClock = range.substringBefore("-", "").ifBlank { periodText(slot.period, slot.periodLabel) },
@@ -274,29 +277,36 @@ fun TodayScreen(
     ) {
         item(key = "header-hero", contentType = "hero") {
             Spacer(Modifier.height(Space.l))
-            ScreenHeader(
-                eyebrow = "",
-                title = "${now.date.monthNumber}月${now.date.dayOfMonth}日 $weekdayLabel",
-                // 没课表时下面的空状态会说清楚怎么办，副标题只放问候和学期信息，不重复。
-                subtitle = listOf(greeting(now.hour), source, subtitle)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                trailing = if ((snapshot.hasTimetable && week >= 1) || holidayCountdown != null) {
-                    {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                        ) {
-                            if (holidayCountdown != null) {
-                                StatusTag(holidayCountdown.chipText, color = Tone.success())
-                            }
-                            if (snapshot.hasTimetable && week >= 1) {
-                                StatusTag("第${week}周")
+            BoxWithConstraints {
+                val room = maxWidth / LocalDensity.current.fontScale
+                val date = "${now.date.monthNumber}月${now.date.dayOfMonth}日"
+                val weekTag = if (snapshot.hasTimetable && week >= 1) "第${week}周" else ""
+                val holiday = holidayCountdown?.chipText.orEmpty()
+                val shortTitle = room < 310.dp
+                val showWeek = weekTag.isNotEmpty() && room >= 214.dp
+                val showHoliday = holiday.isNotEmpty() && room >= 380.dp
+                ScreenHeader(
+                    eyebrow = "",
+                    title = if (shortTitle) date else "$date $weekdayLabel",
+                    subtitle = listOf(
+                        if (shortTitle) weekdayLabel else greeting(now.hour),
+                        if (showWeek) "" else weekTag,
+                        if (showHoliday) "" else holiday,
+                        source, subtitle,
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                    trailing = if (showWeek || showHoliday) {
+                        {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                            ) {
+                                if (showHoliday) StatusTag(holiday, color = Tone.success())
+                                if (showWeek) StatusTag(weekTag)
                             }
                         }
-                    }
-                } else null,
-            )
+                    } else null,
+                )
+            }
             Spacer(Modifier.height(Space.m))
             // 没选第1周周一时下面的「今天的课」可能整个对错了天，这张提示要放在最前面。
             if (snapshot.hasTimetable && !snapshot.settings.hasTermStart()) {
@@ -324,12 +334,11 @@ fun TodayScreen(
                             periodLine = listOf(periodText(hero.period, hero.periodLabel), clockRange.replace("-", "–"))
                                 .filter { it.isNotBlank() }
                                 .joinToString(" · "),
-                            facts = listOf("地点" to heroRoom, "老师" to hero.teacher),
+                            room = heroRoom,
+                            teacher = hero.teacher,
                             countdown = if (remain == null || minutes == null) emptyList() else countdownParts(minutes),
                             countdownSuffix = if (inClass) "后下课" else "后上课",
                             progress = if (inClass) progress else null,
-                            startClock = clockRange.substringBefore("-", ""),
-                            endClock = clockRange.substringAfter("-", ""),
                             inClass = inClass,
                         ),
                         onClick = { nav.open(Route.Course(hero.courseId.ifBlank { hero.courseName })) },

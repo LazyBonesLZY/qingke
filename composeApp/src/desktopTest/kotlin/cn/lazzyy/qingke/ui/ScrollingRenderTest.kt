@@ -24,6 +24,8 @@ import cn.lazzyy.qingke.data.NoticeItem
 import cn.lazzyy.qingke.data.SessionState
 import cn.lazzyy.qingke.data.toCourseDetail
 import cn.lazzyy.qingke.nav.QingkeNavigator
+import cn.lazzyy.qingke.nav.Route
+import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
 import cn.lazzyy.qingke.ui.detail.CourseDetailScreen
 import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.hub.EmptyRoomScreen
@@ -36,6 +38,29 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ScrollingRenderTest {
+    @Test
+    fun academicShortcutsWorkInGridAndListLayouts() = onUiThread {
+        val data = AppSnapshot(session = SessionState(loggedIn = true))
+        val nav = QingkeNavigator()
+        for (scale in listOf(1f, 1.5f)) {
+            withScene({ JwxtScreen(data, nav, PaddingValues()) }, height = 1500, fontScale = scale) {
+                fun center(label: String) = nodes().first { it.label == label }.boundsInRoot.center
+                assertEquals(scale == 1f, center("考试").y == center("通知").y)
+                for ((label, route) in listOf(
+                    "考试" to Route.Exams, "通知" to Route.Notices,
+                    "空教室" to Route.EmptyRoom, "选课" to Route.CoursePick,
+                )) {
+                    val point = center(label)
+                    touch(PointerEventType.Press, point)
+                    touch(PointerEventType.Release, point)
+                    frames(12)
+                    assertEquals(route, nav.current, "$label fontScale=$scale")
+                    nav.pop()
+                }
+            }
+        }
+    }
+
     @Test
     fun noticesOnlyCreateNearbyCardsAndKeepExpansion() = onUiThread {
         val data = AppSnapshot(notices = List(150) { i ->
@@ -166,8 +191,8 @@ class ScrollingRenderTest {
     private val SemanticsNode.label: String
         get() = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text.orEmpty()
 
-    private class Scene(height: Int, content: @Composable () -> Unit) {
-        val scene = ImageComposeScene(400, height, Density(1f)) { QingkeTheme(AppSettings()) { content() } }
+    private class Scene(height: Int, fontScale: Float, content: @Composable () -> Unit) {
+        val scene = ImageComposeScene(400, height, Density(1f, fontScale)) { QingkeTheme(AppSettings()) { content() } }
         private var time = 0L
         fun frames(count: Int) = repeat(count) {
             time += 16
@@ -199,8 +224,8 @@ class ScrollingRenderTest {
         }
     }
 
-    private fun withScene(content: @Composable () -> Unit, height: Int = 720, block: Scene.() -> Unit) {
-        val ui = Scene(height, content)
+    private fun withScene(content: @Composable () -> Unit, height: Int = 720, fontScale: Float = 1f, block: Scene.() -> Unit) {
+        val ui = Scene(height, fontScale, content)
         try {
             ui.frames(6)
             ui.block()

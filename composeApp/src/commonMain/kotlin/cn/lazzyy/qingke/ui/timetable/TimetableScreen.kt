@@ -184,7 +184,7 @@ private object GridType {
     val nameSeven = 10.5.sp
     val nameSevenCompact = 9.5.sp
     val metaFive = 9.5.sp
-    val metaFiveCompact = 9.sp
+    val metaFiveCompact = 9.5.sp
     val metaSeven = 8.5.sp
     val metaSevenCompact = 8.sp
 }
@@ -1286,9 +1286,9 @@ private fun ColumnScope.WeekGrid(
                             Text(
                                 weekDateLabel(date, monday),
                                 textAlign = TextAlign.Center,
-                                fontSize = headSize,
-                                lineHeight = headSize * 1.15f,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = if (fiveDayMode) 13.sp else headSize,
+                                lineHeight = if (fiveDayMode) 16.sp else headSize * 1.15f,
+                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
                                 color = when {
                                     isToday -> onPrimary.copy(alpha = 0.92f)
                                     weekend -> MiuixTheme.colorScheme.onBackground.copy(alpha = 0.62f)
@@ -1598,8 +1598,8 @@ private fun WeekCell(
     val showTeacher = !useAbbreviation && fiveDayMode && textHeight >= 80.dp && first.teacher.isNotBlank()
     val hasFooter = room.isNotBlank() || showTeacher || totalDistinct > 1
     val fullNameSize = when {
-        fiveDayMode && !compact -> 11.5.sp
-        fiveDayMode -> 10.sp
+        fiveDayMode && !compact -> 12.sp
+        fiveDayMode -> 11.sp
         !compact -> 9.5.sp
         else -> 8.8.sp
     }

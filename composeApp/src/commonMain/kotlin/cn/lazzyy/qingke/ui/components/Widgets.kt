@@ -1,9 +1,11 @@
 package cn.lazzyy.qingke.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
@@ -256,44 +259,41 @@ private fun CardProgressRow(
 
 @Composable
 fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = emptyList()) {
-    Row(
+    if (items.isEmpty()) return
+    QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        horizontalArrangement = Arrangement.spacedBy(TileGap),
+        insideMargin = PaddingValues(0.dp),
     ) {
-        items.forEachIndexed { index, (value, label) ->
-            val click = onClicks.getOrNull(index)
-            val tileBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = CanvasStatHeight - Space.s * 2),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        value,
-                        style = MiuixTheme.textStyles.title3,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(Space.xs))
-                    Text(
-                        label,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = Tone.muted(),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = if (maxWidth / LocalDensity.current.fontScale < 76.dp * items.size) 2 else items.size
+            Column {
+                items.chunked(columns).forEachIndexed { line, group ->
+                    if (line > 0) HairlineDivider(Modifier.padding(horizontal = Space.l))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        group.forEachIndexed { index, (value, label) ->
+                            val click = onClicks.getOrNull(line * columns + index)
+                            if (index > 0) Spacer(Modifier.width(1.dp).height(Space.xl).background(Tone.divider()))
+                            Column(
+                                Modifier.weight(1f)
+                                    .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
+                                    .heightIn(min = CanvasStatHeight)
+                                    .padding(horizontal = Space.xs, vertical = Space.s),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    value,
+                                    style = MiuixTheme.textStyles.title3,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (click != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+                                )
+                                Spacer(Modifier.height(Space.xs))
+                                Text(label, style = MiuixTheme.textStyles.footnote1, color = Tone.muted(), textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
                 }
             }
-            QingkeCard(
-                modifier = Modifier.weight(1f),
-                insideMargin = PaddingValues(horizontal = Space.xs, vertical = Space.s),
-                pressFeedbackType = if (click != null) PressFeedbackType.Sink else PressFeedbackType.None,
-                onClick = click,
-                content = tileBody,
-            )
         }
     }
 }

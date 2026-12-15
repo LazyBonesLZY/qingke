@@ -1,6 +1,13 @@
 package cn.lazzyy.qingke.ui.jwxt
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.coursePickBrief
@@ -29,6 +39,7 @@ import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
@@ -141,7 +152,7 @@ fun JwxtScreen(
         }
         item(key = "jwxt-tools", contentType = "list-group") {
             SmallTitle(text = "教务")
-            ListGroup(
+            AcademicTools(
                 buildList {
                     add(
                         ListRow(
@@ -199,6 +210,52 @@ fun JwxtScreen(
         lazyListGroup("enrolled-courses", "已选课程 · ${enrolledRows.size} 门", enrolledRows)
         item(key = "bottom-space", contentType = "spacer") {
             Spacer(Modifier.height(Space.l))
+        }
+    }
+}
+
+/** 入口复用同一个卡片材质。大字号切回列表，保证说明和状态有足够空间。 */
+@Composable
+private fun AcademicTools(rows: List<ListRow>) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
+        if (maxWidth / LocalDensity.current.fontScale < 300.dp) {
+            ListGroup(rows, modifier = Modifier)
+            return@BoxWithConstraints
+        }
+        QingkeCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+            rows.chunked(2).forEachIndexed { line, pair ->
+                if (line > 0) HairlineDivider(Modifier.padding(horizontal = Space.l))
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                    pair.forEachIndexed { index, row ->
+                        if (index > 0) {
+                            Spacer(Modifier.fillMaxHeight().padding(vertical = Space.m).width(1.dp).background(Tone.divider()))
+                        }
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .then(if (row.onClick != null) Modifier.clickable(onClick = row.onClick) else Modifier)
+                                .padding(Inset.card),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                                row.leading?.invoke()
+                                Text(
+                                    row.title,
+                                    modifier = Modifier.weight(1f),
+                                    style = MiuixTheme.textStyles.main,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onBackground,
+                                )
+                                if (row.badge.isNotBlank()) {
+                                    Text(row.badge, style = MiuixTheme.textStyles.footnote1,
+                                        fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.primary)
+                                }
+                            }
+                            Spacer(Modifier.height(Space.s))
+                            Text(row.summary, style = MiuixTheme.textStyles.footnote1, color = Tone.muted(),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
     }
 }

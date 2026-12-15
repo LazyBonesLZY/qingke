@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,13 +30,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeBlurEnabled
 import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
@@ -59,7 +62,11 @@ import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Location
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.material.EdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -83,14 +90,13 @@ internal data class HeroModel(
     val status: String,
     /** 右上角：节次 · 起止时间。 */
     val periodLine: String,
-    val facts: List<Pair<String, String>>,
+    val room: String,
+    val teacher: String,
     /** 倒数的数字段，例如 [2 小时, 15 分]；空表示不显示倒数（学校没作息）。 */
     val countdown: List<Pair<String, String>>,
     /** 倒数后缀：后上课 / 后下课。 */
     val countdownSuffix: String,
     val progress: Float?,
-    val startClock: String,
-    val endClock: String,
     val inClass: Boolean,
 )
 
@@ -104,53 +110,43 @@ internal fun countdownParts(minutes: Int): List<Pair<String, String>> = when {
 @Composable
 internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
-    val onPrimary = MiuixTheme.colorScheme.onPrimary
     val dark = LocalQingkeDark.current
     val customBg = LocalQingkeCustomBackground.current
-    val cardStyle = LocalQingkeCardStyle.current
+    val glass = LocalQingkeCardStyle.current == COURSE_STYLE_SOFT_GLASS
     val fontScale = LocalDensity.current.fontScale
-    // 深色柔光玻璃（PlusDarker 宝石底）或深色高饱和主色使用清亮白字；
-    // 深色莫奈粉彩主色（luminance 高）在轻透磨砂壁纸下不能用白字叠浅粉彩，按实际底色亮度自适应或压暗底色。
-    val useDeepGlassTint = dark && cardStyle == COURSE_STYLE_SOFT_GLASS
-    val heroTint = when {
-        cardStyle == COURSE_STYLE_SOFT_GLASS -> primary.copy(
-            alpha = if (dark) (if (customBg) 0.62f else 0.68f) else (if (customBg) 0.64f else 0.80f),
-        )
-        customBg && dark && primary.luminance() > 0.42f -> Color(
-            red = primary.red * 0.42f,
-            green = primary.green * 0.42f,
-            blue = primary.blue * 0.42f,
-            alpha = 0.82f,
-        )
-        customBg -> primary.copy(alpha = 0.82f)
-        else -> primary
+    val base = if (dark) lerp(Color(0xFF102151), primary, 0.22f) else primary
+    // 浅色动态取色也要保证白字对比度。保留主题色相，限制底色亮度。
+    val luminance = base.luminance()
+    val tint = if (luminance > 0.18f) lerp(base, Color.Black, 1f - 0.18f / luminance) else base
+    val ink = Color.White
+    val showCampus = fontScale <= 1.35f && model.countdown.isNotEmpty()
+    val backdrop = remember(dark, showCampus) { Modifier.campusBackdrop(dark, showCampus) }
+    val countdownSize = when {
+        fontScale > 1.35f && model.countdown.size > 1 -> MiuixTheme.textStyles.title2.fontSize
+        fontScale > 1.15f -> Type.largeTitle
+        else -> Type.display
     }
-    val heroInk = when {
-        useDeepGlassTint -> Color(0xFFF6FAFF)
-        customBg && dark -> Color(0xFFF6FAFF)
-        else -> onPrimary
-    }
-    val countdownSize = if (fontScale > 1.15f) 32.sp else Type.display
-    val countdownLine = if (fontScale > 1.15f) 36.sp else Type.displayLine
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = Inset.card,
-        color = heroTint,
+        insideMargin = PaddingValues(0.dp),
+        color = tint.copy(alpha = if (glass || customBg) 0.82f else 1f),
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth()
+                .then(backdrop)
+                .padding(Space.l),
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(text = model.status, live = model.inClass, color = heroInk)
-                Spacer(Modifier.weight(1f))
+                StatusPill(text = model.status, live = model.inClass, color = ink)
                 if (model.periodLine.isNotBlank()) {
                     Text(
-                        model.periodLine,
-                        modifier = Modifier.padding(start = Space.s),
+                        if (fontScale > 1.2f) model.periodLine.replace(" · ", "\n") else model.periodLine,
+                        modifier = Modifier.weight(1f).padding(start = Space.s),
                         style = MiuixTheme.textStyles.footnote1,
-                        color = heroInk.copy(alpha = 0.84f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        color = ink,
                     )
                 }
             }
@@ -159,73 +155,52 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 model.title,
                 style = MiuixTheme.textStyles.title2,
                 fontWeight = FontWeight.SemiBold,
-                color = heroInk,
+                color = ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val facts = model.facts.filter { it.second.isNotBlank() }
-            if (facts.isNotEmpty()) {
+            if (model.room.isNotBlank() || model.teacher.isNotBlank()) {
                 Spacer(Modifier.height(Space.xs))
-                Text(
-                    facts.joinToString(" · ") { it.second },
-                    style = MiuixTheme.textStyles.body2,
-                    color = heroInk.copy(alpha = 0.86f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (model.countdown.isNotEmpty()) {
-                Spacer(Modifier.height(Space.m))
-                // 大数字和单位按基线对齐，不再靠 padding(bottom) 硬凑。
-                Row(Modifier.fillMaxWidth()) {
-                    model.countdown.forEachIndexed { index, (value, unit) ->
-                        if (index > 0) Spacer(Modifier.width(Space.s))
-                        Text(
-                            value,
-                            modifier = Modifier.alignByBaseline(),
-                            fontSize = countdownSize,
-                            lineHeight = countdownLine,
-                            fontWeight = FontWeight.SemiBold,
-                            color = heroInk,
-                            maxLines = 1,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (model.room.isNotBlank()) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Location),
+                            contentDescription = "地点",
+                            modifier = Modifier.size(16.dp),
+                            tint = ink,
                         )
                         Spacer(Modifier.width(Space.xs))
-                        Text(
-                            unit,
-                            modifier = Modifier.alignByBaseline(),
-                            style = MiuixTheme.textStyles.body2,
-                            color = heroInk,
-                            maxLines = 1,
-                        )
                     }
-                    Spacer(Modifier.width(Space.s))
                     Text(
-                        model.countdownSuffix,
-                        modifier = Modifier.alignByBaseline(),
+                        listOf(model.room, model.teacher).filter { it.isNotBlank() }.joinToString("  ·  "),
                         style = MiuixTheme.textStyles.body2,
-                        color = heroInk.copy(alpha = 0.84f),
-                        maxLines = 1,
+                        color = ink,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (model.countdown.isNotEmpty()) {
+                Spacer(Modifier.height(Space.l))
+                val countdown = buildAnnotatedString {
+                    model.countdown.forEachIndexed { index, (value, unit) ->
+                        if (index > 0) append(" ")
+                        withStyle(SpanStyle(fontSize = countdownSize, fontWeight = FontWeight.SemiBold)) { append(value) }
+                        append(" $unit")
+                    }
+                    append(model.countdownSuffix)
+                }
+                Text(countdown, style = MiuixTheme.textStyles.body2, color = ink, lineHeight = countdownSize * 1.12f)
             }
             if (model.progress != null) {
                 Spacer(Modifier.height(Space.m))
                 ProgressTrack(
                     progress = model.progress,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = heroInk,
-                    trackColor = heroInk.copy(alpha = 0.24f),
+                    modifier = Modifier.fillMaxWidth(if (showCampus) 0.69f else 1f),
+                    color = ink,
+                    trackColor = ink.copy(alpha = 0.26f),
                     height = ProgressBar,
                 )
-                if (model.startClock.isNotBlank() || model.endClock.isNotBlank()) {
-                    Spacer(Modifier.height(Space.xs))
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(model.startClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = heroInk.copy(alpha = 0.76f))
-                        Spacer(Modifier.weight(1f))
-                        Text(model.endClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = heroInk.copy(alpha = 0.76f))
-                    }
-                }
             }
         }
     }
@@ -327,6 +302,7 @@ internal fun clockToMinutes(clock: String): Int? {
 
 /** 时间线左侧时间列宽：没作息的学校这里显示「17-18节」或「早读」，56dp 保证不截断。 */
 private val TimeCol = 56.dp
+private val StandardBands = setOf("上午", "中午", "下午", "晚上")
 
 /** 按节次块时段、开始分钟或节次编号归类为「早读 / 上午 / 中午 / 下午 / 晚上」，供今日时间线轻分组使用。 */
 internal fun lessonTimeBand(
@@ -341,15 +317,19 @@ internal fun lessonTimeBand(
         if (span != null && bs != null) span.start <= bs.end && span.end >= bs.start
         else block.label.trim() == period.trim()
     }?.band?.trim().orEmpty()
-    if (matchedBand.isNotBlank()) return matchedBand
+    // 手动调整作息后，预设时段和实际时钟可能不再一致。
     if (startMinutes != null) {
         return when {
-            startMinutes < 8 * 60 -> "早读"
+            matchedBand.isNotEmpty() && matchedBand !in StandardBands -> matchedBand
+            matchedBand == "中午" && startMinutes in 11 * 60..14 * 60 -> "中午"
+            matchedBand == "晚上" && startMinutes >= 17 * 60 -> "晚上"
+            startMinutes < 8 * 60 && matchedBand != "上午" -> "早读"
             startMinutes < 12 * 60 + 30 -> "上午"
             startMinutes < 18 * 60 + 30 -> "下午"
             else -> "晚上"
         }
     }
+    if (matchedBand.isNotBlank()) return matchedBand
     val first = span?.start ?: return ""
     return when {
         first == 0 -> "早读"
@@ -379,7 +359,7 @@ internal fun TodayTimeline(
     courseColors: Map<String, String> = emptyMap(),
 ) {
     val dark = LocalQingkeDark.current
-    val showBands = rows.map { it.band }.filter { it.isNotBlank() }.distinct().size >= 2
+    val showBands = remember(rows) { rows.map { it.band }.filter { it.isNotBlank() }.distinct().size >= 2 }
     val singleFullBleed = rows.size == 1 && !showBands
     if (singleFullBleed) {
         val row = rows.first()
@@ -458,8 +438,8 @@ private fun TimelineItem(
     val dark = LocalQingkeDark.current
     val cardStyle = LocalQingkeCardStyle.current
     val blurEnabled = LocalQingkeBlurEnabled.current
-    val tabActive = LocalQingkeTabActive.current
     val muted = Tone.muted()
+    val past = row.state == LessonState.Past
     val isNow = row.state == LessonState.Now
     val highlight = isNow || row.state == LessonState.Next
     val itemCorner = (CardDefaults.CornerRadius - innerInset).coerceAtLeast(8.dp)
@@ -510,16 +490,21 @@ private fun TimelineItem(
             .then(nowSurfaceMod)
             .clickable(onClick = row.onClick)
             .heightIn(min = Inset.rowMin)
-            .padding(horizontal = padH, vertical = padV)
-            .alpha(if (row.state == LessonState.Past) 0.45f else 1f),
+            .padding(horizontal = padH, vertical = padV),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.width(TimeCol)) {
+        val fontScale = LocalDensity.current.fontScale
+        val largeText = fontScale > 1.15f
+        Column(Modifier.width(TimeCol * fontScale.coerceIn(1f, 1.5f))) {
             Text(
                 row.startClock,
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
-                color = if (highlight) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+                color = when {
+                    highlight -> MiuixTheme.colorScheme.primary
+                    past -> muted
+                    else -> MiuixTheme.colorScheme.onBackground
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -529,43 +514,41 @@ private fun TimelineItem(
         }
         Box(
             Modifier
-                .padding(horizontal = Space.m)
+                .padding(horizontal = if (largeText) Space.s else Space.m)
                 .width(AccentBar)
                 .height(34.dp)
                 .clip(Radius.pill)
-                .background(accent),
+                .background(if (past) muted.copy(alpha = 0.35f) else accent),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            val useTitleMarquee = tabActive && row.title.length > 8
             Text(
                 row.title,
-                modifier = if (useTitleMarquee) {
-                    Modifier.basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        repeatDelayMillis = 2400,
-                        velocity = 24.dp,
-                    )
-                } else {
-                    Modifier
-                },
                 style = MiuixTheme.textStyles.main,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = if (useTitleMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+                fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (past) muted else MiuixTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             if (row.detail.isNotBlank()) {
                 Spacer(Modifier.height(Space.xs / 2))
-                Text(row.detail, style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(row.detail, style = MiuixTheme.textStyles.footnote1, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (largeText && row.state != LessonState.Later) {
+                Spacer(Modifier.height(Space.xs))
+                LessonTag(row.state)
             }
         }
-        val tagModifier = Modifier.padding(start = Space.s)
-        when (row.state) {
-            LessonState.Now -> StatusTag("上课中", filled = true, modifier = tagModifier)
-            LessonState.Next -> StatusTag("下一节", modifier = tagModifier)
-            LessonState.Past -> StatusTag("已结束", color = muted, modifier = tagModifier)
-            LessonState.Later -> Unit
-        }
+        if (!largeText) LessonTag(row.state, Modifier.padding(start = Space.s))
+    }
+}
+
+@Composable
+private fun LessonTag(state: LessonState, modifier: Modifier = Modifier) {
+    when (state) {
+        LessonState.Now -> StatusTag("上课中", filled = true, modifier = modifier)
+        LessonState.Next -> StatusTag("下一节", modifier = modifier)
+        LessonState.Past -> StatusTag("已结束", color = Tone.muted(), modifier = modifier)
+        LessonState.Later -> Unit
     }
 }
 

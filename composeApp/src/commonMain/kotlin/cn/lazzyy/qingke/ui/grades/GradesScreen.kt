@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +74,7 @@ import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
-import cn.lazzyy.qingke.ui.components.StatRow
+import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
@@ -342,6 +344,9 @@ fun GradesScreen(
                     loggedIn -> "${jwxt}还没有成绩"
                     else -> "登录${jwxt}后同步成绩"
                 },
+                termAverage = termGpa.weighted?.let { formatGpa(it) },
+                average = gpa.averageScore?.let { formatScore(it) },
+                scoredCount = scored.size,
                 progress = progress,
                 progressLabel = if (planned > 0.0) {
                     "本学期已出分 ${formatScore(termGpa.credits)}/${formatScore(planned)} 学分"
@@ -350,16 +355,6 @@ fun GradesScreen(
                 },
                 actionText = if (!loggedIn) "去登录" else "",
                 onClick = if (!loggedIn) goLogin else null,
-            )
-            Spacer(Modifier.height(Space.s))
-            StatRow(
-                items = listOf(
-                    (termGpa.weighted?.let { formatGpa(it) } ?: "—") to "本学期绩点",
-                    (gpa.averageScore?.let { formatScore(it) } ?: "—") to "算术均分",
-                    scored.size.toString() to "已出成绩",
-                    formatScore(gpa.credits) to "已计学分",
-                ),
-                onClicks = emptyList(),
             )
         }
         if (distribution.total > 0 || termTrend.any { it.weightedGpa != null }) {
@@ -509,11 +504,11 @@ private fun GradeAnalyticsCard(
                     Column(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                point.label,
+                                if (LocalDensity.current.fontScale > 1.15f) point.label.replace(" 第", "\n第") else point.label,
                                 modifier = Modifier.weight(1f),
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onBackground,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.width(Space.s))
@@ -558,6 +553,9 @@ private val ProgressHeight = 6.dp
 private fun GpaHero(
     value: String?,
     summary: String,
+    termAverage: String?,
+    average: String?,
+    scoredCount: Int,
     progress: Float?,
     progressLabel: String,
     actionText: String,
@@ -571,42 +569,66 @@ private fun GpaHero(
         pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
         onClick = onClick,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("学分绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
-                if (actionText.isNotBlank()) StatusTag(actionText)
-            }
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                value ?: "—",
-                fontSize = Type.display,
-                lineHeight = Type.displayLine,
-                fontWeight = FontWeight.SemiBold,
-                color = if (value != null) primary else muted,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(Space.xs))
-            Text(summary, style = MiuixTheme.textStyles.body2, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (progress != null) {
-                Spacer(Modifier.height(Space.m))
-                ProgressTrack(
-                    progress = progress,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = primary,
-                    trackColor = primary.copy(alpha = 0.16f),
-                    height = ProgressHeight,
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("累计加权绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = muted)
+            if (actionText.isNotBlank()) StatusTag(actionText)
+        }
+        Spacer(Modifier.height(Space.xs))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth / LocalDensity.current.fontScale < 268.dp
+            val gpaValue: @Composable () -> Unit = {
+                Text(
+                    value ?: "—",
+                    fontSize = Type.display,
+                    lineHeight = Type.displayLine,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (value != null) primary else muted,
                 )
-                if (progressLabel.isNotBlank()) {
-                    Spacer(Modifier.height(Space.s))
-                    Text(
-                        progressLabel,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            }
+            if (stacked) {
+                Column {
+                    gpaValue()
+                    Spacer(Modifier.height(Space.xs))
+                    Text(summary, style = MiuixTheme.textStyles.body2, color = muted)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    gpaValue()
+                    Spacer(Modifier.width(Space.m))
+                    Text(summary, style = MiuixTheme.textStyles.footnote1, color = muted)
                 }
             }
         }
+        if (scoredCount > 0 || progress != null) {
+            Spacer(Modifier.height(Space.m))
+            HairlineDivider()
+            Spacer(Modifier.height(Space.m))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                GradeMetric("本期绩点", termAverage ?: "—", Modifier.weight(1f))
+                GradeMetric("算术均分", average ?: "—", Modifier.weight(1f))
+                GradeMetric("已出成绩", scoredCount.toString(), Modifier.weight(1f))
+            }
+        }
+        if (progress != null) {
+            Spacer(Modifier.height(Space.l))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(progressLabel, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
+                Spacer(Modifier.width(Space.s))
+                Text("${kotlin.math.round(progress * 100).toInt()}%", style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.SemiBold, color = primary)
+            }
+            Spacer(Modifier.height(Space.s))
+            ProgressTrack(progress, Modifier.fillMaxWidth(), primary, primary.copy(alpha = 0.14f), ProgressHeight)
+        }
+    }
+}
+
+@Composable
+private fun GradeMetric(label: String, value: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+        Spacer(Modifier.height(Space.xs))
+        Text(value, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onBackground)
     }
 }

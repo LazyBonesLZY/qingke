@@ -9,6 +9,7 @@ import cn.lazzyy.qingke.data.combineMillis
 import cn.lazzyy.qingke.data.courseKey
 import cn.lazzyy.qingke.data.dateTimeAt
 import cn.lazzyy.qingke.data.forDate
+import cn.lazzyy.qingke.data.inactiveCourses
 import cn.lazzyy.qingke.data.isSingleAdjusted
 import cn.lazzyy.qingke.data.mondayOfTeachingWeek
 import cn.lazzyy.qingke.data.occupiesBlock
@@ -58,14 +59,41 @@ internal class TimetableWeek(
     val visibleSessions = visibleDays.sumOf { days[it - 1].size }
 }
 
-/** 某一列里连续占着同一组课的一段（span 为跨了几个节次块）。 */
-internal class DayRun(val span: Int, val slots: List<LessonSlot>)
+/** 仅在开启虚影时建立星期和节次索引。缓存跟随课表与作息，翻回已访问的周无需再排格。 */
+internal class WeekGridLayout(
+    slots: List<LessonSlot>,
+    private val blocks: List<PeriodBlock>,
+    showGhosts: Boolean,
+) {
+    private val layouts = mutableMapOf<TimetableWeek, List<List<DayRun>>>()
+    private val candidates = if (showGhosts) {
+        slots.groupBy { it.weekday }.mapValues { (_, day) ->
+            blocks.map { block -> day.filter { it.occupiesBlock(block) } }
+        }
+    } else emptyMap()
+
+    operator fun get(week: TimetableWeek): List<List<DayRun>> = layouts.getOrPut(week) {
+        week.visibleDays.map { day ->
+            val byBlock = candidates[day]
+            runsForDay(week.days[day - 1], blocks) { index ->
+                byBlock?.get(index)?.inactiveCourses(week.number).orEmpty()
+            }
+        }
+    }
+}
+
+/** 同一列连续占着同一组课的一段。空格单独保留，方便显示虚影。 */
+internal class DayRun(val span: Int, val slots: List<LessonSlot>, val ghosts: List<LessonSlot>)
 
 private fun LessonSlot.canMergeWith(other: LessonSlot): Boolean =
     courseKey() == other.courseKey() && room == other.room && teacher == other.teacher &&
         isSingleAdjusted() == other.isSingleAdjusted()
 
-internal fun runsForDay(daySlots: List<LessonSlot>, blocks: List<PeriodBlock>): List<DayRun> {
+internal fun runsForDay(
+    daySlots: List<LessonSlot>,
+    blocks: List<PeriodBlock>,
+    ghosts: (Int) -> List<LessonSlot> = { emptyList() },
+): List<DayRun> {
     val cells = blocks.map { block -> daySlots.filter { it.occupiesBlock(block) } }
     // 同课连堂换教室、换教师或临时调课时，下一格必须单独展示。
     val byCourse = cells.map { cell -> if (cell.size < 2) cell else cell.sortedBy { it.courseKey() } }
@@ -81,7 +109,7 @@ internal fun runsForDay(daySlots: List<LessonSlot>, blocks: List<PeriodBlock>): 
                 j++
             }
         }
-        runs += DayRun(j - i + 1, cells[i])
+        runs += DayRun(j - i + 1, cells[i], if (first.isEmpty()) ghosts(i) else emptyList())
         i = j + 1
     }
     return runs

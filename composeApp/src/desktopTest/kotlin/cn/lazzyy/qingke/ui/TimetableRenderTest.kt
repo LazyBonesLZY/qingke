@@ -83,6 +83,30 @@ class TimetableRenderTest {
     }
 
     @Test
+    fun emptyWeeksRemainReachableInSparseTerms() = onUiThread {
+        // 测试课表只有第 1～6 和 16 周有课。在第 10 周进场也要能直接点选第 11 周。
+        withTimetable(initialWeek = 10) { ui ->
+            ui.pickWeek(11)
+            ui.settle()
+            ui.requireTitle("第11周")
+            ui.returnToCurrentWeek()
+            ui.settle()
+            ui.requireTitle("第10周")
+        }
+    }
+
+    @Test
+    fun selectedWeekIsVisibleWithLargeTextAndLittleSpace() = onUiThread {
+        withTimetable(initialWeek = 12, width = 280, fontScale = 1.6f) { ui ->
+            ui.settle()
+            ui.requireWeekChip(12)
+            ui.nextWeek()
+            ui.settle()
+            ui.requireWeekChip(13)
+        }
+    }
+
+    @Test
     fun hiddenWeekendsFillTheSameGridWidth() = onUiThread {
         for (wide in listOf(false, true)) {
             var visible = emptyList<IntRange>()
@@ -547,7 +571,7 @@ class TimetableRenderTest {
         fun nextWeek() = clickControl("下一周")
         fun previousWeek() = clickControl("上一周")
         fun pickWeek(week: Int) {
-            require(week in 1..6)
+            require(week in 1..16)
             clickControl("${week}周")
         }
         fun pickLastWeek() = clickControl("16周")
@@ -555,7 +579,14 @@ class TimetableRenderTest {
         fun showMonth() = clickControl("月")
         fun showWeek() = clickControl("周")
 
-        private fun clickControl(label: String) {
+        private fun clickControl(label: String) = click(visibleNode(label).boundsInRoot.center)
+        fun requireTitle(label: String) { visibleNode(label) }
+        fun requireWeekChip(week: Int) {
+            val node = visibleNode("${week}周")
+            assertTrue(node.boundsInRoot.width >= node.size.width - 1f, "第 $week 周的按钮被裁切")
+        }
+
+        private fun visibleNode(label: String): SemanticsNode {
             fun descendants(node: SemanticsNode): Sequence<SemanticsNode> = sequence {
                 yield(node)
                 node.children.forEach { yieldAll(descendants(it)) }
@@ -568,7 +599,7 @@ class TimetableRenderTest {
                         config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
                     matches && candidate.boundsInRoot.width > 0f && candidate.boundsInRoot.height > 0f
                 } ?: error("未找到可见导航控件：$label")
-            click(node.boundsInRoot.center)
+            return node
         }
         fun selectDateInCurrentMonth(date: LocalDate) {
             val today = nowDateTime().date
@@ -600,6 +631,7 @@ class TimetableRenderTest {
         height: Int = 900,
         initialWeek: Int = 2,
         width: Int = if (wide) 1200 else 400,
+        fontScale: Float = 1f,
         dense: Boolean = false,
         varyingPractices: Boolean = false,
         compositionReads: CourseCompositionReads? = null,
@@ -612,7 +644,7 @@ class TimetableRenderTest {
         val base = sample(initialWeek, dense, varyingPractices, compositionReads)
         val snapshot = base.copy(settings = base.settings.copy(showWeekend = showWeekend, smartWeekend = smartWeekend))
         val nav = QingkeNavigator(TabDest.Timetable)
-        val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
+        val scene = ImageComposeScene(width = width, height = height, density = Density(1f, fontScale)) {
             QingkeTheme(snapshot.settings) {
                 CompositionLocalProvider(LocalQingkeWide provides wide) {
                     if (pullRefresh) {

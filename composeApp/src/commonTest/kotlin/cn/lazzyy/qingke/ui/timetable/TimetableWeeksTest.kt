@@ -63,6 +63,40 @@ class TimetableWeeksTest {
     }
 
     @Test
+    fun ghostGridIndexesOnceAndKeepsShiftsAndConflicts() {
+        val first = slots.single()
+        val entries = listOf(
+            first.copy(weeks = "1-8"),
+            first.copy(weeks = "9-16"),
+            first.copy(courseId = "B", period = "1-4", weeks = "9-16"),
+            first.copy(courseId = "B", period = "3-4", weeks = "9-12"),
+        )
+        val weeks = TimetableWeeks(entries, settings, monday, CloudScheduleAdjust(), HolidayCalendar())
+        var reads = 0
+        val monitored = object : AbstractList<LessonSlot>() {
+            override val size get() = entries.size
+            override fun get(index: Int): LessonSlot {
+                reads++
+                return entries[index]
+            }
+        }
+        val blocks = MajorPeriods.take(2)
+        val grid = WeekGridLayout(monitored, blocks, showGhosts = true)
+        val indexedReads = reads
+        val shifted = grid[weeks[1]]
+        // A 本周有课但调走了，不能把另一个周次的 A 当作虚影再画一次。
+        assertEquals(listOf("B"), shifted.first()[0].ghosts.map { it.courseId })
+        assertEquals(listOf("B"), shifted.first()[1].ghosts.map { it.courseId })
+        assertEquals("H3", shifted[5][0].slots.single().room)
+        assertEquals(emptyList(), grid[weeks[2]].first()[0].ghosts)
+        assertSame(shifted, grid[weeks[1]])
+        assertEquals(indexedReads, reads)
+        val hidden = WeekGridLayout(monitored, blocks, showGhosts = false)
+        assertEquals(emptyList(), hidden[weeks[1]].first()[0].ghosts)
+        assertEquals(indexedReads, reads)
+    }
+
+    @Test
     fun nextHighlightUpdateSkipsPastBoundariesAndRollsOverAtMidnight() {
         val clocks = listOf("", "13:00-13:45", "08:00-09:40")
         fun next(time: String) = nextTimetableBoundaryMillis(combineMillis(monday, time), clocks)

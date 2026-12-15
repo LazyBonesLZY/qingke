@@ -692,18 +692,19 @@ fun List<LessonSlot>.forBlock(week: Int, weekday: Int, block: PeriodBlock): List
         .sortedBy { periodSortKey(it.period) }
 
 /** 查找该星期该节次块上「非本周」的课程（排除本周已在该格上课的同一门课，并按课程去重），供周课表淡色预览用。 */
-fun List<LessonSlot>.nonCurrentWeekForBlock(week: Int, weekday: Int, block: PeriodBlock): List<LessonSlot> {
-    val activeKeys = filter { it.weekday == weekday && it.activeIn(week) && it.occupiesBlock(block) }
-        .map { it.courseId.ifBlank { it.courseName } }
-        .toSet()
-    return filter {
-        it.weekday == weekday &&
-            !it.activeIn(week) &&
-            it.occupiesBlock(block) &&
-            it.courseId.ifBlank { it.courseName } !in activeKeys
+fun List<LessonSlot>.nonCurrentWeekForBlock(week: Int, weekday: Int, block: PeriodBlock): List<LessonSlot> =
+    filter { it.weekday == weekday && it.occupiesBlock(block) }.inactiveCourses(week)
+
+/** 输入是同一天、同一节次格的全部课。排序后按课程去重，并排除本周正在上课的同名条目。 */
+internal fun List<LessonSlot>.inactiveCourses(week: Int): List<LessonSlot> {
+    if (isEmpty()) return emptyList()
+    val active = HashSet<String>()
+    val candidates = mutableListOf<LessonSlot>()
+    for (slot in this) {
+        if (slot.activeIn(week)) active.add(slot.courseKey()) else candidates.add(slot)
     }
-        .sortedBy { periodSortKey(it.period) }
-        .distinctBy { it.courseId.ifBlank { it.courseName } }
+    candidates.sortBy { periodSortKey(it.period) }
+    return candidates.filter { active.add(it.courseKey()) }
 }
 
 fun applicableAdjust(settings: AppSettings, adjust: CloudScheduleAdjust): CloudScheduleAdjust {

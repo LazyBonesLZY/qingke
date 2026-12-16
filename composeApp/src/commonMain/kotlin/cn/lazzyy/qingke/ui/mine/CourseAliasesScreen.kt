@@ -54,22 +54,23 @@ fun CourseAliasesScreen(
     // 刚保存 / 恢复过的那一行，右侧给一个成功回执，不然编辑区一收起像什么都没发生。
     var receiptKey by remember { mutableStateOf<String?>(null) }
     var receiptText by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(bottom = Space.l)) {
         if (courses.isEmpty()) {
-            item {
-                Spacer(Modifier.height(Space.m))
-                EmptyState(
-                    title = "暂无课程",
-                    detail = "同步或添加课程后可设置简称",
-                )
-            }
-        } else {
-            item { SmallTitle(text = "课程 · ${courses.size} 门") }
-            items(courses, key = { it.courseKey() }) { course ->
-                QingkeCard(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = PaddingValues(0.dp),
-                ) {
+            Spacer(Modifier.height(Space.l))
+            EmptyState(
+                title = "暂无课程",
+                detail = "同步或添加课程后可设置简称",
+            )
+            return
+        }
+        SmallTitle(text = "课程 · ${courses.size} 门")
+        // 单个静态材质层承载整列，滚动时仅移动内容，不为每一行创建着色器。
+        QingkeCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            LazyColumn {
+                items(courses, key = { it.courseKey() }) { course ->
                     val key = course.courseKey()
                     val shown = compactCourseName(course.courseName, aliases, course.courseId)
                     val custom = !aliases[key].isNullOrBlank() || !aliases[course.courseName].isNullOrBlank()
@@ -100,7 +101,6 @@ fun CourseAliasesScreen(
                 }
             }
         }
-        item { Spacer(Modifier.height(Space.l)) }
     }
 }
 

@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -45,6 +45,8 @@ import cn.lazzyy.qingke.data.withFetchedPeriodTimes
 import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.Inset
+import cn.lazzyy.qingke.ui.components.HairlineDivider
+import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -139,223 +141,244 @@ fun PeriodTimeScreen(
     val newStartClockState = remember { TextFieldState("22:00") }
     val newEndClockState = remember { TextFieldState("23:10") }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item(key = "heading") {
-            Spacer(Modifier.height(Space.s))
-            Text(
-                if (fetched.isNotEmpty()) {
-                    "已同步 ${fetched.size} 节教务作息 · 支持早读（第 0 节）与自由新增节次"
-                } else {
-                    "24 小时制（如 08:00），支持第 0 节早读与自由扩展节次"
-                },
-                modifier = Modifier.padding(horizontal = Inset.page),
-                color = Tone.muted(),
-                style = MiuixTheme.textStyles.footnote1,
-            )
-            SmallTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
-        }
-        items(blocks, key = { "period-$resetToken-${it.label}" }, contentType = { "period" }) { block ->
-            QingkeCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(bottom = Space.s),
-                insideMargin = Inset.card,
-            ) {
-                val rawOverride = overrideFor(block.label)
-                val customized = rawOverride != null
-                val removable = block.label !in baseLabels && customized
-                PeriodTimeRow(
-                    label = block.label,
-                    resetToken = resetToken,
-                    customized = customized,
-                    removable = removable,
-                    defaultRange = defaults[block.label].orEmpty(),
-                    initialStart = rawOverride?.substringBefore("-")?.trim()
-                        ?: block.start,
-                    initialEnd = rawOverride?.substringAfter("-", "")?.trim()
-                        ?: block.end,
-                    onRemove = {
-                        onUpdate { settings ->
-                            settings.copy(periodTimeOverrides = removeOverrideKeys(settings.periodTimeOverrides, block.label))
-                        }
-                        resetToken++
-                    },
-                    onChange = { start, end ->
-                        onUpdate { settings ->
-                            val cleaned = removeOverrideKeys(settings.periodTimeOverrides, block.label).toMutableMap()
-                            if (start != null || end != null) {
-                                cleaned[block.label] = "${start.orEmpty()}-${end.orEmpty()}"
-                            }
-                            settings.copy(periodTimeOverrides = cleaned)
-                        }
-                    },
-                )
-            }
-        }
-        item(key = "actions") {
-            Spacer(Modifier.height(Space.m))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                if (!hasPeriodZero) {
-                    TextButton(
-                        text = "+ 第 0 节（早读）",
-                        onClick = {
-                            onUpdate { s ->
-                                val next = removeOverrideKeys(s.periodTimeOverrides, "0").toMutableMap()
-                                next["0"] = "07:30-08:15"
-                                s.copy(periodTimeOverrides = next)
-                            }
-                            resetToken++
-                        },
-                        modifier = Modifier.weight(1f),
-                        minHeight = 44.dp,
-                    )
-                }
-                TextButton(
-                    text = if (showAddBlock) "收起新增" else "+ 新增节次块",
-                    onClick = {
-                        if (!showAddBlock) {
-                            newStartSecState.setTextAndPlaceCursorAtEnd(nextStartSection.toString())
-                            newEndSecState.setTextAndPlaceCursorAtEnd(nextEndSection.toString())
-                        }
-                        showAddBlock = !showAddBlock
-                    },
-                    modifier = Modifier.weight(1f),
-                    minHeight = 44.dp,
-                )
-            }
-        }
-        item(key = "add") {
-            if (showAddBlock) {
-                Spacer(Modifier.height(Space.s))
-                val addStartSec = newStartSecState.text.toString().trim().toIntOrNull()?.takeIf { it in 0..99 }
-                val addEndSec = (newEndSecState.text.toString().trim().ifBlank { newStartSecState.text.toString().trim() })
-                    .toIntOrNull()?.takeIf { it in 0..99 }
-                val rawAddStartClk = newStartClockState.text.toString()
-                val rawAddEndClk = newEndClockState.text.toString()
-                val addStartClk = if (looksComplete(rawAddStartClk)) normalizeClock(rawAddStartClk) else null
-                val addEndClk = if (looksComplete(rawAddEndClk)) normalizeClock(rawAddEndClk) else null
-                val candidateKey = if (addStartSec != null && addEndSec != null && addEndSec >= addStartSec) {
-                    canonicalPeriodLabel(if (addStartSec == addEndSec) "$addStartSec" else "$addStartSec-$addEndSec")
-                } else null
-                val overlapConflict = if (candidateKey != null && addStartSec != null && addEndSec != null) {
-                    blocks.any { b ->
-                        canonicalPeriodLabel(b.label) != candidateKey &&
-                            parsePeriodSpan(b.label)?.let { s -> maxOf(s.start, addStartSec) <= minOf(s.end, addEndSec) } == true
-                    }
-                } else false
-                val addError = when {
-                    addStartSec == null || addEndSec == null || addEndSec < addStartSec ->
-                        "节次须满足 0 ≤ 开始 ≤ 结束 ≤ 99"
-                    overlapConflict ->
-                        "与现有节次块部分重叠，请直接修改已有块或填写不重叠的起止节次"
-                    addStartClk == null || addEndClk == null ->
-                        "请输入完整的 24 小时制时间（如 22:00）"
-                    addEndClk <= addStartClk ->
-                        "结束时间要晚于开始时间"
-                    else -> null
-                }
-                val canAddBlock = addError == null && candidateKey != null
-                QingkeCard(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = Inset.card,
-                ) {
-                    Text(
-                        "新增自定义节次块（支持第 0 节早读与任意扩展节次）",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
-                    Spacer(Modifier.height(Space.s))
+    var expanded by rememberSaveable(resetToken) { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(bottom = Space.l)) {
+        Spacer(Modifier.height(Space.s))
+        Text(
+            if (fetched.isNotEmpty()) {
+                "已同步 ${fetched.size} 节教务作息 · 点按节次修改时间"
+            } else {
+                "点按节次修改时间，使用 24 小时制（如 08:00）"
+            },
+            modifier = Modifier.padding(horizontal = Inset.page),
+            color = Tone.muted(),
+            style = MiuixTheme.textStyles.footnote1,
+        )
+        SmallTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
+        QingkeCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            LazyColumn {
+                itemsIndexed(blocks, key = { _, block -> "period-$resetToken-${block.label}" }) { index, block ->
+                    if (index > 0) HairlineDivider(Modifier.padding(horizontal = Inset.page))
+                    val rawOverride = overrideFor(block.label)
+                    val customized = rawOverride != null
+                    val removable = block.label !in baseLabels && customized
+                    val open = expanded == block.label
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth()
+                            .clickable { expanded = if (open) null else block.label }
+                            .padding(Inset.card),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
-                        GlassTextField(
-                            state = newStartSecState,
-                            label = "开始节",
-                            inputTransformation = InputTransformation.maxLengthTrim(2),
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                        GlassTextField(
-                            state = newEndSecState,
-                            label = "结束节",
-                            inputTransformation = InputTransformation.maxLengthTrim(2),
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
+                        Text(periodText(block.label), Modifier.weight(1f), style = MiuixTheme.textStyles.main,
+                            color = MiuixTheme.colorScheme.onBackground, fontWeight = FontWeight.Medium)
+                        val clock = if (block.start.isBlank() || block.end.isBlank()) "未设置" else "${block.start}–${block.end}"
+                        Text(clock, style = MiuixTheme.textStyles.body2,
+                            color = if (customized) MiuixTheme.colorScheme.primary else Tone.muted())
+                        if (open) StatusTag("收起") else RowChevron()
                     }
-                    Spacer(Modifier.height(Space.s))
+                    if (open) {
+                        Column(Modifier.padding(horizontal = Inset.page).padding(bottom = Space.m)) {
+                            PeriodTimeRow(
+                                label = block.label,
+                                resetToken = resetToken,
+                                customized = customized,
+                                removable = removable,
+                                defaultRange = defaults[block.label].orEmpty(),
+                                initialStart = rawOverride?.substringBefore("-")?.trim()
+                                    ?: block.start,
+                                initialEnd = rawOverride?.substringAfter("-", "")?.trim()
+                                    ?: block.end,
+                                onRemove = {
+                                    onUpdate { settings ->
+                                        settings.copy(periodTimeOverrides = removeOverrideKeys(settings.periodTimeOverrides, block.label))
+                                    }
+                                    resetToken++
+                                },
+                                onChange = { start, end ->
+                                    onUpdate { settings ->
+                                        val cleaned = removeOverrideKeys(settings.periodTimeOverrides, block.label).toMutableMap()
+                                        if (start != null || end != null) {
+                                            cleaned[block.label] = "${start.orEmpty()}-${end.orEmpty()}"
+                                        }
+                                        settings.copy(periodTimeOverrides = cleaned)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                item(key = "actions") {
+                    Spacer(Modifier.height(Space.m))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
-                        GlassTextField(
-                            state = newStartClockState,
-                            label = "开始时间",
-                            inputTransformation = InputTransformation.maxLengthTrim(5),
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                        if (!hasPeriodZero) {
+                            TextButton(
+                                text = "+ 添加早读",
+                                onClick = {
+                                    onUpdate { s ->
+                                        val next = removeOverrideKeys(s.periodTimeOverrides, "0").toMutableMap()
+                                        next["0"] = "07:30-08:15"
+                                        s.copy(periodTimeOverrides = next)
+                                    }
+                                    resetToken++
+                                },
+                                modifier = Modifier.weight(1f),
+                                minHeight = 44.dp,
+                            )
+                        }
+                        TextButton(
+                            text = if (showAddBlock) "收起新增" else "+ 新增节次块",
+                            onClick = {
+                                if (!showAddBlock) {
+                                    newStartSecState.setTextAndPlaceCursorAtEnd(nextStartSection.toString())
+                                    newEndSecState.setTextAndPlaceCursorAtEnd(nextEndSection.toString())
+                                }
+                                showAddBlock = !showAddBlock
+                            },
                             modifier = Modifier.weight(1f),
-                        )
-                        Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                        GlassTextField(
-                            state = newEndClockState,
-                            label = "结束时间",
-                            inputTransformation = InputTransformation.maxLengthTrim(5),
-                            lineLimits = TextFieldLineLimits.SingleLine,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.weight(1f),
+                            minHeight = 44.dp,
                         )
                     }
-                    if (addError != null) {
-                        Spacer(Modifier.height(Space.xs))
-                        Text(addError, style = MiuixTheme.textStyles.footnote1, color = Tone.danger())
+                }
+                item(key = "add") {
+                    if (showAddBlock) {
+                        Spacer(Modifier.height(Space.s))
+                        val addStartSec = newStartSecState.text.toString().trim().toIntOrNull()?.takeIf { it in 0..99 }
+                        val addEndSec = (newEndSecState.text.toString().trim().ifBlank { newStartSecState.text.toString().trim() })
+                            .toIntOrNull()?.takeIf { it in 0..99 }
+                        val rawAddStartClk = newStartClockState.text.toString()
+                        val rawAddEndClk = newEndClockState.text.toString()
+                        val addStartClk = if (looksComplete(rawAddStartClk)) normalizeClock(rawAddStartClk) else null
+                        val addEndClk = if (looksComplete(rawAddEndClk)) normalizeClock(rawAddEndClk) else null
+                        val candidateKey = if (addStartSec != null && addEndSec != null && addEndSec >= addStartSec) {
+                            canonicalPeriodLabel(if (addStartSec == addEndSec) "$addStartSec" else "$addStartSec-$addEndSec")
+                        } else null
+                        val overlapConflict = if (candidateKey != null && addStartSec != null && addEndSec != null) {
+                            blocks.any { b ->
+                                canonicalPeriodLabel(b.label) != candidateKey &&
+                                    parsePeriodSpan(b.label)?.let { s -> maxOf(s.start, addStartSec) <= minOf(s.end, addEndSec) } == true
+                            }
+                        } else false
+                        val addError = when {
+                            addStartSec == null || addEndSec == null || addEndSec < addStartSec ->
+                                "节次须满足 0 ≤ 开始 ≤ 结束 ≤ 99"
+                            overlapConflict ->
+                                "与现有节次块部分重叠，请直接修改已有块或填写不重叠的起止节次"
+                            addStartClk == null || addEndClk == null ->
+                                "请输入完整的 24 小时制时间（如 22:00）"
+                            addEndClk <= addStartClk ->
+                                "结束时间要晚于开始时间"
+                            else -> null
+                        }
+                        val canAddBlock = addError == null && candidateKey != null
+                        QingkeCard(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                            insideMargin = Inset.card,
+                        ) {
+                            Text(
+                                "新增自定义节次块（支持第 0 节早读与任意扩展节次）",
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onBackground,
+                            )
+                            Spacer(Modifier.height(Space.s))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            ) {
+                                GlassTextField(
+                                    state = newStartSecState,
+                                    label = "开始节",
+                                    inputTransformation = InputTransformation.maxLengthTrim(2),
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
+                                GlassTextField(
+                                    state = newEndSecState,
+                                    label = "结束节",
+                                    inputTransformation = InputTransformation.maxLengthTrim(2),
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(Space.s))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            ) {
+                                GlassTextField(
+                                    state = newStartClockState,
+                                    label = "开始时间",
+                                    inputTransformation = InputTransformation.maxLengthTrim(5),
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
+                                GlassTextField(
+                                    state = newEndClockState,
+                                    label = "结束时间",
+                                    inputTransformation = InputTransformation.maxLengthTrim(5),
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (addError != null) {
+                                Spacer(Modifier.height(Space.xs))
+                                Text(addError, style = MiuixTheme.textStyles.footnote1, color = Tone.danger())
+                            }
+                            Spacer(Modifier.height(Space.m))
+                            Button(
+                                onClick = {
+                                    if (!canAddBlock) return@Button
+                                    val key = candidateKey
+                                    onUpdate { s ->
+                                        val next = removeOverrideKeys(s.periodTimeOverrides, key).toMutableMap()
+                                        next[key] = "$addStartClk-$addEndClk"
+                                        s.copy(periodTimeOverrides = next)
+                                    }
+                                    resetToken++
+                                    showAddBlock = false
+                                },
+                                enabled = canAddBlock,
+                                modifier = Modifier.fillMaxWidth(),
+                                minHeight = 44.dp,
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) {
+                                Text("添加该节次")
+                            }
+                        }
                     }
+                }
+                item(key = "reset") {
                     Spacer(Modifier.height(Space.m))
                     Button(
-                        onClick = {
-                            if (!canAddBlock) return@Button
-                            val key = candidateKey
-                            onUpdate { s ->
-                                val next = removeOverrideKeys(s.periodTimeOverrides, key).toMutableMap()
-                                next[key] = "$addStartClk-$addEndClk"
-                                s.copy(periodTimeOverrides = next)
-                            }
-                            resetToken++
-                            showAddBlock = false
-                        },
-                        enabled = canAddBlock,
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { confirmClear = true },
+                        enabled = overrides.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                         minHeight = 44.dp,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
                     ) {
-                        Text("添加该节次")
+                        if (overrides.isEmpty()) {
+                            Text("还没有改过任何一节")
+                        } else {
+                            Text("清除 ${overrides.size} 节修改，回到$sourceName", color = Tone.danger())
+                        }
                     }
+                    Spacer(Modifier.height(Space.xl))
                 }
             }
-        }
-        item(key = "reset") {
-            Spacer(Modifier.height(Space.m))
-            Button(
-                onClick = { confirmClear = true },
-                enabled = overrides.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                minHeight = 44.dp,
-            ) {
-                if (overrides.isEmpty()) {
-                    Text("还没有改过任何一节")
-                } else {
-                    Text("清除 ${overrides.size} 节修改，回到$sourceName", color = Tone.danger())
-                }
-            }
-            Spacer(Modifier.height(Space.xl))
         }
     }
 
@@ -408,21 +431,8 @@ private fun PeriodTimeRow(
     val problem = rowProblem(startText, endText)
 
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val rowTitle = when {
-                parsePeriodSpan(label)?.let { it.start == 0 && it.end == 0 } == true -> "早读（第 0 节）"
-                parsePeriodSpan(label)?.start == 0 -> periodText(label)
-                label.any { it.isDigit() } -> "第 $label 节"
-                else -> label
-            }
-            Text(
-                rowTitle,
-                modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.main,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onBackground,
-            )
-            if (customized) StatusTag("已自定义")
+        if (customized) Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusTag("已自定义")
             if (removable) {
                 Text(
                     "移除",

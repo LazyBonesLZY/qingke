@@ -52,22 +52,23 @@ fun RoomAliasesScreen(
     // 刚保存 / 恢复过的那一行，右侧给一个成功回执，不然编辑区一收起像什么都没发生。
     var receiptRoom by remember { mutableStateOf<String?>(null) }
     var receiptText by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(bottom = Space.l)) {
         if (rooms.isEmpty()) {
-            item {
-                Spacer(Modifier.height(Space.m))
-                EmptyState(
-                    title = "暂无教室",
-                    detail = "同步或添加课程后可设置教室缩写",
-                )
-            }
-        } else {
-            item { SmallTitle(text = "教室 · ${rooms.size} 间") }
-            items(rooms, key = { it }) { room ->
-                QingkeCard(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = PaddingValues(0.dp),
-                ) {
+            Spacer(Modifier.height(Space.l))
+            EmptyState(
+                title = "暂无教室",
+                detail = "同步或添加课程后可设置教室缩写",
+            )
+            return
+        }
+        SmallTitle(text = "教室 · ${rooms.size} 间")
+        // 单个静态材质层承载整列，滚动时仅移动内容，不为每一行创建着色器。
+        QingkeCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            LazyColumn {
+                items(rooms, key = { it }) { room ->
                     val shown = compactRoomName(room, aliases)
                     val custom = !aliases[room].isNullOrBlank()
                     ArrowPreference(
@@ -96,7 +97,6 @@ fun RoomAliasesScreen(
                 }
             }
         }
-        item { Spacer(Modifier.height(Space.l)) }
     }
 }
 

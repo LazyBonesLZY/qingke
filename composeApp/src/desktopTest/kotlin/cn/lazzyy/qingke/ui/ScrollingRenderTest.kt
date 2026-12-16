@@ -82,10 +82,17 @@ class ScrollingRenderTest {
             assertTrue(nodes().any { it.label == "教室编号189" })
         }
         withScene({ PeriodTimeScreen(snapshot, PaddingValues()) {} }) {
-            counts += nodes().count { it.config.getOrNull(SemanticsActions.SetText) != null }
+            fun editors() = nodes().count { it.config.getOrNull(SemanticsActions.SetText) != null }
+            counts += editors()
+            val point = nodes().first { it.label == "1-2节" }.boundsInRoot.center
+            touch(PointerEventType.Press, point)
+            touch(PointerEventType.Release, point)
+            frames(4)
+            assertEquals(2, editors())
+            preview("period-inline")
         }
         println("secondary editor initial nodes=$counts")
-        assertTrue(counts[0] in 1..20 && counts[1] in 1..20 && counts[2] in 2..14)
+        assertTrue(counts[0] in 1..20 && counts[1] in 1..20 && counts[2] == 0)
     }
 
     @Test

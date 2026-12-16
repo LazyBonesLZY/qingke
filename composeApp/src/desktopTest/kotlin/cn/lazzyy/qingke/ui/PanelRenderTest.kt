@@ -60,12 +60,11 @@ class PanelRenderTest {
 
     @Test
     fun cardsAndCoursesFollowLiveMaterialChangesWithoutResettingContent() = onUiThread {
-        val wallpaper = wallpaper()
         val settings = mutableStateOf(AppSettings(backgroundMode = BACKGROUND_CUSTOM, wallpaperDim = 0f, wallpaperBlur = 0f))
         var mounts = 0
         val scene = ImageComposeScene(320, 640, Density(1f)) {
             val config = settings.value
-            QingkeTheme(config, backgroundImage = wallpaper) {
+            QingkeTheme(config, backgroundImage = remember { wallpaper() }) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     QingkeCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         DisposableEffect(Unit) { mounts++; onDispose {} }
@@ -106,12 +105,11 @@ class PanelRenderTest {
     fun secondaryPageSharesWallpaperAndClipsThePreviousPageOnPushAndPop() = onUiThread {
         val nav = QingkeNavigator()
         val progress = Animatable(0f)
-        val wallpaper = wallpaper()
         val settings = AppSettings(backgroundMode = BACKGROUND_CUSTOM, wallpaperBlur = 0f, wallpaperDim = 0f,
             courseCardStyle = COURSE_STYLE_SOFT_GLASS)
         var mounts = 0
         val scene = ImageComposeScene(320, 640, Density(1f)) {
-            QingkeTheme(settings, backgroundImage = wallpaper) {
+            QingkeTheme(settings, backgroundImage = remember { wallpaper() }) {
                 val root = LocalQingkeSurfaceBackdrop.current
                 val card = LocalQingkeCardBackdrop.current
                 Box(Modifier.fillMaxSize()) {

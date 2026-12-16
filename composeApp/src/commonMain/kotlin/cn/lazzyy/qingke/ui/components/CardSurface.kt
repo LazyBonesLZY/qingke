@@ -5,7 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeBlurEnabled
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
@@ -51,86 +53,71 @@ internal fun Modifier.cardSurface(
     val blurEnabled = LocalQingkeBlurEnabled.current
     val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
 
-    // 柔光玻璃：无论纯色背景还是壁纸背景，均直接运行 Miuix 原生光学柔光玻璃
-    // （物理减色/增亮光学玻璃材质 + 宽曲率 3D 倒角折射 + 底部柔和内发光 + 双光源高光边 + 浮光影），
-    // 并复用预模糊静态壁纸或纯色坐标无关采样源，确保课表滚动与左右翻周满帧无逐格高斯模糊开销。
+    // 纯色底的任意折射坐标都采到同一颜色，直接合成玻璃内染与高光，保留 Miuix 边光。
+    if (style == COURSE_STYLE_SOFT_GLASS && !customBg && canShader) {
+        val brush = remember(hue, dark, opacity) {
+            val base = if (dark) Color.Black else Color.White
+            val upper = hue.copy(alpha = if (dark) 0.46f else 0.37f).compositeOver(base)
+            val lower = if (dark) Color.White.copy(alpha = 0.08f).compositeOver(upper)
+                else Color.White.copy(alpha = 0.44f).compositeOver(upper)
+            Brush.verticalGradient(listOf(upper.copy(alpha = opacity), lower.copy(alpha = opacity)))
+        }
+        return glassShadow(shape = shape, shadow = GlassShadows.Float, alpha = opacity)
+            .clip(shape)
+            .background(brush)
+            .edgeStroke(
+                shape = shape,
+                stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.MiddleLight, GlassEdgeStrokes.MiddleDark),
+                alpha = opacity,
+            )
+    }
+
+    // 壁纸已经在根层预模糊，只采样一次，保留原生折射与边光，关闭额外着色。
     if (style == COURSE_STYLE_SOFT_GLASS && canShader) {
         val backdrop = activeBackdrop
-        val dynamicBlurRadius = if (customBg && !hasPreBlurredBackdrop) 26.dp else 0.dp
-        val glassMaterial = remember(hue, opacity, dark, customBg, dynamicBlurRadius) {
+        val dynamicBlurRadius = if (hasPreBlurredBackdrop) 0.dp else 26.dp
+        val glassMaterial = remember(hue, opacity, dark, dynamicBlurRadius) {
             if (dark) {
-                if (customBg) {
-                    GlassMaterial(
-                        blurRadius = dynamicBlurRadius,
-                        first = GlassColorLayer(
-                            color = Color(0xFF000000).copy(alpha = 0.30f),
-                            mode = GlassColorBlendMode.PlusDarker,
-                        ),
-                        second = GlassColorLayer(
-                            color = hue.copy(alpha = (0.21f * opacity).coerceIn(0.08f, 0.32f)),
-                            mode = GlassColorBlendMode.PlusLighter,
-                        ),
-                        third = GlassColorLayer(
-                            color = hue.copy(alpha = (0.18f * opacity).coerceIn(0.06f, 0.28f)),
-                            mode = GlassColorBlendMode.SoftLight,
-                        ),
-                    )
-                } else {
-                    GlassMaterial(
-                        blurRadius = 0.dp,
-                        first = GlassColorLayer(
-                            color = hue.copy(alpha = (0.24f * opacity).coerceIn(0.09f, 0.34f)),
-                            mode = GlassColorBlendMode.PlusLighter,
-                        ),
-                        second = GlassColorLayer(
-                            color = Color.White.copy(alpha = 0.07f * opacity),
-                            mode = GlassColorBlendMode.SoftLight,
-                        ),
-                    )
-                }
+                GlassMaterial(
+                    blurRadius = dynamicBlurRadius,
+                    first = GlassColorLayer(
+                        color = Color(0xFF000000).copy(alpha = 0.30f),
+                        mode = GlassColorBlendMode.PlusDarker,
+                    ),
+                    second = GlassColorLayer(
+                        color = hue.copy(alpha = (0.21f * opacity).coerceIn(0.08f, 0.32f)),
+                        mode = GlassColorBlendMode.PlusLighter,
+                    ),
+                    third = GlassColorLayer(
+                        color = hue.copy(alpha = (0.18f * opacity).coerceIn(0.06f, 0.28f)),
+                        mode = GlassColorBlendMode.SoftLight,
+                    ),
+                )
             } else {
-                if (customBg) {
-                    GlassMaterial(
-                        blurRadius = dynamicBlurRadius,
-                        first = GlassColorLayer(
-                            color = Color.White.copy(alpha = 0.48f * opacity),
-                            mode = GlassColorBlendMode.SoftLight,
-                        ),
-                        second = GlassColorLayer(
-                            color = Color.White.copy(alpha = 0.26f * opacity),
-                            mode = GlassColorBlendMode.HardLight,
-                        ),
-                        third = GlassColorLayer(
-                            color = hue.copy(alpha = (0.26f * opacity).coerceIn(0.08f, 0.38f)),
-                            mode = GlassColorBlendMode.PlusDarker,
-                        ),
-                    )
-                } else {
-                    GlassMaterial(
-                        blurRadius = 0.dp,
-                        first = GlassColorLayer(
-                            color = hue.copy(alpha = (0.22f * opacity).coerceIn(0.07f, 0.34f)),
-                            mode = GlassColorBlendMode.PlusDarker,
-                        ),
-                        second = GlassColorLayer(
-                            color = Color.White.copy(alpha = 0.56f * opacity),
-                            mode = GlassColorBlendMode.SoftLight,
-                        ),
-                        third = GlassColorLayer(
-                            color = Color.White.copy(alpha = 0.24f * opacity),
-                            mode = GlassColorBlendMode.HardLight,
-                        ),
-                    )
-                }
+                GlassMaterial(
+                    blurRadius = dynamicBlurRadius,
+                    first = GlassColorLayer(
+                        color = Color.White.copy(alpha = 0.48f * opacity),
+                        mode = GlassColorBlendMode.SoftLight,
+                    ),
+                    second = GlassColorLayer(
+                        color = Color.White.copy(alpha = 0.26f * opacity),
+                        mode = GlassColorBlendMode.HardLight,
+                    ),
+                    third = GlassColorLayer(
+                        color = hue.copy(alpha = (0.26f * opacity).coerceIn(0.08f, 0.38f)),
+                        mode = GlassColorBlendMode.PlusDarker,
+                    ),
+                )
             }
         }
-        val glassStyle = remember(hue, dark, customBg) {
+        val glassStyle = remember(hue, dark) {
             if (dark) {
                 val base = GlassStyles.CommonMediumRegularDark
                 base.copy(
                     blend = base.blend.copy(saturation = 1.28f, brightness = 0.09f, darker = 0f),
                     inner = base.inner.copy(
-                        bottom = if (customBg) 0.065f else 0.08f,
+                        bottom = 0.065f,
                         tint = hue,
                         tintStrength = 0.42f,
                         colorWhite = 0.08f,
@@ -138,21 +125,21 @@ internal fun Modifier.cardSurface(
                         colorPow = 1.25f,
                     ),
                     edge = base.edge.copy(width = 48f, pow = 3.2f, thickness = 74f),
-                    refract = GlassRefract(ior = if (customBg) 2.8f else 2.4f),
+                    refract = GlassRefract(ior = 2.8f),
                 )
             } else {
                 val base = GlassStyles.TintBlue
                 base.copy(
-                    blend = base.blend.copy(saturation = 1.15f, brightness = if (customBg) 0.06f else 0.10f, darker = 0f),
+                    blend = base.blend.copy(saturation = 1.15f, brightness = 0.06f, darker = 0f),
                     inner = base.inner.copy(
-                        bottom = if (customBg) 0.07f else 0.085f,
+                        bottom = 0.07f,
                         tint = hue,
-                        tintStrength = if (customBg) 0.38f else 0.30f,
+                        tintStrength = 0.38f,
                         colorWhite = 0.50f,
-                        colorMix = if (customBg) 0.38f else 0.32f,
+                        colorMix = 0.38f,
                     ),
                     edge = base.edge.copy(width = 48f, pow = 3.2f, thickness = 72f),
-                    refract = GlassRefract(ior = if (customBg) 2.8f else 2.4f),
+                    refract = GlassRefract(ior = 2.8f),
                 )
             }
         }
@@ -177,6 +164,7 @@ internal fun Modifier.cardSurface(
                 tint = Color.Unspecified,
                 material = glassMaterial,
                 stroke = glassStroke,
+                shading = false,
             )
             .clip(shape)
     }

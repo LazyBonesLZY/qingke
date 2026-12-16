@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,33 +46,28 @@ fun RoomAliasesScreen(
     contentPadding: PaddingValues,
     onSaveAlias: (room: String, alias: String) -> Unit,
 ) {
-    val rooms = uniqueRooms(snapshot.allSlots())
+    val rooms = remember(snapshot.slots, snapshot.settings.customSlots) { uniqueRooms(snapshot.allSlots()) }
     val aliases = snapshot.settings.roomAliases
     var editing by remember { mutableStateOf<String?>(null) }
     // 刚保存 / 恢复过的那一行，右侧给一个成功回执，不然编辑区一收起像什么都没发生。
     var receiptRoom by remember { mutableStateOf<String?>(null) }
     var receiptText by remember { mutableStateOf("") }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(bottom = Space.xl),
-    ) {
-        Spacer(Modifier.height(Space.s))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         if (rooms.isEmpty()) {
-            Spacer(Modifier.height(Space.m))
-            EmptyState(
-                title = "暂无教室",
-                detail = "同步或添加课程后可设置教室缩写",
-            )
+            item {
+                Spacer(Modifier.height(Space.m))
+                EmptyState(
+                    title = "暂无教室",
+                    detail = "同步或添加课程后可设置教室缩写",
+                )
+            }
         } else {
-            SmallTitle(text = "教室 · ${rooms.size} 间")
-            QingkeCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
-            ) {
-                rooms.forEach { room ->
+            item { SmallTitle(text = "教室 · ${rooms.size} 间") }
+            items(rooms, key = { it }) { room ->
+                QingkeCard(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    insideMargin = PaddingValues(0.dp),
+                ) {
                     val shown = compactRoomName(room, aliases)
                     val custom = !aliases[room].isNullOrBlank()
                     ArrowPreference(
@@ -101,6 +96,7 @@ fun RoomAliasesScreen(
                 }
             }
         }
+        item { Spacer(Modifier.height(Space.l)) }
     }
 }
 
@@ -112,9 +108,7 @@ private fun RoomAliasEditor(
 ) {
     val fallback = compactRoomName(room)
     val saved = aliases[room]?.trim().orEmpty()
-    val draftState = remember(room) {
-        TextFieldState(saved.ifBlank { fallback })
-    }
+    val draftState = rememberTextFieldState(saved.ifBlank { fallback })
     val trimmed = draftState.text.toString().trim()
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.xs, bottom = Space.l)) {
         GlassTextField(

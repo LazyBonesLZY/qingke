@@ -36,6 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,7 +65,6 @@ import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
 import cn.lazzyy.qingke.data.CARE_TONE_MESUGAKI
-import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.data.GITHUB_RELEASES_URL
 import cn.lazzyy.qingke.data.GZUS_LOGIN_CAS
 import cn.lazzyy.qingke.data.JwxtNeedFirstLogin
@@ -169,7 +170,6 @@ fun App() {
         val rootSurfaceBackdrop = surfaceBackdrop ?: fallbackSurfaceBackdrop
         val pageBackdrop = rememberQingkeBackdrop()
         val combinedBarBackdrop = rememberCombinedBackdrop(rootSurfaceBackdrop, pageBackdrop)
-        val cardStyle = LocalQingkeCardStyle.current
         val nav = remember { QingkeNavigator(start = snapshot.settings.resolvedDefaultTab()) }
         val visibleTabs = remember(snapshot.settings.visibleTabs) { snapshot.settings.resolvedVisibleTabs() }
         val homeTab = remember(snapshot.settings.visibleTabs, snapshot.settings.defaultTab) {
@@ -467,8 +467,7 @@ fun App() {
             ) {
         // 仅在「悬浮底栏 + 开启模糊 + 非经典纯色」时对主内容挂载实时 pageBackdrop 采样，
         // 经典纯色或贴底模式下完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
-        val needsLivePageBackdrop = snapshot.settings.blurEnabled && !wide &&
-            snapshot.settings.floatingBottomBar && cardStyle != COURSE_STYLE_SOLID
+        val needsLivePageBackdrop = LocalQingkeBlurEnabled.current && !wide && snapshot.settings.floatingBottomBar
         val activeBarBackdrop = if (needsLivePageBackdrop) combinedBarBackdrop else rootSurfaceBackdrop
         OccludableMainLayer(
             nav = nav,
@@ -484,7 +483,7 @@ fun App() {
                             nav = nav,
                             backdrop = activeBarBackdrop,
                             floating = snapshot.settings.floatingBottomBar,
-                            blurEnabled = snapshot.settings.blurEnabled,
+                            blurEnabled = LocalQingkeBlurEnabled.current,
                             tabs = visibleTabs,
                             showLabels = snapshot.settings.bottomBarShowLabels,
                             onSelect = onSelectTab,
@@ -494,9 +493,7 @@ fun App() {
             },
             snackbarHost = { MainSnackbarSlot(nav = nav, snackbar = snackbar) },
         ) { padding ->
-            val mainGlassBackdrop = if (snapshot.settings.blurEnabled) {
-                activeBarBackdrop
-            } else null
+            val mainGlassBackdrop = if (LocalQingkeBlurEnabled.current) activeBarBackdrop else null
             CompositionLocalProvider(
                 LocalQingkeGlassBackdrop provides mainGlassBackdrop,
             ) {
@@ -838,7 +835,6 @@ fun App() {
             OverlayStackLayer(
                 nav = nav,
                 stackProgress = stackProgress,
-                blurEnabled = snapshot.settings.blurEnabled,
                 snackbar = snackbar,
             ) { dest, padding ->
                     QingkeWideFrame {
@@ -1432,14 +1428,9 @@ private fun MainSnackbarSlot(nav: QingkeNavigator, snackbar: SnackbarHostState) 
     if (!nav.canPop) SnackbarHost(state = snackbar)
 }
 
-/**
- * 主界面遮挡裁剪层：
- * - 二级页推入动画期间在 draw 阶段通过 graphicsLayer 平移，零重组；
- * - 二级页完全盖住屏幕（stackProgress == 1f）后跳过主 Scaffold 与底栏的测量/绘制/模糊采样，
- *   保留组合与滚动状态的同时将二级页帧耗减半。
- */
+/** 两页共享根背景。推入时只显示主界面未被覆盖的部分，避免重画整张壁纸。 */
 @Composable
-private fun OccludableMainLayer(
+internal fun OccludableMainLayer(
     nav: QingkeNavigator,
     stackProgress: Animatable<Float, AnimationVector1D>,
     content: @Composable () -> Unit,
@@ -1451,10 +1442,12 @@ private fun OccludableMainLayer(
     Layout(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val p = stackProgress.value
-                translationX = -p * size.width * 0.25f
+            .drawWithContent {
+                val visible = (1f - stackProgress.value).coerceIn(0f, 1f)
+                if (visible == 1f) drawContent()
+                else if (visible > 0f) clipRect(right = visible * size.width) { this@drawWithContent.drawContent() }
             }
+            .graphicsLayer { translationX = -stackProgress.value * size.width * 0.25f }
             .then(if (semanticsHidden) Modifier.clearAndSetSemantics {} else Modifier),
         content = content,
     ) { measurables, constraints ->
@@ -1470,10 +1463,9 @@ private fun OccludableMainLayer(
 }
 
 @Composable
-private fun OverlayStackLayer(
+internal fun OverlayStackLayer(
     nav: QingkeNavigator,
     stackProgress: Animatable<Float, AnimationVector1D>,
-    blurEnabled: Boolean,
     snackbar: SnackbarHostState,
     content: @Composable (Route, PaddingValues) -> Unit,
 ) {
@@ -1491,38 +1483,18 @@ private fun OverlayStackLayer(
         if (!canPop) heldRoute = null
     }
     val overlay = currentRoute ?: heldRoute ?: return
-    val wallpaperSpec = LocalQingkeWallpaperSpec.current
-    val opaqueSurface = LocalQingkeOpaqueSurface.current
-    val cardStyle = LocalQingkeCardStyle.current
-    val hasWallpaper = wallpaperSpec.enabled && wallpaperSpec.image != null
-    val needsOverlayContentLayer = blurEnabled && cardStyle != COURSE_STYLE_SOLID
-    val solidOverlayBackdrop = rememberSolidColorBackdrop(opaqueSurface)
-    val overlayWallpaperBackdrop = rememberQingkeBackdrop()
-    val overlayCardBlurBackdrop = rememberQingkeBackdrop()
-    val overlayContentBackdrop = rememberQingkeBackdrop()
-    val overlaySurfaceBackdrop = when {
-        !blurEnabled -> null
-        hasWallpaper -> overlayWallpaperBackdrop
-        else -> solidOverlayBackdrop
+    // 折射和磨砂直接采样根背景，转场不再创建两张全屏壁纸和一张模糊内容层。
+    // 滑入结束才启用顶栏下方滚动内容的实时采样，整个过程不切换内容树。
+    val surface = LocalQingkeSurfaceBackdrop.current
+    val cardBackdrop = LocalQingkeCardBackdrop.current
+    val settled by remember(stackProgress, nav) {
+        derivedStateOf { nav.canPop && stackProgress.value >= 0.999f }
     }
-    val overlayCardBackdrop = when {
-        !blurEnabled -> null
-        hasWallpaper -> overlayCardBlurBackdrop
-        else -> solidOverlayBackdrop
-    }
-    val overlayCombinedBackdrop = rememberCombinedBackdrop(
-        overlaySurfaceBackdrop ?: solidOverlayBackdrop,
-        overlayContentBackdrop,
-    )
-    val activeOverlayBackdrop = when {
-        !blurEnabled -> null
-        needsOverlayContentLayer -> overlayCombinedBackdrop
-        else -> overlaySurfaceBackdrop
-    }
-    val overlayCardWallpaperSpec = remember(wallpaperSpec) {
-        if (!wallpaperSpec.enabled) wallpaperSpec
-        else wallpaperSpec.copy(blurDp = maxOf(wallpaperSpec.blurDp, 22f))
-    }
+    val needsOverlayContentLayer = settled && surface != null && LocalQingkeBlurEnabled.current
+    val overlayContentBackdrop = if (needsOverlayContentLayer) rememberQingkeBackdrop() else null
+    val activeOverlayBackdrop = if (overlayContentBackdrop != null && surface != null) {
+        rememberCombinedBackdrop(surface, overlayContentBackdrop)
+    } else cardBackdrop
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1532,32 +1504,7 @@ private fun OverlayStackLayer(
             // 拦截未命中的触摸事件，防止二级页空白区域误点穿到底层主页面与底栏。
             .pointerInput(Unit) {},
     ) {
-        if (blurEnabled && hasWallpaper) {
-            QingkeBackgroundLayer(
-                spec = overlayCardWallpaperSpec,
-                fallbackSurface = opaqueSurface,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .qingkeLayer(overlayCardBlurBackdrop),
-            )
-        }
-        // 不透明覆层底：纯色模式下用原始不透明表面色，壁纸模式下重绘同一壁纸+模糊+遮罩，
-        // 彻底遮挡底层主页面与底栏，杜绝壁纸模式下二级页透底重影。
-        QingkeBackgroundLayer(
-            spec = wallpaperSpec,
-            fallbackSurface = opaqueSurface,
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (blurEnabled && hasWallpaper) Modifier.qingkeLayer(overlayWallpaperBackdrop)
-                    else Modifier,
-                ),
-        )
-        CompositionLocalProvider(
-            LocalQingkeSurfaceBackdrop provides overlaySurfaceBackdrop,
-            LocalQingkeCardBackdrop provides overlayCardBackdrop,
-            LocalQingkeGlassBackdrop provides activeOverlayBackdrop,
-        ) {
+        CompositionLocalProvider(LocalQingkeGlassBackdrop provides activeOverlayBackdrop) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = Color.Transparent,
@@ -1588,7 +1535,7 @@ private fun OverlayStackLayer(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (needsOverlayContentLayer) Modifier.qingkeLayer(overlayContentBackdrop)
+                            if (overlayContentBackdrop != null) Modifier.qingkeLayer(overlayContentBackdrop)
                             else Modifier,
                         )
                         .imePadding(),

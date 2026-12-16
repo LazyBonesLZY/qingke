@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +47,10 @@ import cn.lazzyy.qingke.data.LIVE_STYLE_YOYO
 import cn.lazzyy.qingke.data.QUIET_MODE_SILENT
 import cn.lazzyy.qingke.data.QUIET_MODE_VIBRATE
 import cn.lazzyy.qingke.data.RemindLeadMinutes
-import cn.lazzyy.qingke.data.hasDndPolicyAccess
+import cn.lazzyy.qingke.data.LiveDiagnostics
+import cn.lazzyy.qingke.data.requestResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import cn.lazzyy.qingke.data.liveDiagnostics
 import cn.lazzyy.qingke.data.liveKeepaliveStatus
 import cn.lazzyy.qingke.data.liveUpdateStatus
@@ -166,10 +169,22 @@ fun LiveSettingsScreen(
     QingkeOnResume { resumeTick++ }
     val today = remember(resumeTick) { nowDateTime().date }
     val glassBackdrop = LocalQingkeGlassBackdrop.current
-    val liveStatus = remember(lead, styleMode, resumeTick) { liveUpdateStatus(lead) }
-    val diagnostics = remember(styleMode, resumeTick) { liveDiagnostics() }
-    val keepaliveStatus = remember(resumeTick) { liveKeepaliveStatus() }
-    val dndGranted = remember(resumeTick) { hasDndPolicyAccess() }
+    // Android 系统服务查询可能阻塞首帧。切换通道或从权限页返回时取消旧查询。
+    val status by produceState<ReminderStatus?>(null, lead, styleMode, resumeTick) {
+        value = withContext(Dispatchers.IO) {
+            ReminderStatus(
+                live = requestResult { liveUpdateStatus(lead) }.getOrDefault("暂时无法读取通知状态"),
+                diagnostics = requestResult { liveDiagnostics() }.getOrElse {
+                    LiveDiagnostics(romLabel = "", channelLabel = "系统状态未知", exactAlarmGranted = false, batteryWhitelisted = false)
+                },
+                keepalive = requestResult { liveKeepaliveStatus() }.getOrDefault("暂时无法读取电池设置"),
+            )
+        }
+    }
+    val liveStatus = status?.live ?: "正在检查通知状态"
+    val diagnostics = status?.diagnostics
+    val keepaliveStatus = status?.keepalive.orEmpty()
+    val dndGranted = diagnostics?.dndGranted == true
 
     val needsAttention = school.hasPeriodClock &&
         (liveStatus.contains("权限") || liveStatus.contains("还没开") || liveStatus.contains("已关闭"))
@@ -180,288 +195,293 @@ fun LiveSettingsScreen(
     val careToneIndex = CareToneModes.indexOfFirst { it.first == careTone }.coerceAtLeast(0)
     val tomorrowLabel = remember(snapshot, today) { smartTomorrowReminderScheduleLabel(snapshot, today) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-    ) {
-        Spacer(Modifier.height(Space.m))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "summary") {
+            Spacer(Modifier.height(Space.m))
 
-        LiveHeroStatusCard(
-            channelLabel = diagnostics.channelLabel,
-            romLabel = diagnostics.romLabel,
-            chipMode = chipMode,
-            leadMinutes = lead,
-            statusSummary = if (school.hasPeriodClock) liveStatus else "未公布作息，可先在「节次时间」补全",
-            tagText = when {
-                !school.hasPeriodClock -> "无作息"
-                needsAttention -> "待授权"
-                settings.remindBeforeClass && settings.liveCountdownEnabled -> "运行中"
-                else -> "已暂停"
-            },
-            tagColor = when {
-                !school.hasPeriodClock || needsAttention -> Tone.warning()
-                settings.remindBeforeClass && settings.liveCountdownEnabled -> Tone.success()
-                else -> Tone.muted()
-            },
-        )
-
-        SmallTitle(text = "实况通知与上课提醒")
-        QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
-            SwitchPreference(
-                title = "上课提醒",
-                summary = if (school.hasPeriodClock) "按课表与作息自动推送课前提醒" else "${school.jwxtName}未公布作息",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.NotificationReminders, Color(0xFF3482FF)) },
-                checked = school.hasPeriodClock && settings.remindBeforeClass,
-                onCheckedChange = { if (school.hasPeriodClock) onToggleRemind(it) },
-                enabled = school.hasPeriodClock,
+            LiveHeroStatusCard(
+                channelLabel = diagnostics?.channelLabel ?: "实况通知",
+                romLabel = diagnostics?.romLabel.orEmpty(),
+                chipMode = chipMode,
+                leadMinutes = lead,
+                statusSummary = if (school.hasPeriodClock) liveStatus else "未公布作息，可先在「节次时间」补全",
+                tagText = when {
+                    !school.hasPeriodClock -> "无作息"
+                    status == null -> "检查中"
+                    needsAttention -> "待授权"
+                    settings.remindBeforeClass && settings.liveCountdownEnabled -> "运行中"
+                    else -> "已暂停"
+                },
+                tagColor = when {
+                    status == null -> Tone.muted()
+                    !school.hasPeriodClock || needsAttention -> Tone.warning()
+                    settings.remindBeforeClass && settings.liveCountdownEnabled -> Tone.success()
+                    else -> Tone.muted()
+                },
             )
-            if (school.hasPeriodClock) {
-                SwitchPreference(
-                    title = "实况胶囊与流体云",
-                    summary = if (settings.liveCountdownEnabled) "状态栏胶囊、实时进度条与快捷勿扰" else "已关闭",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.CloudFill, Color(0xFF17A2BA)) },
-                    checked = settings.liveCountdownEnabled,
-                    onCheckedChange = onToggleCountdown,
-                )
-                GlassDropdownPreference(
-                    title = "通知通道风格",
-                    summary = StyleModes[styleIndex].third,
-                    items = StyleModes.map { it.second },
-                    selectedIndex = styleIndex,
-                    backdrop = glassBackdrop,
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.NotificationsStatusBar, Color(0xFF8255F0)) },
-                    onSelectedIndexChange = { idx ->
-                        StyleModes.getOrNull(idx)?.let { picked ->
-                            onUpdateSettings { it.copy(liveStyleMode = picked.first) }
-                        }
-                    },
-                )
-                if (settings.liveCountdownEnabled) {
-                    GlassDropdownPreference(
-                        title = "课前胶囊文案",
-                        summary = ChipModes[chipIndex].third,
-                        items = ChipModes.map { it.second },
-                        selectedIndex = chipIndex,
-                        backdrop = glassBackdrop,
-                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Tags, Color(0xFF2E7CF6)) },
-                        onSelectedIndexChange = { idx ->
-                            ChipModes.getOrNull(idx)?.let { picked ->
-                                onUpdateSettings { it.copy(liveChipMode = picked.first) }
-                            }
-                        },
-                    )
-                }
-                SwitchPreference(
-                    title = "上课中保留进度条",
-                    summary = if (settings.liveDuringClass) "显示距下课倒计时与进度条" else "开课后自动收起",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Timer, Color(0xFF1CA672)) },
-                    checked = settings.liveDuringClass,
-                    enabled = settings.liveCountdownEnabled && settings.remindBeforeClass,
-                    onCheckedChange = { on -> onUpdateSettings { it.copy(liveDuringClass = on) } },
-                )
-                ExpandPanel(visible = settings.liveDuringClass && settings.liveCountdownEnabled && settings.remindBeforeClass) {
-                    GlassDropdownPreference(
-                        title = "课中显示时机",
-                        summary = DuringLeadModes[duringLeadIndex].third,
-                        items = DuringLeadModes.map { it.second },
-                        selectedIndex = duringLeadIndex,
-                        backdrop = glassBackdrop,
-                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF1CA672)) },
-                        onSelectedIndexChange = { idx ->
-                            DuringLeadModes.getOrNull(idx)?.let { picked ->
-                                onUpdateSettings { it.copy(liveDuringClassLeadMinutes = picked.first) }
-                            }
-                        },
-                    )
-                }
-                GlassDropdownPreference(
-                    title = "提前提醒时间",
-                    summary = if (settings.remindBeforeClass) "课前自动推送提醒与状态栏胶囊" else "上课提醒已关闭",
-                    items = RemindLeadMinutes.map { "$it 分钟" },
-                    selectedIndex = leadIndex,
-                    backdrop = glassBackdrop,
-                    enabled = settings.remindBeforeClass,
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Stopwatch, Color(0xFFEB7B18)) },
-                    onSelectedIndexChange = { idx ->
-                        RemindLeadMinutes.getOrNull(idx)?.let(onPickRemindLead)
-                    },
-                )
-            }
-            if (school.hasPeriodClock || liveTesting) {
-                ArrowPreference(
-                    title = if (liveTesting) "停止实况测试" else "预览实况通知",
-                    summary = if (liveTesting) "课前胶囊 → 1 分钟后自动切换课中进度条" else "立即触发课前胶囊与课中进度演示",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Play, Color(0xFFE84C63)) },
-                    endActions = { if (liveTesting) StatusTag("演示中", color = Tone.success()) },
-                    onClick = { if (liveTesting) onStopLiveTest() else onLiveTest() },
-                )
-            }
         }
-
-        if (!isDesktop && school.hasPeriodClock) {
-            SmallTitle(text = "上课自动静音")
+        item(key = "reminders") {
+            SmallTitle(text = "实况通知与上课提醒")
             QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
                 SwitchPreference(
-                    title = "上课自动静音",
-                    summary = "开课静默、下课恢复，不覆写课中手动调整",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.QuietMode, Color(0xFF5568F0)) },
-                    checked = settings.classQuietEnabled,
-                    onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietEnabled = on) } },
+                    title = "上课提醒",
+                    summary = if (school.hasPeriodClock) "按课表与作息自动推送课前提醒" else "${school.jwxtName}未公布作息",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.NotificationReminders, Color(0xFF3482FF)) },
+                    checked = school.hasPeriodClock && settings.remindBeforeClass,
+                    onCheckedChange = { if (school.hasPeriodClock) onToggleRemind(it) },
+                    enabled = school.hasPeriodClock,
                 )
-                ExpandPanel(visible = settings.classQuietEnabled) {
-                    Column(Modifier.fillMaxWidth()) {
-                        QuietModes.forEach { (id, title, summary) ->
-                            RadioButtonPreference(
-                                title = title,
-                                summary = summary,
-                                selected = quietMode == id,
-                                radioButtonLocation = RadioButtonLocation.End,
-                                onClick = { onUpdateSettings { it.copy(classQuietMode = id) } },
-                            )
-                        }
-                        SwitchPreference(
-                            title = "同步开启勿扰模式",
-                            summary = when {
-                                !dndGranted -> "需先授予勿扰权限"
-                                settings.classQuietTotalDnd -> "开课切至完全勿扰，下课还原"
-                                else -> "开课切至优先勿扰，下课还原"
+                if (school.hasPeriodClock) {
+                    SwitchPreference(
+                        title = "实况胶囊与流体云",
+                        summary = if (settings.liveCountdownEnabled) "状态栏胶囊、实时进度条与快捷勿扰" else "已关闭",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.CloudFill, Color(0xFF17A2BA)) },
+                        checked = settings.liveCountdownEnabled,
+                        onCheckedChange = onToggleCountdown,
+                    )
+                    GlassDropdownPreference(
+                        title = "通知通道风格",
+                        summary = StyleModes[styleIndex].third,
+                        items = StyleModes.map { it.second },
+                        selectedIndex = styleIndex,
+                        backdrop = glassBackdrop,
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.NotificationsStatusBar, Color(0xFF8255F0)) },
+                        onSelectedIndexChange = { idx ->
+                            StyleModes.getOrNull(idx)?.let { picked ->
+                                onUpdateSettings { it.copy(liveStyleMode = picked.first) }
+                            }
+                        },
+                    )
+                    if (settings.liveCountdownEnabled) {
+                        GlassDropdownPreference(
+                            title = "课前胶囊文案",
+                            summary = ChipModes[chipIndex].third,
+                            items = ChipModes.map { it.second },
+                            selectedIndex = chipIndex,
+                            backdrop = glassBackdrop,
+                            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Tags, Color(0xFF2E7CF6)) },
+                            onSelectedIndexChange = { idx ->
+                                ChipModes.getOrNull(idx)?.let { picked ->
+                                    onUpdateSettings { it.copy(liveChipMode = picked.first) }
+                                }
                             },
-                            startAction = { SettingsIconBadge(MiuixIcons.Symbol.AlarmMuted, Color(0xFF8255F0)) },
-                            checked = settings.classQuietDnd,
-                            onCheckedChange = { on ->
-                                onUpdateSettings { it.copy(classQuietDnd = on) }
-                                if (on && !dndGranted) openDndPolicySettings()
-                            },
-                        )
-                        ExpandPanel(visible = settings.classQuietDnd) {
-                            SwitchPreference(
-                                title = "完全勿扰（屏蔽闹钟与星标）",
-                                summary = if (settings.classQuietTotalDnd) "上课期间拦截全部提示音" else "关闭则使用优先勿扰，放行闹钟与星标联系人",
-                                checked = settings.classQuietTotalDnd,
-                                onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietTotalDnd = on) } },
-                            )
-                        }
-                        SwitchPreference(
-                            title = "同时静音媒体音量",
-                            summary = "下课自动恢复原音量",
-                            startAction = { SettingsIconBadge(MiuixIcons.Symbol.SoundVibration, Color(0xFF17A2BA)) },
-                            checked = settings.classQuietMuteMedia,
-                            onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietMuteMedia = on) } },
                         )
                     }
-                }
-                ArrowPreference(
-                    title = "系统勿扰权限",
-                    summary = if (dndGranted) "已授权" else "前往系统设置授权",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Security1, Color(0xFF1CA672)) },
-                    endActions = {
-                        StatusTag(
-                            text = if (dndGranted) "已授权" else "去授权",
-                            color = if (dndGranted) Tone.success() else Tone.warning(),
+                    SwitchPreference(
+                        title = "上课中保留进度条",
+                        summary = if (settings.liveDuringClass) "显示距下课倒计时与进度条" else "开课后自动收起",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Timer, Color(0xFF1CA672)) },
+                        checked = settings.liveDuringClass,
+                        enabled = settings.liveCountdownEnabled && settings.remindBeforeClass,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(liveDuringClass = on) } },
+                    )
+                    ExpandPanel(visible = settings.liveDuringClass && settings.liveCountdownEnabled && settings.remindBeforeClass) {
+                        GlassDropdownPreference(
+                            title = "课中显示时机",
+                            summary = DuringLeadModes[duringLeadIndex].third,
+                            items = DuringLeadModes.map { it.second },
+                            selectedIndex = duringLeadIndex,
+                            backdrop = glassBackdrop,
+                            startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF1CA672)) },
+                            onSelectedIndexChange = { idx ->
+                                DuringLeadModes.getOrNull(idx)?.let { picked ->
+                                    onUpdateSettings { it.copy(liveDuringClassLeadMinutes = picked.first) }
+                                }
+                            },
                         )
-                    },
-                    onClick = { openDndPolicySettings() },
-                )
-            }
-        }
-
-        SmallTitle(text = "智能提醒与贴士")
-        QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
-            if (!isDesktop) {
-                SwitchPreference(
-                    title = "明日课程智能预告",
-                    summary = tomorrowLabel,
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF2E7CF6)) },
-                    checked = settings.tomorrowReminderEnabled,
-                    onCheckedChange = onToggleTomorrowReminder,
-                )
-            }
-            SwitchPreference(
-                title = "首页智能情境贴士",
-                summary = "自动感知深夜、周末、早课、满课、换教室与晚课下课",
-                startAction = { SettingsIconBadge(MiuixIcons.Symbol.Smile, Color(0xFFD49A06)) },
-                checked = settings.dailyCareEnabled,
-                onCheckedChange = onToggleDailyCare,
-            )
-            ExpandPanel(visible = settings.dailyCareEnabled) {
-                GlassDropdownPreference(
-                    title = "贴士文案风格",
-                    summary = CareToneModes[careToneIndex].third,
-                    items = CareToneModes.map { it.second },
-                    selectedIndex = careToneIndex,
-                    backdrop = glassBackdrop,
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Tags, Color(0xFF8255F0)) },
-                    onSelectedIndexChange = { idx ->
-                        CareToneModes.getOrNull(idx)?.let { picked ->
-                            onUpdateSettings { it.copy(careToneMode = picked.first) }
-                        }
-                    },
-                )
-            }
-        }
-
-        if (!isDesktop) {
-            SmallTitle(text = "后台保活与系统通道")
-            QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
-                val batteryTag = when {
-                    diagnostics.backgroundRestricted -> "已受限" to Tone.danger()
-                    diagnostics.oemBackgroundUnverifiable -> "需核对" to Tone.warning()
-                    diagnostics.batteryWhitelisted -> "已就绪" to Tone.success()
-                    else -> "去开启" to Tone.warning()
-                }
-                ArrowPreference(
-                    title = if (diagnostics.isColorOs) "耗电管理（完全允许后台行为）" else "电池优化与后台保活",
-                    summary = keepaliveStatus,
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Battery, Color(0xFF1CA672)) },
-                    endActions = { StatusTag(text = batteryTag.first, color = batteryTag.second) },
-                    onClick = { openBatteryWhitelistSettings() },
-                )
-                if (diagnostics.isColorOs || diagnostics.oemBackgroundUnverifiable) {
-                    ArrowPreference(
-                        title = "允许自启动",
-                        summary = "防止锁屏或清理后台后，实况胶囊与课前提醒中断",
-                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.AppSettings, Color(0xFF5568F0)) },
-                        endActions = { StatusTag(text = "去核对", color = Tone.muted()) },
-                        onClick = { openAutoStartSettings() },
+                    }
+                    GlassDropdownPreference(
+                        title = "提前提醒时间",
+                        summary = if (settings.remindBeforeClass) "课前自动推送提醒与状态栏胶囊" else "上课提醒已关闭",
+                        items = RemindLeadMinutes.map { "$it 分钟" },
+                        selectedIndex = leadIndex,
+                        backdrop = glassBackdrop,
+                        enabled = settings.remindBeforeClass,
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Stopwatch, Color(0xFFEB7B18)) },
+                        onSelectedIndexChange = { idx ->
+                            RemindLeadMinutes.getOrNull(idx)?.let(onPickRemindLead)
+                        },
                     )
                 }
-                ArrowPreference(
-                    title = "精确闹钟权限",
-                    summary = if (diagnostics.exactAlarmGranted) {
-                        "已授予，活动窗口内按分钟准时校时，无需常开高耗电"
-                    } else {
-                        "未授予，可能导致流体云倒计时停更或延迟"
-                    },
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Alarm, Color(0xFFEB7B18)) },
-                    endActions = {
-                        StatusTag(
-                            text = if (diagnostics.exactAlarmGranted) "已就绪" else "去开启",
-                            color = if (diagnostics.exactAlarmGranted) Tone.success() else Tone.warning(),
-                        )
-                    },
-                    onClick = { openExactAlarmSettings() },
-                )
-                val notifReady = diagnostics.notificationGranted &&
-                    (!diagnostics.promotedSupported || diagnostics.promotedGranted)
-                ArrowPreference(
-                    title = "通知与实况更新权限",
-                    summary = if (needsAttention) liveStatus else "管理通知渠道、流体云与实时活动展示权限",
-                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Notifications, Color(0xFFE84C63)) },
-                    endActions = {
-                        StatusTag(
-                            text = if (notifReady) "已就绪" else "去开启",
-                            color = if (notifReady) Tone.success() else Tone.warning(),
-                        )
-                    },
-                    onClick = { openLiveUpdateSettings() },
-                )
+                if (school.hasPeriodClock || liveTesting) {
+                    ArrowPreference(
+                        title = if (liveTesting) "停止实况测试" else "预览实况通知",
+                        summary = if (liveTesting) "课前胶囊 → 1 分钟后自动切换课中进度条" else "立即触发课前胶囊与课中进度演示",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Play, Color(0xFFE84C63)) },
+                        endActions = { if (liveTesting) StatusTag("演示中", color = Tone.success()) },
+                        onClick = { if (liveTesting) onStopLiveTest() else onLiveTest() },
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(Space.xl))
+        item(key = "quiet") {
+            if (!isDesktop && school.hasPeriodClock && diagnostics != null) {
+                SmallTitle(text = "上课自动静音")
+                QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+                    SwitchPreference(
+                        title = "上课自动静音",
+                        summary = "开课静默、下课恢复，不覆写课中手动调整",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.QuietMode, Color(0xFF5568F0)) },
+                        checked = settings.classQuietEnabled,
+                        onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietEnabled = on) } },
+                    )
+                    ExpandPanel(visible = settings.classQuietEnabled) {
+                        Column(Modifier.fillMaxWidth()) {
+                            QuietModes.forEach { (id, title, summary) ->
+                                RadioButtonPreference(
+                                    title = title,
+                                    summary = summary,
+                                    selected = quietMode == id,
+                                    radioButtonLocation = RadioButtonLocation.End,
+                                    onClick = { onUpdateSettings { it.copy(classQuietMode = id) } },
+                                )
+                            }
+                            SwitchPreference(
+                                title = "同步开启勿扰模式",
+                                summary = when {
+                                    !dndGranted -> "需先授予勿扰权限"
+                                    settings.classQuietTotalDnd -> "开课切至完全勿扰，下课还原"
+                                    else -> "开课切至优先勿扰，下课还原"
+                                },
+                                startAction = { SettingsIconBadge(MiuixIcons.Symbol.AlarmMuted, Color(0xFF8255F0)) },
+                                checked = settings.classQuietDnd,
+                                onCheckedChange = { on ->
+                                    onUpdateSettings { it.copy(classQuietDnd = on) }
+                                    if (on && !dndGranted) openDndPolicySettings()
+                                },
+                            )
+                            ExpandPanel(visible = settings.classQuietDnd) {
+                                SwitchPreference(
+                                    title = "完全勿扰（屏蔽闹钟与星标）",
+                                    summary = if (settings.classQuietTotalDnd) "上课期间拦截全部提示音" else "关闭则使用优先勿扰，放行闹钟与星标联系人",
+                                    checked = settings.classQuietTotalDnd,
+                                    onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietTotalDnd = on) } },
+                                )
+                            }
+                            SwitchPreference(
+                                title = "同时静音媒体音量",
+                                summary = "下课自动恢复原音量",
+                                startAction = { SettingsIconBadge(MiuixIcons.Symbol.SoundVibration, Color(0xFF17A2BA)) },
+                                checked = settings.classQuietMuteMedia,
+                                onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietMuteMedia = on) } },
+                            )
+                        }
+                    }
+                    ArrowPreference(
+                        title = "系统勿扰权限",
+                        summary = if (dndGranted) "已授权" else "前往系统设置授权",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Security1, Color(0xFF1CA672)) },
+                        endActions = {
+                            StatusTag(
+                                text = if (dndGranted) "已授权" else "去授权",
+                                color = if (dndGranted) Tone.success() else Tone.warning(),
+                            )
+                        },
+                        onClick = { openDndPolicySettings() },
+                    )
+                }
+            }
+        }
+        item(key = "care") {
+            SmallTitle(text = "智能提醒与贴士")
+            QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+                if (!isDesktop) {
+                    SwitchPreference(
+                        title = "明日课程智能预告",
+                        summary = tomorrowLabel,
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF2E7CF6)) },
+                        checked = settings.tomorrowReminderEnabled,
+                        onCheckedChange = onToggleTomorrowReminder,
+                    )
+                }
+                SwitchPreference(
+                    title = "首页智能情境贴士",
+                    summary = "自动感知深夜、周末、早课、满课、换教室与晚课下课",
+                    startAction = { SettingsIconBadge(MiuixIcons.Symbol.Smile, Color(0xFFD49A06)) },
+                    checked = settings.dailyCareEnabled,
+                    onCheckedChange = onToggleDailyCare,
+                )
+                ExpandPanel(visible = settings.dailyCareEnabled) {
+                    GlassDropdownPreference(
+                        title = "贴士文案风格",
+                        summary = CareToneModes[careToneIndex].third,
+                        items = CareToneModes.map { it.second },
+                        selectedIndex = careToneIndex,
+                        backdrop = glassBackdrop,
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Tags, Color(0xFF8255F0)) },
+                        onSelectedIndexChange = { idx ->
+                            CareToneModes.getOrNull(idx)?.let { picked ->
+                                onUpdateSettings { it.copy(careToneMode = picked.first) }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        item(key = "system") {
+            if (!isDesktop && diagnostics != null) {
+                SmallTitle(text = "后台保活与系统通道")
+                QingkeCard(modifier = LiveGroupModifier, insideMargin = PaddingValues(0.dp)) {
+                    val batteryTag = when {
+                        diagnostics.backgroundRestricted -> "已受限" to Tone.danger()
+                        diagnostics.oemBackgroundUnverifiable -> "需核对" to Tone.warning()
+                        diagnostics.batteryWhitelisted -> "已就绪" to Tone.success()
+                        else -> "去开启" to Tone.warning()
+                    }
+                    ArrowPreference(
+                        title = if (diagnostics.isColorOs) "耗电管理（完全允许后台行为）" else "电池优化与后台保活",
+                        summary = keepaliveStatus,
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Battery, Color(0xFF1CA672)) },
+                        endActions = { StatusTag(text = batteryTag.first, color = batteryTag.second) },
+                        onClick = { openBatteryWhitelistSettings() },
+                    )
+                    if (diagnostics.isColorOs || diagnostics.oemBackgroundUnverifiable) {
+                        ArrowPreference(
+                            title = "允许自启动",
+                            summary = "防止锁屏或清理后台后，实况胶囊与课前提醒中断",
+                            startAction = { SettingsIconBadge(MiuixIcons.Symbol.AppSettings, Color(0xFF5568F0)) },
+                            endActions = { StatusTag(text = "去核对", color = Tone.muted()) },
+                            onClick = { openAutoStartSettings() },
+                        )
+                    }
+                    ArrowPreference(
+                        title = "精确闹钟权限",
+                        summary = if (diagnostics.exactAlarmGranted) {
+                            "已授予，活动窗口内按分钟准时校时，无需常开高耗电"
+                        } else {
+                            "未授予，可能导致流体云倒计时停更或延迟"
+                        },
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Alarm, Color(0xFFEB7B18)) },
+                        endActions = {
+                            StatusTag(
+                                text = if (diagnostics.exactAlarmGranted) "已就绪" else "去开启",
+                                color = if (diagnostics.exactAlarmGranted) Tone.success() else Tone.warning(),
+                            )
+                        },
+                        onClick = { openExactAlarmSettings() },
+                    )
+                    val notifReady = diagnostics.notificationGranted &&
+                        (!diagnostics.promotedSupported || diagnostics.promotedGranted)
+                    ArrowPreference(
+                        title = "通知与实况更新权限",
+                        summary = if (needsAttention) liveStatus else "管理通知渠道、流体云与实时活动展示权限",
+                        startAction = { SettingsIconBadge(MiuixIcons.Symbol.Notifications, Color(0xFFE84C63)) },
+                        endActions = {
+                            StatusTag(
+                                text = if (notifReady) "已就绪" else "去开启",
+                                color = if (notifReady) Tone.success() else Tone.warning(),
+                            )
+                        },
+                        onClick = { openLiveUpdateSettings() },
+                    )
+                }
+            }
+        }
+        item { Spacer(Modifier.height(Space.xl)) }
     }
 }
+
+private data class ReminderStatus(val live: String, val diagnostics: LiveDiagnostics, val keepalive: String)
 
 @Composable
 private fun LiveHeroStatusCard(

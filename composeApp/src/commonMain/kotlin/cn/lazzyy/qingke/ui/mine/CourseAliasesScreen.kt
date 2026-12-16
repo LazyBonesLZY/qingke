@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.compactCourseName
-import cn.lazzyy.qingke.data.uniqueCourses
+import cn.lazzyy.qingke.data.courseKey
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
@@ -46,34 +46,31 @@ fun CourseAliasesScreen(
     contentPadding: PaddingValues,
     onSaveAlias: (courseId: String, courseName: String, alias: String) -> Unit,
 ) {
-    val courses = uniqueCourses(snapshot.allSlots())
+    val courses = remember(snapshot.slots, snapshot.settings.customSlots) {
+        snapshot.allSlots().distinctBy { it.courseKey() }
+    }
     val aliases = snapshot.settings.courseAliases
     var editingId by remember { mutableStateOf<String?>(null) }
     // 刚保存 / 恢复过的那一行，右侧给一个成功回执，不然编辑区一收起像什么都没发生。
     var receiptKey by remember { mutableStateOf<String?>(null) }
     var receiptText by remember { mutableStateOf("") }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(bottom = Space.xl),
-    ) {
-        Spacer(Modifier.height(Space.s))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         if (courses.isEmpty()) {
-            Spacer(Modifier.height(Space.m))
-            EmptyState(
-                title = "暂无课程",
-                detail = "同步或添加课程后可设置简称",
-            )
+            item {
+                Spacer(Modifier.height(Space.m))
+                EmptyState(
+                    title = "暂无课程",
+                    detail = "同步或添加课程后可设置简称",
+                )
+            }
         } else {
-            SmallTitle(text = "课程 · ${courses.size} 门")
-            QingkeCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
-            ) {
-                courses.forEach { course ->
-                    val key = course.courseId.ifBlank { course.courseName }
+            item { SmallTitle(text = "课程 · ${courses.size} 门") }
+            items(courses, key = { it.courseKey() }) { course ->
+                QingkeCard(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    insideMargin = PaddingValues(0.dp),
+                ) {
+                    val key = course.courseKey()
                     val shown = compactCourseName(course.courseName, aliases, course.courseId)
                     val custom = !aliases[key].isNullOrBlank() || !aliases[course.courseName].isNullOrBlank()
                     ArrowPreference(
@@ -89,7 +86,7 @@ fun CourseAliasesScreen(
                     )
                     ExpandPanel(visible = editingId == key) {
                         AliasEditor(
-                            courseId = course.courseId,
+                            courseId = key,
                             courseName = course.courseName,
                             aliases = aliases,
                             onSave = { id, name, alias ->
@@ -103,6 +100,7 @@ fun CourseAliasesScreen(
                 }
             }
         }
+        item { Spacer(Modifier.height(Space.l)) }
     }
 }
 
@@ -116,9 +114,7 @@ private fun AliasEditor(
     val key = courseId.ifBlank { courseName }
     val fallback = compactCourseName(courseName)
     val saved = aliases[key] ?: aliases[courseName]
-    val draftState = remember(key) {
-        TextFieldState(saved ?: fallback)
-    }
+    val draftState = rememberTextFieldState(saved ?: fallback)
     val trimmed = draftState.text.toString().trim()
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.xs, bottom = Space.l)) {
         GlassTextField(

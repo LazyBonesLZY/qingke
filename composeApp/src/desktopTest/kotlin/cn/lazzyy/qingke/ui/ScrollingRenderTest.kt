@@ -30,6 +30,9 @@ import cn.lazzyy.qingke.ui.detail.CourseDetailScreen
 import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.hub.EmptyRoomScreen
 import cn.lazzyy.qingke.ui.hub.NoticesScreen
+import cn.lazzyy.qingke.ui.mine.CourseAliasesScreen
+import cn.lazzyy.qingke.ui.mine.RoomAliasesScreen
+import cn.lazzyy.qingke.ui.mine.PeriodTimeScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import java.io.File
 import javax.swing.SwingUtilities
@@ -59,6 +62,30 @@ class ScrollingRenderTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun secondaryEditorsOnlyCreateVisibleRows() = onUiThread {
+        val snapshot = AppSnapshot(slots = List(90) { i ->
+            LessonSlot("id$i", "课程编号$i", "", "", "教室编号${100 + i}", weekday = 1, weekdayName = "周一",
+                period = "1-2", periodLabel = "1-2节", weeks = "1-16")
+        })
+        val counts = mutableListOf<Int>()
+        withScene({ CourseAliasesScreen(snapshot, PaddingValues()) { _, _, _ -> } }) {
+            counts += nodes().count { it.label.startsWith("课程编号") }
+            scrollToEnd()
+            assertTrue(nodes().any { it.label == "课程编号89" })
+        }
+        withScene({ RoomAliasesScreen(snapshot, PaddingValues()) { _, _ -> } }) {
+            counts += nodes().count { it.label.startsWith("教室编号") }
+            scrollToEnd()
+            assertTrue(nodes().any { it.label == "教室编号189" })
+        }
+        withScene({ PeriodTimeScreen(snapshot, PaddingValues()) {} }) {
+            counts += nodes().count { it.config.getOrNull(SemanticsActions.SetText) != null }
+        }
+        println("secondary editor initial nodes=$counts")
+        assertTrue(counts[0] in 1..20 && counts[1] in 1..20 && counts[2] in 2..14)
     }
 
     @Test
@@ -174,7 +201,7 @@ class ScrollingRenderTest {
             settings.value = change(settings.value)
             writes++
         }) }, height = 3400) {
-            val label = nodes().first { it.label == "色块不透明度" }
+            val label = nodes().first { it.label == "卡片与色块不透明度" }
             val y = label.boundsInRoot.bottom + 30f
             touch(PointerEventType.Press, Offset(200f, y))
             repeat(20) { touch(PointerEventType.Move, Offset(205f + it * 6f, y)) }

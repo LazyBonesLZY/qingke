@@ -44,8 +44,8 @@ android {
         applicationId = "cn.lazzyy.qingke"
         minSdk = 26
         targetSdk = 36
-        versionCode = 202
-        versionName = "2.0.2"
+        versionCode = 203
+        versionName = "2.0.3"
         resValue("string", "qingke_hyperos_business", androidConfigString(qingkeHyperOsBusiness))
         qingkeOppoConfig.forEach { (key, value) ->
             // String resources prevent numeric service IDs from being parsed as manifest integers.

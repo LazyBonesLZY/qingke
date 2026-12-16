@@ -1,7 +1,7 @@
 package cn.lazzyy.qingke.data
 
-const val APP_VERSION_NAME = "2.0.2"
-const val APP_VERSION_CODE = 202
+const val APP_VERSION_NAME = "2.0.3"
+const val APP_VERSION_CODE = 203
 const val GITHUB_REPO = "LazyBonesLZY/qingke"
 const val GITHUB_RELEASES_URL = "https://github.com/$GITHUB_REPO/releases"
 const val DRIVE_UPDATE_URL = "https://storage.lazzyy.cn/@s/KB"

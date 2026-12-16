@@ -30,8 +30,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,7 +41,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeBlurEnabled
 import cn.lazzyy.qingke.LocalQingkeCardStyle
-import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
@@ -61,7 +58,7 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
-import top.yukonga.miuix.kmp.basic.CardDefaults
+import cn.lazzyy.qingke.LocalPanelRadius
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -110,17 +107,9 @@ internal fun countdownParts(minutes: Int): List<Pair<String, String>> = when {
 @Composable
 internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     val primary = MiuixTheme.colorScheme.primary
-    val dark = LocalQingkeDark.current
-    val customBg = LocalQingkeCustomBackground.current
-    val glass = LocalQingkeCardStyle.current == COURSE_STYLE_SOFT_GLASS
     val fontScale = LocalDensity.current.fontScale
-    val base = if (dark) lerp(Color(0xFF102151), primary, 0.22f) else primary
-    // 浅色动态取色也要保证白字对比度。保留主题色相，限制底色亮度。
-    val luminance = base.luminance()
-    val tint = if (luminance > 0.18f) lerp(base, Color.Black, 1f - 0.18f / luminance) else base
-    val ink = Color.White
-    val showCampus = fontScale <= 1.35f && model.countdown.isNotEmpty()
-    val backdrop = remember(dark, showCampus) { Modifier.campusBackdrop(dark, showCampus) }
+    val ink = MiuixTheme.colorScheme.onBackground
+    val muted = Tone.muted()
     val countdownSize = when {
         fontScale > 1.35f && model.countdown.size > 1 -> MiuixTheme.textStyles.title2.fontSize
         fontScale > 1.15f -> Type.largeTitle
@@ -128,25 +117,20 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     }
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = PaddingValues(0.dp),
-        color = tint.copy(alpha = if (glass || customBg) 0.82f else 1f),
+        insideMargin = Inset.card,
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .then(backdrop)
-                .padding(Space.l),
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(text = model.status, live = model.inClass, color = ink)
+                StatusPill(text = model.status, live = model.inClass, color = primary)
                 if (model.periodLine.isNotBlank()) {
                     Text(
                         if (fontScale > 1.2f) model.periodLine.replace(" · ", "\n") else model.periodLine,
                         modifier = Modifier.weight(1f).padding(start = Space.s),
                         style = MiuixTheme.textStyles.footnote1,
                         textAlign = TextAlign.End,
-                        color = ink,
+                        color = muted,
                     )
                 }
             }
@@ -167,14 +151,14 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Location),
                             contentDescription = "地点",
                             modifier = Modifier.size(16.dp),
-                            tint = ink,
+                            tint = muted,
                         )
                         Spacer(Modifier.width(Space.xs))
                     }
                     Text(
                         listOf(model.room, model.teacher).filter { it.isNotBlank() }.joinToString("  ·  "),
                         style = MiuixTheme.textStyles.body2,
-                        color = ink,
+                        color = muted,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -185,7 +169,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 val countdown = buildAnnotatedString {
                     model.countdown.forEachIndexed { index, (value, unit) ->
                         if (index > 0) append(" ")
-                        withStyle(SpanStyle(fontSize = countdownSize, fontWeight = FontWeight.SemiBold)) { append(value) }
+                        withStyle(SpanStyle(color = primary, fontSize = countdownSize, fontWeight = FontWeight.SemiBold)) { append(value) }
                         append(" $unit")
                     }
                     append(model.countdownSuffix)
@@ -196,9 +180,9 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 Spacer(Modifier.height(Space.m))
                 ProgressTrack(
                     progress = model.progress,
-                    modifier = Modifier.fillMaxWidth(if (showCampus) 0.69f else 1f),
-                    color = ink,
-                    trackColor = ink.copy(alpha = 0.26f),
+                    modifier = Modifier.fillMaxWidth(),
+                    color = primary,
+                    trackColor = primary.copy(alpha = 0.14f),
                     height = ProgressBar,
                 )
             }
@@ -442,10 +426,9 @@ private fun TimelineItem(
     val past = row.state == LessonState.Past
     val isNow = row.state == LessonState.Now
     val highlight = isNow || row.state == LessonState.Next
-    val itemCorner = (CardDefaults.CornerRadius - innerInset).coerceAtLeast(8.dp)
-    val itemShape = remember(fullBleed, itemCorner) {
-        if (fullBleed) Radius.squircle(CardDefaults.CornerRadius) else Radius.squircle(itemCorner)
-    }
+    val radius = LocalPanelRadius.current
+    val itemCorner = if (fullBleed) radius else (radius - innerInset).coerceAtLeast(4.dp)
+    val itemShape = remember(itemCorner) { Radius.squircle(itemCorner) }
     val nowWash = when {
         !isNow -> Color.Transparent
         cardStyle == COURSE_STYLE_SOFT_GLASS -> accent.copy(alpha = if (dark) 0.14f else 0.09f)

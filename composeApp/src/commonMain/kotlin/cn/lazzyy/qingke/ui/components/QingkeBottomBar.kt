@@ -110,7 +110,6 @@ import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassRefract
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassStyles
@@ -197,16 +196,9 @@ fun QingkeSideRail(
     onSelect: (TabDest) -> Unit,
 ) {
     val items = remember(tabs) { resolveBarItems(tabs) }
-    val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
     val cardStyle = LocalQingkeCardStyle.current
     val blurEnabled = LocalQingkeBlurEnabled.current
-    val cardBackdrop = LocalQingkeCardBackdrop.current
-    val activeBackdrop = cardBackdrop ?: LocalQingkeSurfaceBackdrop.current
-    val hasPreBlurred = cardBackdrop != null
-    val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
-    val useSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
-    val useFrosted = cardStyle == COURSE_STYLE_FROSTED && customBg && canShader
     val layoutDirection = LocalLayoutDirection.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -218,74 +210,7 @@ fun QingkeSideRail(
 
     val railShape = remember { Radius.squircle(0.dp) }
     val itemShape = remember { Radius.squircle(16.dp) }
-    val railSurfaceMod = when {
-        useSoftGlass -> {
-            val material = remember(dark, customBg, hasPreBlurred) {
-                if (dark && !customBg) {
-                    GlassMaterial(
-                        blurRadius = 0.dp,
-                        first = GlassColorLayer(Color(0xFF283246).copy(alpha = 0.26f), GlassColorBlendMode.PlusLighter),
-                        second = GlassColorLayer(Color.White.copy(alpha = 0.08f), GlassColorBlendMode.SoftLight),
-                    )
-                } else {
-                    val preset = if (customBg && dark) GlassMaterials.popupViewGlass(isDark = true)
-                    else GlassMaterials.puredThinGlass(isDark = dark)
-                    preset.copy(blurRadius = if (customBg && !hasPreBlurred) 24.dp else 0.dp)
-                }
-            }
-            val style = remember(dark, customBg) {
-                if (dark) {
-                    GlassStyles.CommonMediumRegularDark.copy(
-                        inner = GlassStyles.CommonMediumRegularDark.inner.copy(bottom = if (customBg) 0.045f else 0.06f),
-                    )
-                } else {
-                    GlassStyles.CommonMediumRegularHighLight.copy(
-                        inner = GlassStyles.CommonMediumRegularHighLight.inner.copy(bottom = 0.045f),
-                    )
-                }
-            }
-            Modifier.glass(
-                backdrop = activeBackdrop,
-                shape = railShape,
-                style = style,
-                tint = Color.Unspecified,
-                material = material,
-                stroke = null,
-            )
-        }
-        useFrosted -> {
-            val blurColors = remember(dark) {
-                BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(
-                            color = if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.68f),
-                            mode = BlurBlendMode.SrcOver,
-                        ),
-                    ),
-                )
-            }
-            Modifier.textureBlur(
-                backdrop = activeBackdrop,
-                shape = railShape,
-                blurRadius = if (hasPreBlurred) 0f else 24f,
-                noiseCoefficient = 0f,
-                colors = blurColors,
-            )
-        }
-        else -> {
-            val railBg = if (customBg) {
-                MiuixTheme.colorScheme.surfaceContainer.copy(
-                    alpha = when {
-                        cardStyle == COURSE_STYLE_SOLID -> if (dark) 0.90f else 0.94f
-                        else -> if (dark) 0.78f else 0.84f
-                    },
-                )
-            } else {
-                MiuixTheme.colorScheme.surfaceContainer
-            }
-            Modifier.background(railBg)
-        }
-    }
+    val railSurfaceMod = Modifier.panelSurface(railShape)
 
     Row(Modifier.fillMaxHeight()) {
         Column(
@@ -403,8 +328,6 @@ fun QingkeBottomBar(
     val dark = LocalQingkeDark.current
     val customBg = LocalQingkeCustomBackground.current
     val cardStyle = LocalQingkeCardStyle.current
-    val cardBackdrop = LocalQingkeCardBackdrop.current
-    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val animationScope = rememberCoroutineScope()
@@ -637,68 +560,7 @@ fun QingkeBottomBar(
     val outlineBorder = MiuixTheme.colorScheme.outline.copy(alpha = if (dark) 0.42f else 0.55f)
 
     // 贴底模式同样对齐全局卡片材质，避免壁纸/玻璃模式下底部生硬断层。
-    val dockBackdrop = cardBackdrop ?: surfaceBackdrop
-    val dockHasPreBlurred = cardBackdrop != null
-    val dockSurfaceMod = if (floating) {
-        Modifier
-    } else {
-        when {
-            useSoftGlass && dockBackdrop != null -> {
-                val dockMaterial = remember(dark, customBg, dockHasPreBlurred) {
-                    if (dark && !customBg) {
-                        GlassMaterial(
-                            blurRadius = 0.dp,
-                            first = GlassColorLayer(Color(0xFF283246).copy(alpha = 0.26f), GlassColorBlendMode.PlusLighter),
-                            second = GlassColorLayer(Color.White.copy(alpha = 0.08f), GlassColorBlendMode.SoftLight),
-                        )
-                    } else {
-                        val preset = if (customBg && dark) GlassMaterials.popupViewGlass(isDark = true)
-                        else GlassMaterials.puredThinGlass(isDark = dark)
-                        preset.copy(blurRadius = if (customBg && !dockHasPreBlurred) 24.dp else 0.dp)
-                    }
-                }
-                Modifier.glass(
-                    backdrop = dockBackdrop,
-                    shape = dockedShape,
-                    style = floatingGlassStyle,
-                    tint = Color.Unspecified,
-                    material = dockMaterial,
-                    stroke = null,
-                )
-            }
-            useFrosted && customBg && dockBackdrop != null -> {
-                val dockBlurColors = remember(dark) {
-                    BlurColors(
-                        blendColors = listOf(
-                            BlendColorEntry(
-                                color = if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.68f),
-                                mode = BlurBlendMode.SrcOver,
-                            ),
-                        ),
-                    )
-                }
-                Modifier.textureBlur(
-                    backdrop = dockBackdrop,
-                    shape = dockedShape,
-                    blurRadius = if (dockHasPreBlurred) 0f else 24f,
-                    noiseCoefficient = 0f,
-                    colors = dockBlurColors,
-                )
-            }
-            else -> Modifier.background(
-                if (customBg) {
-                    MiuixTheme.colorScheme.surfaceContainer.copy(
-                        alpha = when {
-                            cardStyle == COURSE_STYLE_SOLID -> if (dark) 0.90f else 0.94f
-                            else -> if (dark) 0.80f else 0.86f
-                        },
-                    )
-                } else {
-                    MiuixTheme.colorScheme.surfaceContainer
-                },
-            )
-        }
-    }
+    val dockSurfaceMod = if (floating) Modifier else Modifier.panelSurface(dockedShape)
 
     val indicatorFill = when {
         dark && customBg && (useSoftGlass || useFrosted) -> accentColor.copy(alpha = 0.28f)

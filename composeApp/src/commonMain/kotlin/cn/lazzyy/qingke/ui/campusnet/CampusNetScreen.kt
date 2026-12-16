@@ -40,11 +40,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import cn.lazzyy.qingke.LocalQingkeCardStyle
-import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeOnResume
-import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.copyToClipboard
 import cn.lazzyy.qingke.data.esurfing.CampusNetManager
 import cn.lazzyy.qingke.data.esurfing.CampusNetPhase
@@ -381,25 +378,13 @@ private fun CampusNetHeroCard(
     onDisconnect: () -> Unit,
 ) {
     val dark = LocalQingkeDark.current
-    val customBg = LocalQingkeCustomBackground.current
-    val cardStyle = LocalQingkeCardStyle.current
-    val primary = MiuixTheme.colorScheme.primary
-    val accentBg = if (online) Tone.success() else null
-    val useColoredHero = accentBg != null
-    val heroTint = accentBg?.copy(
-        alpha = if (cardStyle == COURSE_STYLE_SOFT_GLASS || customBg) {
-            if (dark) 0.64f else 0.80f
-        } else {
-            if (dark) 0.86f else 1f
-        },
-    )
-    val ink = if (useColoredHero) Color(0xFFF6FAFF) else MiuixTheme.colorScheme.onBackground
-    val subInk = if (useColoredHero) Color(0xFFF6FAFF).copy(alpha = 0.86f) else Tone.muted()
+    val primary = if (online) Tone.success() else MiuixTheme.colorScheme.primary
+    val ink = MiuixTheme.colorScheme.onBackground
+    val subInk = Tone.muted()
 
     QingkeCard(
         modifier = CampusGroupModifier,
         insideMargin = Inset.card,
-        color = heroTint,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -410,13 +395,12 @@ private fun CampusNetHeroCard(
                     .size(44.dp)
                     .clip(Radius.medium)
                     .background(
-                        if (useColoredHero) Color.White.copy(alpha = 0.18f)
-                        else primary.copy(alpha = if (dark) 0.22f else 0.12f),
+                        primary.copy(alpha = if (dark) 0.22f else 0.12f),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
-                    InfiniteProgressIndicator(color = if (useColoredHero) Color.White else primary)
+                    InfiniteProgressIndicator(color = primary)
                 } else {
                     Icon(
                         painter = rememberSymbolPainter(
@@ -428,7 +412,7 @@ private fun CampusNetHeroCard(
                             weight = SymbolWeights.Medium,
                         ),
                         contentDescription = null,
-                        tint = if (useColoredHero) Color.White else primary,
+                        tint = primary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -464,8 +448,8 @@ private fun CampusNetHeroCard(
 
         Spacer(Modifier.height(Space.m))
         if (online) {
-            val disconnectBg = if (dark) Color(0xFF1A1F26).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
-            val disconnectText = if (dark) Tone.danger() else Color(0xFFB3261E)
+            val disconnectText = Tone.danger()
+            val disconnectBg = disconnectText.copy(alpha = 0.12f)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -494,13 +478,13 @@ private fun CampusNetHeroCard(
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
                     colors = ButtonDefaults.buttonColors(
-                        color = Color.White.copy(alpha = if (dark) 0.18f else 0.24f),
-                        disabledColor = Color.White.copy(alpha = 0.10f),
+                        color = primary.copy(alpha = 0.12f),
+                        disabledColor = primary.copy(alpha = 0.06f),
                     ),
                 ) {
                     Text(
                         "手动心跳",
-                        color = Color.White,
+                        color = primary,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

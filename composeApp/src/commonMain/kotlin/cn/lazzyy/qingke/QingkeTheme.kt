@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.BACKGROUND_SYSTEM
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
+import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.resolvedCourseCardStyle
@@ -59,6 +61,10 @@ val LocalQingkeBlurEnabled = staticCompositionLocalOf { true }
 
 /** 全应用卡片与课表色块统一的材质风格（轻透磨砂 / 柔光玻璃 / 经典纯色）。 */
 val LocalQingkeCardStyle = staticCompositionLocalOf { COURSE_STYLE_FROSTED }
+
+/** 全局卡片共用色块的透明度，面板圆角按尺寸放大。 */
+internal val LocalCardAlpha = staticCompositionLocalOf { 1f }
+internal val LocalPanelRadius = staticCompositionLocalOf { 16.dp }
 
 /** 未被壁纸透明化的原始不透明表面色，供二级页、弹窗等需要遮挡下层时兜底。 */
 val LocalQingkeOpaqueSurface = staticCompositionLocalOf { Color(0xFFF4F6FA) }
@@ -216,16 +222,18 @@ fun QingkeTheme(
             val solidBackdrop = rememberSolidColorBackdrop(opaqueSurface)
             val wallpaperBackdrop = backdrop ?: rememberQingkeBackdrop()
             val cardBlurBackdrop = rememberQingkeBackdrop()
-            val needsWallpaperLayer = settings.blurEnabled && (customBg || backdrop != null)
-            val needsCardBlurLayer = settings.blurEnabled && customBg
+            val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID
+            val needsWallpaperLayer = effectsEnabled && (customBg || backdrop != null)
+            val needsCardBlurLayer = effectsEnabled && customBg && wallpaperSpec.blurDp < 22f
             val activeSurfaceBackdrop = when {
-                !settings.blurEnabled -> null
+                !effectsEnabled -> null
                 customBg -> wallpaperBackdrop
                 else -> solidBackdrop
             }
             val activeCardBackdrop = when {
-                !settings.blurEnabled -> null
-                customBg -> cardBlurBackdrop
+                !effectsEnabled -> null
+                needsCardBlurLayer -> cardBlurBackdrop
+                customBg -> wallpaperBackdrop
                 else -> solidBackdrop
             }
             val cardWallpaperSpec = remember(wallpaperSpec) {
@@ -239,7 +247,9 @@ fun QingkeTheme(
                 LocalQingkeUiScale provides uiScale,
                 LocalQingkeDark provides dark,
                 LocalQingkeCustomBackground provides customBg,
-                LocalQingkeBlurEnabled provides settings.blurEnabled,
+                LocalQingkeBlurEnabled provides effectsEnabled,
+                LocalCardAlpha provides settings.courseTintAlpha.coerceIn(0.2f, 1f),
+                LocalPanelRadius provides (settings.resolvedCourseCornerRadius() + 8f).dp,
                 LocalQingkeCardStyle provides cardStyle,
                 LocalQingkeOpaqueSurface provides opaqueSurface,
                 LocalQingkeWallpaperSpec provides wallpaperSpec,

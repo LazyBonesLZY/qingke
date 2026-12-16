@@ -130,6 +130,13 @@ class CustomCoursesAndThemeTest {
             dark = false,
             backdrop = Color(0xFFFFFFFF),
         )
+        val fixedGlass = resolveCourseVisualTone(
+            settings = AppSettings(courseCardStyle = COURSE_STYLE_SOFT_GLASS, courseTintHex = "#78B56B"),
+            key = "cs101", dark = false, backdrop = Color.White,
+        )
+        assertEquals(COURSE_STYLE_SOFT_GLASS, fixedGlass.style)
+        assertFalse(fixedGlass.exactSolid)
+        assertEquals(Color(0xFF78B56B), fixedGlass.hue)
         assertTrue(exact.exactSolid)
         assertEquals(Color(0xFF78B56B), exact.fillTop)
     }

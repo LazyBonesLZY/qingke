@@ -55,6 +55,8 @@ data class BackupSettings(
     val holidaySkipClasses: Boolean = false,
     val autoPullScheduleAdjust: Boolean = true,
     val themeMode: String = THEME_SYSTEM,
+    val uiMode: String = UI_MODE_MIUIX,
+    val miuixStyle: String = MIUIX_STYLE_OS4,
     val useMonet: Boolean = false,
     val blurEnabled: Boolean = true,
     val floatingBottomBar: Boolean = true,
@@ -140,6 +142,8 @@ fun AppSnapshot.toBackupV1(nowMillis: Long = Clock.System.now().toEpochMilliseco
             holidaySkipClasses = settings.holidaySkipClasses,
             autoPullScheduleAdjust = settings.autoPullScheduleAdjust,
             themeMode = settings.resolvedThemeMode(),
+            uiMode = settings.resolvedUiMode(),
+            miuixStyle = settings.resolvedMiuixStyle(),
             useMonet = settings.useMonet,
             blurEnabled = settings.blurEnabled,
             floatingBottomBar = settings.floatingBottomBar,
@@ -253,6 +257,16 @@ fun applyBackup(
         themeMode = when (bs.themeMode) {
             THEME_LIGHT, THEME_DARK -> bs.themeMode
             else -> THEME_SYSTEM
+        },
+        uiMode = when (bs.uiMode.trim().lowercase()) {
+            UI_MODE_GLASMIO -> UI_MODE_GLASMIO
+            UI_MODE_FLUENT -> UI_MODE_FLUENT
+            UI_MODE_MATERIAL -> UI_MODE_MATERIAL
+            else -> UI_MODE_MIUIX
+        },
+        miuixStyle = when (bs.miuixStyle.trim().lowercase()) {
+            MIUIX_STYLE_OS3 -> MIUIX_STYLE_OS3
+            else -> MIUIX_STYLE_OS4
         },
         useMonet = bs.useMonet,
         blurEnabled = bs.blurEnabled,

@@ -163,6 +163,12 @@ const val BACKGROUND_CUSTOM = "custom"
 const val COURSE_STYLE_SOFT_GLASS = "soft_glass"
 const val COURSE_STYLE_FROSTED = "frosted"
 const val COURSE_STYLE_SOLID = "solid"
+const val UI_MODE_GLASMIO = "glasmio"
+const val UI_MODE_FLUENT = "fluent"
+const val UI_MODE_MATERIAL = "material"
+const val UI_MODE_MIUIX = "miuix"
+const val MIUIX_STYLE_OS3 = "os3"
+const val MIUIX_STYLE_OS4 = "os4"
 const val JIANGMEN_WATER_PRICE = 1.7
 const val JIANGMEN_ELECTRIC_PRICE = 0.629
 const val GZUS_AREA_GUANGZHOU = "81"
@@ -313,6 +319,10 @@ data class AppSettings(
     val darkModeFollowSystem: Boolean = false,
     /** 外观模式：system 跟随系统、light 浅色、dark 深色。 */
     val themeMode: String = THEME_SYSTEM,
+    /** 全局 UI 设计语言：glasmio / fluent / material / miuix（参考 Duck-Detector 四套界面风格）。 */
+    val uiMode: String = UI_MODE_MIUIX,
+    /** MIUIX 子风格：os4 (HyperOS 4 液态玻璃) / os3 (HyperOS 3 经典磨砂)。 */
+    val miuixStyle: String = MIUIX_STYLE_OS4,
     /** 是否启用系统莫奈动态取色（Android 12+ 生效）。 */
     val useMonet: Boolean = false,
     val backgroundMode: String = BACKGROUND_SYSTEM,
@@ -529,6 +539,18 @@ fun AppSettings.resolvedCareToneMode(): String = when (careToneMode) {
 
 fun AppSettings.resolvedClassQuietMode(): String =
     if (classQuietMode == QUIET_MODE_VIBRATE) QUIET_MODE_VIBRATE else QUIET_MODE_SILENT
+
+fun AppSettings.resolvedUiMode(): String = when (uiMode.trim().lowercase()) {
+    UI_MODE_GLASMIO -> UI_MODE_GLASMIO
+    UI_MODE_FLUENT -> UI_MODE_FLUENT
+    UI_MODE_MATERIAL -> UI_MODE_MATERIAL
+    else -> UI_MODE_MIUIX
+}
+
+fun AppSettings.resolvedMiuixStyle(): String = when (miuixStyle.trim().lowercase()) {
+    MIUIX_STYLE_OS3 -> MIUIX_STYLE_OS3
+    else -> MIUIX_STYLE_OS4
+}
 
 fun AppSettings.resolvedThemeMode(): String = when (themeMode) {
     THEME_LIGHT, THEME_DARK -> themeMode

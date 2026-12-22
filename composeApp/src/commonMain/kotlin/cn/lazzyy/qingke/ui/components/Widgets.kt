@@ -2,10 +2,11 @@ package cn.lazzyy.qingke.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,16 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,7 +41,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -96,6 +102,7 @@ fun ScreenHeader(
 ) {
     val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
+    val uiMode = QingkeAdaptiveTheme.mode
     val textShadow = if (customBg) {
         Shadow(
             color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.70f),
@@ -111,7 +118,8 @@ fun ScreenHeader(
             Text(
                 eyebrow,
                 style = MiuixTheme.textStyles.footnote1.copy(shadow = textShadow),
-                color = muted,
+                color = if (uiMode == QingkeUiMode.Material && !customBg) MiuixTheme.colorScheme.primary else muted,
+                fontWeight = if (uiMode == QingkeUiMode.Material) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -124,7 +132,7 @@ fun ScreenHeader(
                 style = MiuixTheme.textStyles.title2.copy(shadow = textShadow),
                 fontSize = Type.largeTitle,
                 lineHeight = Type.largeTitleLine,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (uiMode == QingkeUiMode.Glasmio) FontWeight.Bold else FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -179,7 +187,6 @@ fun InfoCard(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start,
             ) {
-                // 卡片标题按规范用 main + Medium，不再用 title3，免得和页面大标题抢层级。
                 if (wrap) {
                     Text(
                         title,
@@ -358,7 +365,7 @@ internal fun <T> LazyListScope.lazyListGroup(key: String, title: String, rows: L
         key = { index -> if (index == 0) key else "$key-part-$index" },
         contentType = { index -> if (index == 0) "list-group" else "list-continuation" },
     ) { index ->
-        if (index == 0) SmallTitle(text = title) else Spacer(Modifier.height(Space.s))
+        if (index == 0) QingkeSectionTitle(text = title) else Spacer(Modifier.height(Space.s))
         val start = index * groupSize
         val visible = remember(rows, start, row) {
             rows.subList(start, minOf(start + groupSize, rows.size)).map(row)
@@ -368,19 +375,74 @@ internal fun <T> LazyListScope.lazyListGroup(key: String, title: String, rows: L
 }
 
 /**
- * 一组同类条目放进一张卡，行间细分割线。以前每项一张 88dp 的独立卡，
- * 一屏只放得下六七项，分数之类的关键值也埋在小字里。
+ * 一组同类条目：
+ * - MIUIX：单张 [QingkeCard] + 细分割线
+ * - Glasmio：24dp 连续圆角卡片 + 缩进细分割线
+ * - Fluent：独立 4dp 微圆角描边卡片（间距 4dp）
+ * - Material：Expressive 分段卡片（首尾 22dp 外圆角、中间 6dp 内圆角、间距 2dp）
  */
 @Composable
 fun ListGroup(rows: List<ListRow>, modifier: Modifier = Modifier.padding(horizontal = Inset.page)) {
     if (rows.isEmpty()) return
-    QingkeCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = Space.xs)) {
-        rows.forEachIndexed { index, row ->
-            if (index > 0) {
-                // 分割线从文字起点开始、通到卡片右缘，和系统设置列表一致。
-                HairlineDivider(startIndent = Inset.page + if (row.leading != null) 44.dp else 0.dp)
+    val mode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    when (mode) {
+        QingkeUiMode.Miuix -> {
+            QingkeCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = Space.xs)) {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) {
+                        HairlineDivider(startIndent = Inset.page + if (row.leading != null) 44.dp else 0.dp)
+                    }
+                    ListRowItem(row)
+                }
             }
-            ListRowItem(row)
+        }
+        QingkeUiMode.Glasmio -> {
+            QingkeCard(
+                modifier = modifier.fillMaxWidth(),
+                cornerRadius = palette.cardRadius,
+                insideMargin = PaddingValues(vertical = 2.dp),
+            ) {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) {
+                        HairlineDivider(
+                            startIndent = Inset.page + if (row.leading != null) 44.dp else 0.dp,
+                            color = palette.separator,
+                        )
+                    }
+                    ListRowItem(row)
+                }
+            }
+        }
+        QingkeUiMode.Fluent -> {
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+            ) {
+                val itemShape = RoundedCornerShape(palette.innerRadius)
+                rows.forEach { row ->
+                    ListRowItem(
+                        row = row,
+                        itemModifier = Modifier
+                            .clip(itemShape)
+                            .background(palette.cardSurface)
+                            .border(palette.cardBorderWidth, palette.cardBorder, itemShape),
+                    )
+                }
+            }
+        }
+        QingkeUiMode.Material -> {
+            QingkeSettingsCard(modifier = modifier.fillMaxWidth()) {
+                val innerShape = RoundedCornerShape(6.dp)
+                rows.forEach { row ->
+                    ListRowItem(
+                        row = row,
+                        itemModifier = Modifier
+                            .clip(innerShape)
+                            .background(palette.cardSurface),
+                    )
+                }
+            }
         }
     }
 }
@@ -391,10 +453,13 @@ private fun String.isNumericBadge(): Boolean =
         all { it.isDigit() || it == '.' || it == '+' || it == '-' || it == '%' || it == '/' }
 
 @Composable
-private fun ListRowItem(row: ListRow) {
+private fun ListRowItem(
+    row: ListRow,
+    itemModifier: Modifier = Modifier,
+) {
     val muted = Tone.muted()
     Row(
-        Modifier
+        itemModifier
             .fillMaxWidth()
             .then(if (row.onClick != null) Modifier.clickable(onClick = row.onClick) else Modifier)
             .heightIn(min = if (row.summary.isBlank()) Inset.rowMinCompact else Inset.rowMin)
@@ -410,7 +475,6 @@ private fun ListRowItem(row: ListRow) {
                 row.title,
                 style = MiuixTheme.textStyles.main,
                 color = MiuixTheme.colorScheme.onBackground,
-                // Lists may grow taller, rather than discarding important academic text.
             )
             if (row.summary.isNotBlank()) {
                 Spacer(Modifier.height(Space.xs))
@@ -429,7 +493,6 @@ private fun ListRowItem(row: ListRow) {
             val big = row.tone != BadgeTone.Muted && row.badge.isNumericBadge()
             Text(
                 row.badge,
-                // Row 先量非 weight 的子项：不限宽的话长徽标会把标题挤没。
                 modifier = Modifier.widthIn(max = BadgeMaxWidth),
                 style = when {
                     big -> MiuixTheme.textStyles.title3
@@ -447,7 +510,6 @@ private fun ListRowItem(row: ListRow) {
             )
         }
         if (row.onClick != null) {
-            // 可点的行一律带箭头，有徽标时箭头跟在徽标后面，和系统设置「值 + ›」一致。
             Spacer(Modifier.width(Space.s))
             RowChevron()
         }

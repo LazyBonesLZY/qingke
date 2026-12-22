@@ -10,15 +10,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -52,18 +51,18 @@ import cn.lazzyy.qingke.LocalQingkeCardStyle
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeStylePalette
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.QingkeConfirmDialog
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -75,14 +74,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
- * 当前页面可供 OS4 玻璃弹层（GlassDialog / GlassBottomSheet / GlassDropdownPreference / GlassTopAppBar）
- * 实时采样的背景图层；关闭模糊或在独立预览环境中为 null，玻璃组件自动退回轻量半透明表面。
+ * 当前页面可供玻璃弹层实时采样的背景图层；关闭模糊或在独立预览环境中为 null，玻璃组件自动退回轻量半透明表面。
  */
 val LocalQingkeGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /**
  * 根背景采样图层（仅包含壁纸/纯色背景，不包含页面内容），
- * 可供页面内部的 GlassSegmentedTabRow / GlassTabRow 安全采样，无自反馈风险。
+ * 可供页面内部的分段栏与标签栏安全采样，无自反馈风险。
  */
 val LocalQingkeSurfaceBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
@@ -163,10 +161,10 @@ object Radius {
     val small = RoundedCornerShape(8.dp)
     /** 卡片内嵌的次级块（输入区、分段选择）。 */
     val medium = RoundedCornerShape(12.dp)
-    /** 侧栏选中块、浮层面板。卡片本身用 miuix Card 的默认圆角，不要另设。 */
+    /** 侧栏选中块、浮层面板。 */
     val large = RoundedCornerShape(16.dp)
 
-    /** 基于 Miuix OS4 原生 [GlassShape] 的连续超椭圆，兼容 edgeStroke / glass / textureBlur。 */
+    /** 基于 Miuix 原生 [GlassShape] 的连续超椭圆，兼容 edgeStroke / glass / textureBlur。 */
     fun squircle(radius: Dp): GlassShape = GlassShape(cornerRadius = radius)
 }
 
@@ -187,7 +185,7 @@ internal fun Modifier.panelSurface(shape: GlassShape): Modifier {
     )
 }
 
-/** 保持同一棵内容树，切换玻璃、磨砂或纯色只换表面，不重建列表与编辑器。 */
+/** 保持同一棵单分支内容树，切换四种 UI 风格或玻璃/磨砂/纯色材质时只换表面，不重建列表与编辑器。 */
 @Composable
 fun QingkeCard(
     modifier: Modifier = Modifier,
@@ -197,14 +195,20 @@ fun QingkeCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = remember(cornerRadius) { Radius.squircle(cornerRadius) }
+    val uiMode = LocalQingkeUiMode.current
+    val effectiveRadius = when {
+        uiMode == QingkeUiMode.Fluent && cornerRadius > 8.dp -> 6.dp
+        else -> cornerRadius
+    }
+    val shape = remember(effectiveRadius) { Radius.squircle(effectiveRadius) }
     val materialMod = Modifier.panelSurface(shape)
     val sinkEnabled = onClick != null && pressFeedbackType == PressFeedbackType.Sink
     val interactionSource = if (sinkEnabled) remember { MutableInteractionSource() } else null
     val scaleMod = if (sinkEnabled && interactionSource != null) {
         val pressed by interactionSource.collectIsPressedAsState()
+        val targetScale = if (uiMode == QingkeUiMode.Fluent) 0.99f else 0.975f
         val pressScale by animateFloatAsState(
-            targetValue = if (pressed) 0.975f else 1f,
+            targetValue = if (pressed) targetScale else 1f,
             animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
             label = "glass-card-press",
         )
@@ -247,7 +251,6 @@ fun QingkeCard(
  * - 正文、说明：body2（14sp）
  * - 次要信息、时间、标签：footnote1（13sp）
  * - 大数字（倒数、绩点）：[Type.display]
- * 不要再自造 fontSize，除了 [Type] 里列的这几个。
  */
 object Type {
     val display = 40.sp
@@ -259,29 +262,27 @@ object Type {
     val largeTitleLine = 34.sp
 }
 
-/** 语义色：成功 / 警告 / 危险，跟随深浅色。别在页面里再写 0xFF22A86B 之类的字面量。 */
+/** 语义色：成功 / 警告 / 危险，自动跟随当前激活的 UI 风格与深浅色主题。 */
 object Tone {
-    // 浅色值压暗过一档：白底上成功约 4.4:1、危险约 4.5:1（原来 3.3 / 3.9）；警告橙天生偏亮约 3.9:1，只用于加粗标签。
     @Composable
-    fun success(): Color = if (LocalQingkeDark.current) Color(0xFF4CC98E) else Color(0xFF178A57)
+    fun success(): Color = LocalQingkeStylePalette.current.success
 
     @Composable
-    fun warning(): Color = if (LocalQingkeDark.current) Color(0xFFFFB454) else Color(0xFFC56A12)
+    fun warning(): Color = LocalQingkeStylePalette.current.warning
 
     @Composable
-    fun danger(): Color = if (LocalQingkeDark.current) Color(0xFFFF7D75) else Color(0xFFD93A40)
+    fun danger(): Color = LocalQingkeStylePalette.current.danger
 
     @Composable
     fun muted(): Color = MiuixTheme.colorScheme.onSurfaceContainerVariant
 
-    /** 卡片内行间分割线。深色下 outline 本身已经很淡，不再叠透明度。 */
+    /** 卡片内行间分割线。 */
     @Composable
-    fun divider(): Color =
-        if (LocalQingkeDark.current) MiuixTheme.colorScheme.outline else MiuixTheme.colorScheme.outline.copy(alpha = 0.6f)
+    fun divider(): Color = LocalQingkeStylePalette.current.separator
 }
 
 /**
- * 设置与服务行统一的彩色图标底板（参考 NexioSchedule：干净柔和单色超椭圆底 + Miuix Symbol，不堆多余描边与渐变）。
+ * 设置与服务行统一的彩色图标底板（圆角几何与底色浓淡随四种 UI 风格自动适配）。
  */
 @Composable
 fun SettingsIconBadge(
@@ -292,12 +293,20 @@ fun SettingsIconBadge(
     iconSize: Dp = 17.dp,
 ) {
     val dark = LocalQingkeDark.current
-    val shape = remember { Radius.squircle(8.dp) }
+    val uiMode = LocalQingkeUiMode.current
+    val shape = remember(uiMode) {
+        when (uiMode) {
+            QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
+            QingkeUiMode.Material -> RoundedCornerShape(10.dp)
+            QingkeUiMode.Glasmio -> Radius.squircle(8.dp)
+            QingkeUiMode.Miuix -> Radius.squircle(8.dp)
+        }
+    }
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(tint.copy(alpha = if (dark) 0.18f else 0.12f)),
+            .background(tint.copy(alpha = if (dark) 0.20f else 0.13f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -337,7 +346,7 @@ fun DirectionalSymbolIcon(
     )
 }
 
-/** 可点行尾部的箭头，与 miuix ArrowPreference 同一个图标和尺寸，别再用「›」字符。 */
+/** 可点行尾部的箭头，与 miuix ArrowPreference 同一个图标和尺寸。 */
 @Composable
 fun RowChevron(modifier: Modifier = Modifier, color: Color = Tone.muted().copy(alpha = 0.6f)) {
     DirectionalSymbolIcon(
@@ -377,21 +386,38 @@ fun ProgressTrack(
     )
 }
 
-/** 小号胶囊标签：「上课中」「已结束」「3 天」「置顶」。填充色取前景色的 12% 透明度。 */
+/** 小号状态标签：几何形状随 UI 风格变化（Glasmio/Miuix 胶囊、Fluent 4dp 微圆角描边、Material 8dp 色调块）。 */
 @Composable
-fun StatusTag(text: String, color: Color = MiuixTheme.colorScheme.primary, filled: Boolean = false, modifier: Modifier = Modifier) {
+fun StatusTag(
+    text: String,
+    color: Color = MiuixTheme.colorScheme.primary,
+    filled: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
+    val uiMode = LocalQingkeUiMode.current
+    val palette = LocalQingkeStylePalette.current
+    val shape = remember(uiMode, palette.badgeRadius) {
+        if (palette.badgeRadius >= 100.dp) Radius.pill else RoundedCornerShape(palette.badgeRadius)
+    }
     val tagBg = when {
         filled -> color
         customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.76f)
-        else -> color.copy(alpha = 0.12f)
+        uiMode == QingkeUiMode.Fluent -> color.copy(alpha = if (dark) 0.18f else 0.11f)
+        else -> color.copy(alpha = 0.13f)
+    }
+    val borderMod = if (!filled && uiMode == QingkeUiMode.Fluent) {
+        Modifier.border(0.8.dp, color.copy(alpha = 0.28f), shape)
+    } else {
+        Modifier
     }
     Text(
         text,
         modifier = modifier
-            .clip(Radius.pill)
+            .clip(shape)
             .background(tagBg)
+            .then(borderMod)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontSize = Type.tiny,
@@ -403,8 +429,7 @@ fun StatusTag(text: String, color: Color = MiuixTheme.colorScheme.primary, fille
 }
 
 /**
- * 统一空状态：一句结论 + 一句为什么 / 怎么办 + 可选的动作。
- * 不要用一张固定高度的 InfoCard 表示「没有数据」。
+ * 统一空状态：一句结论 + 一句为什么 / 怎么办 + 可选的四风格动作按钮。
  */
 @Composable
 fun EmptyState(
@@ -429,12 +454,11 @@ fun EmptyState(
             }
             if (actionText.isNotBlank() && onAction != null) {
                 Spacer(Modifier.height(Space.m))
-                TextButton(
+                QingkeTextButton(
                     text = actionText,
                     onClick = onAction,
+                    primary = true,
                     minHeight = 36.dp,
-                    cornerRadius = 18.dp,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 )
             }
@@ -443,8 +467,7 @@ fun EmptyState(
 }
 
 /**
- * 统一确认框，底层使用 Miuix OS4 [GlassDialog] 与 [GlassDialogButton]。
- * 不可逆操作（提交、删除、清空、退出）都走它；[destructive] 为 true 时确认按钮使用危险角色。
+ * 统一确认框：自动路由到四种 UI 风格的原生/高保真确认弹窗。
  */
 @Composable
 fun ConfirmDialog(
@@ -456,31 +479,13 @@ fun ConfirmDialog(
     destructive: Boolean = false,
     show: Boolean = true,
 ) {
-    GlassDialog(
-        show = show,
-        backdrop = LocalQingkeGlassBackdrop.current,
+    QingkeConfirmDialog(
         title = title,
-        summary = message.ifBlank { null },
-        onDismissRequest = onDismiss,
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-            GlassDialogButton(
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-                role = GlassDialogButtonRole.Normal,
-            ) {
-                Text("取消", maxLines = 1)
-            }
-            GlassDialogButton(
-                onClick = {
-                    onDismiss()
-                    onConfirm()
-                },
-                modifier = Modifier.weight(1f),
-                role = if (destructive) GlassDialogButtonRole.Destructive else GlassDialogButtonRole.Primary,
-            ) {
-                Text(confirmText, maxLines = 1)
-            }
-        }
-    }
+        message = message,
+        confirmText = confirmText,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        destructive = destructive,
+        show = show,
+    )
 }

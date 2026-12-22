@@ -1,10 +1,14 @@
 package cn.lazzyy.qingke
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -24,18 +28,30 @@ import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.BACKGROUND_SYSTEM
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
-import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.resolvedCourseCardStyle
+import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.resolvedWallpaperBlur
 import cn.lazzyy.qingke.data.resolvedWallpaperDim
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeMiuixVariant
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeStylePalette
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
+import cn.lazzyy.qingke.ui.adaptive.PlatformUiStyleHost
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.activeMiuixVariant
+import cn.lazzyy.qingke.ui.adaptive.activeUiMode
+import cn.lazzyy.qingke.ui.adaptive.resolveQingkeStylePalette
 import cn.lazzyy.qingke.ui.blur.rememberSolidColorBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeCardBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.material3.rememberDynamicColorScheme
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -117,13 +133,11 @@ fun QingkeBackgroundLayer(
 }
 
 /**
- * 主题入口。
- * - [settings.backgroundMode] != system 且有 [backgroundImage]：无论是否开启莫奈动态取色，
- *   均在保留主题主色与对比色的前提下把 surface/background 透明化以透出壁纸，
- *   并向全应用广播 [LocalQingkeWallpaperSpec] 与 [LocalQingkeCardStyle]。
- * - 其余场景走原生 Miuix 纯色 / 莫奈色系。
- * - [settings.uiScale] 在 0.7~1.4 之间整体缩放：density 与 fontScale 同步乘，
- *   所以 dp 尺寸和字号一起变，布局比例保持一致。
+ * 主题入口（统一承载 Glasmio / Fluent / Material / MIUIX 四种 UI 风格）：
+ * - [settings.uiMode] 切换四种设计体系（对齐 Duck-Detector 四套界面风格）；
+ * - [settings.backgroundMode] != system 且有 [backgroundImage]：保留主题主色与对比色的前提下将
+ *   surface/background 透明化以透出壁纸，并向全应用广播 [LocalQingkeWallpaperSpec] 与 [LocalQingkeCardStyle]；
+ * - [settings.uiScale] 在 0.7~1.4 之间整体缩放 density，dp 尺寸和字号同步缩放。
  */
 @Composable
 fun QingkeTheme(
@@ -139,6 +153,8 @@ fun QingkeTheme(
         THEME_DARK -> true
         else -> systemDark
     }
+    val uiMode = settings.activeUiMode()
+    val miuixVariant = settings.activeMiuixVariant()
     val schemeMode = when (themeMode) {
         THEME_LIGHT -> if (settings.useMonet) ColorSchemeMode.MonetLight else ColorSchemeMode.Light
         THEME_DARK -> if (settings.useMonet) ColorSchemeMode.MonetDark else ColorSchemeMode.Dark
@@ -156,35 +172,119 @@ fun QingkeTheme(
             enabled = customBg,
         )
     }
-    val lightColors = remember {
-        lightColorScheme(
-            primary = Color(0xFF3482FF),
-            onPrimary = Color(0xFFFFFFFF),
-            surface = Color(0xFFF4F6FA),
-            onSurface = Color(0xFF0E131D),
-            surfaceContainer = Color(0xFFFFFFFF),
-            onBackground = Color(0xFF0E131D),
-            background = Color(0xFFF4F6FA),
-            secondaryVariant = Color(0xFFECEFF5),
-            onSecondaryVariant = Color(0xFF2B3140),
-            onSurfaceContainerVariant = Color(0xFF6B7280),
-            outline = Color(0xFFD6DBE4),
-        )
+
+    // 按当前 UI 风格确定基础色板：确保直接读取 MiuixTheme.colorScheme 的所有既有文本与图形自动跟随当前风格！
+    val lightColors = remember(uiMode) {
+        when (uiMode) {
+            QingkeUiMode.Glasmio -> lightColorScheme(
+                primary = Color(0xFF0088FF),
+                onPrimary = Color(0xFFFFFFFF),
+                surface = Color(0xFFF2F2F7),
+                onSurface = Color(0xFF000000),
+                surfaceContainer = Color(0xFFFFFFFF),
+                onBackground = Color(0xFF000000),
+                background = Color(0xFFF2F2F7),
+                secondaryVariant = Color(0xFFE5E5EA),
+                onSecondaryVariant = Color(0xFF1C1C1E),
+                onSurfaceContainerVariant = Color(0x993C3C43),
+                outline = Color(0x2E3C3C43),
+            )
+            QingkeUiMode.Fluent -> lightColorScheme(
+                primary = Color(0xFF0067C0),
+                onPrimary = Color(0xFFFFFFFF),
+                surface = Color(0xFFF3F3F3),
+                onSurface = Color(0xE4000000),
+                surfaceContainer = Color(0xFFFBFBFB),
+                onBackground = Color(0xE4000000),
+                background = Color(0xFFF3F3F3),
+                secondaryVariant = Color(0xFFEAEAEA),
+                onSecondaryVariant = Color(0xE4000000),
+                onSurfaceContainerVariant = Color(0x9E000000),
+                outline = Color(0x1E000000),
+            )
+            QingkeUiMode.Material -> lightColorScheme(
+                primary = Color(0xFF2863C6),
+                onPrimary = Color(0xFFFFFFFF),
+                surface = Color(0xFFECEFF6),
+                onSurface = Color(0xFF171C24),
+                surfaceContainer = Color(0xFFFAFBFD),
+                onBackground = Color(0xFF171C24),
+                background = Color(0xFFECEFF6),
+                secondaryVariant = Color(0xFFE1E6F2),
+                onSecondaryVariant = Color(0xFF1E2636),
+                onSurfaceContainerVariant = Color(0xFF565E6E),
+                outline = Color(0xFFC8D0DF),
+            )
+            QingkeUiMode.Miuix -> lightColorScheme(
+                primary = Color(0xFF3482FF),
+                onPrimary = Color(0xFFFFFFFF),
+                surface = Color(0xFFF4F6FA),
+                onSurface = Color(0xFF0E131D),
+                surfaceContainer = Color(0xFFFFFFFF),
+                onBackground = Color(0xFF0E131D),
+                background = Color(0xFFF4F6FA),
+                secondaryVariant = Color(0xFFECEFF5),
+                onSecondaryVariant = Color(0xFF2B3140),
+                onSurfaceContainerVariant = Color(0xFF6B7280),
+                outline = Color(0xFFD6DBE4),
+            )
+        }
     }
-    val darkColors = remember {
-        darkColorScheme(
-            primary = Color(0xFF5DA0FF),
-            onPrimary = Color(0xFF001B44),
-            surface = Color(0xFF000000),
-            onSurface = Color(0xFFF5F7FA),
-            surfaceContainer = Color(0xFF14161B),
-            onBackground = Color(0xFFF5F7FA),
-            background = Color(0xFF000000),
-            secondaryVariant = Color(0xFF1F222A),
-            onSecondaryVariant = Color(0xFFE3E7F0),
-            onSurfaceContainerVariant = Color(0xFF8E95A4),
-            outline = Color(0xFF2B2F3A),
-        )
+    val darkColors = remember(uiMode) {
+        when (uiMode) {
+            QingkeUiMode.Glasmio -> darkColorScheme(
+                primary = Color(0xFF0A84FF),
+                onPrimary = Color(0xFFFFFFFF),
+                surface = Color(0xFF000000),
+                onSurface = Color(0xFFFFFFFF),
+                surfaceContainer = Color(0xFF1C1C1E),
+                onBackground = Color(0xFFFFFFFF),
+                background = Color(0xFF000000),
+                secondaryVariant = Color(0xFF2C2C2E),
+                onSecondaryVariant = Color(0xFFEBEBF5),
+                onSurfaceContainerVariant = Color(0xB2EBEBF5),
+                outline = Color(0x2BFFFFFF),
+            )
+            QingkeUiMode.Fluent -> darkColorScheme(
+                primary = Color(0xFF60CDFF),
+                onPrimary = Color(0xFF000000),
+                surface = Color(0xFF202020),
+                onSurface = Color(0xFFFFFFFF),
+                surfaceContainer = Color(0xFF2B2B2B),
+                onBackground = Color(0xFFFFFFFF),
+                background = Color(0xFF202020),
+                secondaryVariant = Color(0xFF383838),
+                onSecondaryVariant = Color(0xFFFFFFFF),
+                onSurfaceContainerVariant = Color(0xC5FFFFFF),
+                outline = Color(0x24FFFFFF),
+            )
+            QingkeUiMode.Material -> darkColorScheme(
+                primary = Color(0xFFA5C8FF),
+                onPrimary = Color(0xFF00315F),
+                surface = Color(0xFF1A1D24),
+                onSurface = Color(0xFFE3E7F0),
+                surfaceContainer = Color(0xFF252933),
+                onBackground = Color(0xFFE3E7F0),
+                background = Color(0xFF1A1D24),
+                secondaryVariant = Color(0xFF2F3440),
+                onSecondaryVariant = Color(0xFFD8E2F4),
+                onSurfaceContainerVariant = Color(0xFF9EA6B7),
+                outline = Color(0xFF3E4554),
+            )
+            QingkeUiMode.Miuix -> darkColorScheme(
+                primary = Color(0xFF5DA0FF),
+                onPrimary = Color(0xFF001B44),
+                surface = Color(0xFF000000),
+                onSurface = Color(0xFFF5F7FA),
+                surfaceContainer = Color(0xFF14161B),
+                onBackground = Color(0xFFF5F7FA),
+                background = Color(0xFF000000),
+                secondaryVariant = Color(0xFF1F222A),
+                onSecondaryVariant = Color(0xFFE3E7F0),
+                onSurfaceContainerVariant = Color(0xFF8E95A4),
+                outline = Color(0xFF2B2F3A),
+            )
+        }
     }
     val controller = remember(schemeMode, lightColors, darkColors) {
         ThemeController(
@@ -195,89 +295,188 @@ fun QingkeTheme(
         )
     }
     MiuixTheme(controller = controller) {
-        // 关键：莫奈模式下 ThemeController 会忽略 lightColors/darkColors 并生成不透明动态色板；
-        // 因此在 MiuixTheme(controller) 内部读取最终色板，壁纸模式下再派生透明 surface/background
-        // 覆盖内层 MiuixTheme，既完整保留莫奈动态配色，又让自定义图片/手机壁纸始终生效。
         val baseColors = MiuixTheme.colorScheme
-        val opaqueSurface = baseColors.surface.copy(alpha = 1f)
+        // Material 3 Expressive TonalSpot 2025 动态调色板（对齐 Duck-Detector rememberDynamicColorScheme）
+        val materialColorScheme = rememberDynamicColorScheme(
+            seedColor = baseColors.primary,
+            isDark = dark,
+            style = PaletteStyle.TonalSpot,
+            specVersion = ColorSpec.SpecVersion.SPEC_2025,
+        )
+        val stylePalette = remember(uiMode, miuixVariant, dark, baseColors, materialColorScheme) {
+            resolveQingkeStylePalette(
+                mode = uiMode,
+                miuixVariant = miuixVariant,
+                dark = dark,
+                seedAccent = baseColors.primary,
+                baseSurface = baseColors.surface.copy(alpha = 1f),
+                baseContainer = baseColors.surfaceContainer.copy(alpha = 1f),
+                materialPrimary = materialColorScheme.primary,
+                materialOnPrimary = materialColorScheme.onPrimary,
+                materialSurfaceContainer = materialColorScheme.surfaceContainer,
+                materialSurfaceBright = materialColorScheme.surfaceBright,
+                materialSurfaceHigh = materialColorScheme.surfaceContainerHigh,
+                materialSecondaryContainer = materialColorScheme.secondaryContainer,
+                materialOnSecondaryContainer = materialColorScheme.onSecondaryContainer,
+                materialOutlineVariant = materialColorScheme.outlineVariant,
+            )
+        }
+        val opaqueSurface = stylePalette.pageBackground.copy(alpha = 1f)
         val containerAlpha = if (dark) 0.76f else 0.82f
-        val effectiveColors = remember(baseColors, dark, customBg) {
-            if (customBg) {
-                // 保留 RGB 亮度，确保 Miuix Glass 组件按 surface/background 亮度正确判定深浅色玻璃；
-                // 同时提亮 onBackgroundVariant，使壁纸上的分组小标题（SmallTitle）在零遮罩时依然清晰可读。
+        val effectiveColors = remember(baseColors, stylePalette, dark, customBg, uiMode) {
+            val synced = if (uiMode == QingkeUiMode.Material) {
                 baseColors.copy(
-                    surface = baseColors.surface.copy(alpha = 0f),
-                    background = baseColors.background.copy(alpha = 0f),
-                    onBackgroundVariant = baseColors.onBackground.copy(alpha = 0.88f),
-                    surfaceContainer = baseColors.surfaceContainer.copy(alpha = containerAlpha),
-                    secondaryVariant = baseColors.secondaryVariant.copy(alpha = containerAlpha),
+                    primary = stylePalette.accent,
+                    onPrimary = stylePalette.onAccent,
+                    surface = stylePalette.pageBackground,
+                    background = stylePalette.pageBackground,
+                    surfaceContainer = stylePalette.cardSurface,
+                    surfaceContainerHigh = stylePalette.cardElevatedSurface,
+                    secondaryVariant = stylePalette.insetSurface,
+                    outline = stylePalette.cardBorder,
+                    dividerLine = stylePalette.separator,
                 )
             } else {
                 baseColors
             }
+            if (customBg) {
+                synced.copy(
+                    surface = synced.surface.copy(alpha = 0f),
+                    background = synced.background.copy(alpha = 0f),
+                    onBackgroundVariant = synced.onBackground.copy(alpha = 0.88f),
+                    surfaceContainer = synced.surfaceContainer.copy(alpha = containerAlpha),
+                    secondaryVariant = synced.secondaryVariant.copy(alpha = containerAlpha),
+                )
+            } else {
+                synced
+            }
         }
-        // 始终在单一 MiuixTheme 分支下渲染，防止切换纯色/壁纸或异步壁纸解码完成时重建整个导航树与协程。
+        val materialShapes = remember(uiMode) {
+            when (uiMode) {
+                QingkeUiMode.Fluent -> Shapes(
+                    extraSmall = RoundedCornerShape(3.dp),
+                    small = RoundedCornerShape(4.dp),
+                    medium = RoundedCornerShape(4.dp),
+                    large = RoundedCornerShape(6.dp),
+                    extraLarge = RoundedCornerShape(8.dp),
+                )
+                QingkeUiMode.Glasmio -> Shapes(
+                    extraSmall = RoundedCornerShape(8.dp),
+                    small = RoundedCornerShape(14.dp),
+                    medium = RoundedCornerShape(20.dp),
+                    large = RoundedCornerShape(24.dp),
+                    extraLarge = RoundedCornerShape(32.dp),
+                )
+                else -> Shapes(
+                    extraSmall = RoundedCornerShape(6.dp),
+                    small = RoundedCornerShape(10.dp),
+                    medium = RoundedCornerShape(16.dp),
+                    large = RoundedCornerShape(22.dp),
+                    extraLarge = RoundedCornerShape(28.dp),
+                )
+            }
+        }
+        val effectiveMaterialScheme = remember(materialColorScheme, stylePalette, customBg) {
+            materialColorScheme.copy(
+                primary = stylePalette.accent,
+                onPrimary = stylePalette.onAccent,
+                background = if (customBg) Color.Transparent else stylePalette.pageBackground,
+                surface = if (customBg) Color.Transparent else stylePalette.pageBackground,
+                surfaceContainer = stylePalette.cardSurface,
+                surfaceBright = stylePalette.cardSurface,
+                surfaceContainerHigh = stylePalette.insetSurface,
+                secondaryContainer = stylePalette.selectionContainer,
+                onSecondaryContainer = stylePalette.onSelectionContainer,
+                outlineVariant = stylePalette.separator,
+                error = stylePalette.danger,
+            )
+        }
         MiuixTheme(colors = effectiveColors) {
-            val base = LocalDensity.current
-            val solidBackdrop = rememberSolidColorBackdrop(opaqueSurface)
-            val wallpaperBackdrop = backdrop ?: rememberQingkeBackdrop()
-            val cardBlurBackdrop = rememberQingkeBackdrop()
-            val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID
-            val needsWallpaperLayer = effectsEnabled && (customBg || backdrop != null)
-            val needsCardBlurLayer = effectsEnabled && customBg && wallpaperSpec.blurDp < 22f
-            val activeSurfaceBackdrop = when {
-                !effectsEnabled -> null
-                customBg -> wallpaperBackdrop
-                else -> solidBackdrop
-            }
-            val activeCardBackdrop = when {
-                !effectsEnabled -> null
-                needsCardBlurLayer -> cardBlurBackdrop
-                customBg -> wallpaperBackdrop
-                else -> solidBackdrop
-            }
-            val cardWallpaperSpec = remember(wallpaperSpec) {
-                if (!wallpaperSpec.enabled) wallpaperSpec
-                else wallpaperSpec.copy(blurDp = maxOf(wallpaperSpec.blurDp, 22f))
-            }
-            CompositionLocalProvider(
-                // sp.toPx() = value * fontScale * density；只缩放 density 即可让 dp 与 sp 同倍率缩放，
-                // 避免 fontScale 再乘一次导致文字按 uiScale² 失真。
-                LocalDensity provides Density(base.density * uiScale, base.fontScale),
-                LocalQingkeUiScale provides uiScale,
-                LocalQingkeDark provides dark,
-                LocalQingkeCustomBackground provides customBg,
-                LocalQingkeBlurEnabled provides effectsEnabled,
-                LocalCardAlpha provides settings.courseTintAlpha.coerceIn(0.2f, 1f),
-                LocalPanelRadius provides (settings.resolvedCourseCornerRadius() + 8f).dp,
-                LocalQingkeCardStyle provides cardStyle,
-                LocalQingkeOpaqueSurface provides opaqueSurface,
-                LocalQingkeWallpaperSpec provides wallpaperSpec,
-                LocalQingkeSurfaceBackdrop provides activeSurfaceBackdrop,
-                LocalQingkeCardBackdrop provides activeCardBackdrop,
+            val miuixIndication = LocalIndication.current
+            MaterialTheme(
+                colorScheme = effectiveMaterialScheme,
+                shapes = materialShapes,
             ) {
-                ApplySystemBars()
-                Box(Modifier.fillMaxSize()) {
-                    // 预模糊静态壁纸采样层：藏在不透明真实背景之下，壁纸变更时仅录制一次；
-                    // 全应用磨砂/玻璃卡片滚动时直接零模糊采样此层，杜绝逐卡多级高斯模糊卡顿。
-                    if (needsCardBlurLayer) {
-                        QingkeBackgroundLayer(
-                            spec = cardWallpaperSpec,
-                            fallbackSurface = opaqueSurface,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .qingkeLayer(cardBlurBackdrop),
-                        )
+                val activeIndication = if (uiMode == QingkeUiMode.Material) LocalIndication.current else miuixIndication
+                val base = LocalDensity.current
+                val solidBackdrop = rememberSolidColorBackdrop(opaqueSurface)
+                val wallpaperBackdrop = backdrop ?: rememberQingkeBackdrop()
+                val cardBlurBackdrop = rememberQingkeBackdrop()
+                val styleUsesBlur = when (uiMode) {
+                    QingkeUiMode.Glasmio -> true
+                    QingkeUiMode.Miuix -> true
+                    QingkeUiMode.Fluent -> customBg
+                    QingkeUiMode.Material -> customBg
+                }
+                val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID && styleUsesBlur
+                val needsWallpaperLayer = effectsEnabled && (customBg || backdrop != null)
+                val needsCardBlurLayer = effectsEnabled && customBg && wallpaperSpec.blurDp < 22f
+                val activeSurfaceBackdrop = when {
+                    !effectsEnabled -> null
+                    customBg -> wallpaperBackdrop
+                    else -> solidBackdrop
+                }
+                val activeCardBackdrop = when {
+                    !effectsEnabled -> null
+                    needsCardBlurLayer -> cardBlurBackdrop
+                    customBg -> wallpaperBackdrop
+                    else -> solidBackdrop
+                }
+                val cardWallpaperSpec = remember(wallpaperSpec) {
+                    if (!wallpaperSpec.enabled) wallpaperSpec
+                    else wallpaperSpec.copy(blurDp = maxOf(wallpaperSpec.blurDp, 22f))
+                }
+                val panelRadius = when (uiMode) {
+                    QingkeUiMode.Fluent -> 6.dp
+                    QingkeUiMode.Glasmio -> (settings.resolvedCourseCornerRadius() + 14f).dp
+                    QingkeUiMode.Material -> (settings.resolvedCourseCornerRadius() + 12f).dp
+                    QingkeUiMode.Miuix -> (settings.resolvedCourseCornerRadius() + if (miuixVariant == MiuixVisualVariant.Os3) 10f else 8f).dp
+                }
+                CompositionLocalProvider(
+                    LocalIndication provides activeIndication,
+                    LocalDensity provides Density(base.density * uiScale, base.fontScale),
+                    LocalQingkeUiScale provides uiScale,
+                    LocalQingkeDark provides dark,
+                    LocalQingkeUiMode provides uiMode,
+                    LocalQingkeMiuixVariant provides miuixVariant,
+                    LocalQingkeStylePalette provides stylePalette,
+                    LocalQingkeCustomBackground provides customBg,
+                    LocalQingkeBlurEnabled provides effectsEnabled,
+                    LocalCardAlpha provides settings.courseTintAlpha.coerceIn(0.2f, 1f),
+                    LocalPanelRadius provides panelRadius,
+                    LocalQingkeCardStyle provides cardStyle,
+                    LocalQingkeOpaqueSurface provides opaqueSurface,
+                    LocalQingkeWallpaperSpec provides wallpaperSpec,
+                    LocalQingkeSurfaceBackdrop provides activeSurfaceBackdrop,
+                    LocalQingkeCardBackdrop provides activeCardBackdrop,
+                ) {
+                    ApplySystemBars()
+                    PlatformUiStyleHost(
+                        mode = uiMode,
+                        darkTheme = dark,
+                        accentColor = stylePalette.accent,
+                        blurEnabled = effectsEnabled,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            if (needsCardBlurLayer) {
+                                QingkeBackgroundLayer(
+                                    spec = cardWallpaperSpec,
+                                    fallbackSurface = opaqueSurface,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .qingkeLayer(cardBlurBackdrop),
+                                )
+                            }
+                            QingkeBackgroundLayer(
+                                spec = wallpaperSpec,
+                                fallbackSurface = opaqueSurface,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (needsWallpaperLayer) Modifier.qingkeLayer(wallpaperBackdrop) else Modifier),
+                            )
+                            content()
+                        }
                     }
-                    // 真实可见根背景层：纯色背景不套 LayerBackdrop，改用坐标无关 SolidColorBackdrop。
-                    QingkeBackgroundLayer(
-                        spec = wallpaperSpec,
-                        fallbackSurface = opaqueSurface,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (needsWallpaperLayer) Modifier.qingkeLayer(wallpaperBackdrop) else Modifier),
-                    )
-                    content()
                 }
             }
         }

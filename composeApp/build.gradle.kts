@@ -66,7 +66,6 @@ kotlin {
                 implementation(libs.miuix.core)
                 implementation(libs.miuix.glass)
                 implementation(libs.miuix.nav)
-                implementation(libs.miuix.window)
                 implementation(libs.ktor.client.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)
@@ -96,6 +95,7 @@ kotlin {
         val desktopMain by getting {
             dependencies {
                 implementation(libs.ktor.client.cio)
+                implementation(libs.miuix.window)
             }
         }
     }

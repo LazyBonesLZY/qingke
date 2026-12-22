@@ -12,26 +12,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import cn.lazzyy.qingke.data.AppRepository
 import cn.lazzyy.qingke.data.cookieRecords
 import cn.lazzyy.qingke.data.copyToClipboard
+import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTopBar
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import kotlinx.serialization.json.Json
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -74,72 +73,52 @@ class JwxtWebActivity : ComponentActivity() {
             },
         )
         setContent {
-            QingkeTheme {
+            val snapshot by AppRepository.shared.state.collectAsState()
+            QingkeTheme(settings = snapshot.settings) {
                 Scaffold(
                     containerColor = MiuixTheme.colorScheme.surface,
                     topBar = {
-                        GlassTopAppBar(
+                        QingkeTopBar(
                             title = title.value,
-                            expandable = false,
-                            navigationIcon = {
-                                GlassIconButton(onClick = { finish() }, inheritTopBarMaterial = true) {
+                            onBack = { finish() },
+                            actions = {
+                                QingkeTextButton(
+                                    text = if (desktopMode.value) "电脑版" else "手机版",
+                                    onClick = {
+                                        val next = !desktopMode.value
+                                        desktopMode.value = next
+                                        webView?.apply {
+                                            settings.userAgentString = if (next) DESKTOP_UA else MOBILE_UA
+                                            settings.useWideViewPort = true
+                                            settings.loadWithOverviewMode = true
+                                            reload()
+                                        }
+                                    },
+                                    primary = desktopMode.value,
+                                    minHeight = 30.dp,
+                                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                                QingkeIconButton(
+                                    onClick = { copyWebPageText() },
+                                    tonalChrome = true,
+                                    minSize = 34.dp,
+                                ) {
                                     DirectionalSymbolIcon(
-                                        symbol = MiuixIcons.Symbol.Back,
-                                        contentDescription = "返回",
+                                        symbol = MiuixIcons.Symbol.Document,
+                                        contentDescription = "复制页面文本",
                                         tint = MiuixTheme.colorScheme.onBackground,
                                     )
                                 }
-                            },
-                            actions = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(end = 6.dp),
+                                QingkeIconButton(
+                                    onClick = { webView?.reload() },
+                                    tonalChrome = true,
+                                    minSize = 34.dp,
                                 ) {
-                                    TextButton(
-                                        text = if (desktopMode.value) "电脑版" else "手机版",
-                                        onClick = {
-                                            val next = !desktopMode.value
-                                            desktopMode.value = next
-                                            webView?.apply {
-                                                settings.userAgentString = if (next) DESKTOP_UA else MOBILE_UA
-                                                settings.useWideViewPort = true
-                                                settings.loadWithOverviewMode = true
-                                                reload()
-                                            }
-                                        },
-                                        minWidth = 48.dp,
-                                        minHeight = 28.dp,
-                                        cornerRadius = 14.dp,
-                                        colors = if (desktopMode.value) {
-                                            ButtonDefaults.textButtonColors(
-                                                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                                textColor = MiuixTheme.colorScheme.primary,
-                                            )
-                                        } else {
-                                            ButtonDefaults.textButtonColors()
-                                        },
+                                    DirectionalSymbolIcon(
+                                        symbol = MiuixIcons.Symbol.Refresh,
+                                        contentDescription = "刷新",
+                                        tint = MiuixTheme.colorScheme.onBackground,
                                     )
-                                    GlassIconButton(
-                                        onClick = { copyWebPageText() },
-                                        inheritTopBarMaterial = true,
-                                    ) {
-                                        DirectionalSymbolIcon(
-                                            symbol = MiuixIcons.Symbol.Document,
-                                            contentDescription = "复制页面文本",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                        )
-                                    }
-                                    GlassIconButton(
-                                        onClick = { webView?.reload() },
-                                        inheritTopBarMaterial = true,
-                                    ) {
-                                        DirectionalSymbolIcon(
-                                            symbol = MiuixIcons.Symbol.Refresh,
-                                            contentDescription = "刷新",
-                                            tint = MiuixTheme.colorScheme.onBackground,
-                                        )
-                                    }
                                 }
                             },
                         )
@@ -151,7 +130,6 @@ class JwxtWebActivity : ComponentActivity() {
                                 webView = this
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                 settings.javaScriptEnabled = true
-                                // Keep JavaScript for official portals, but never expose local files.
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
                                 @Suppress("DEPRECATION")

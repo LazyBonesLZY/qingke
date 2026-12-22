@@ -10,8 +10,7 @@ import cn.lazzyy.qingke.data.decodeImageBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -27,20 +26,22 @@ actual fun QingkeBackgroundPickerButton(
     label: String,
     onPicked: (String) -> Unit,
 ) {
-    Button(onClick = {
-        val chooser = JFileChooser().apply {
-            dialogTitle = label
-            fileFilter = FileNameExtensionFilter(
-                "图片文件",
-                "png", "jpg", "jpeg", "webp", "bmp",
-            )
-        }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-            chooser.selectedFile?.absolutePath?.let(onPicked)
-        }
-    }) {
-        Text(label)
-    }
+    QingkeTextButton(
+        text = label,
+        primary = true,
+        onClick = {
+            val chooser = JFileChooser().apply {
+                dialogTitle = label
+                fileFilter = FileNameExtensionFilter(
+                    "图片文件",
+                    "png", "jpg", "jpeg", "webp", "bmp",
+                )
+            }
+            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                chooser.selectedFile?.absolutePath?.let(onPicked)
+            }
+        },
+    )
 }
 
 @Composable

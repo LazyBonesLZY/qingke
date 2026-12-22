@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,17 +40,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.components.Inset
-import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 
 class WidgetConfigActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +67,7 @@ class WidgetConfigActivity : ComponentActivity() {
             QingkeTheme(settings = snap.settings) {
                 var selected by remember { mutableStateOf(initialStyle) }
                 val dark = LocalQingkeDark.current
+                val palette = QingkeAdaptiveTheme.palette
                 val aspect = when (range) {
                     WidgetRange.Square -> 1f
                     WidgetRange.Week -> 1.33f
@@ -117,12 +115,11 @@ class WidgetConfigActivity : ComponentActivity() {
                     ScreenHeader("", "小组件样式", "实时预览效果，添加到桌面后可自由缩放")
                     Spacer(Modifier.height(Space.m))
 
-                    // 模拟桌面壁纸衬底，直观对比磨砂 / 玻璃 / 纯色三种通透度
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Inset.page)
-                            .clip(Radius.large)
+                            .clip(RoundedCornerShape(palette.cardRadius))
                             .background(
                                 Brush.linearGradient(
                                     if (dark) {
@@ -166,39 +163,32 @@ class WidgetConfigActivity : ComponentActivity() {
                         }
                     }
 
-                    SmallTitle(text = "材质外观")
-                    GlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Inset.page),
-                        insideMargin = PaddingValues(0.dp),
-                    ) {
+                    QingkeSectionTitle(text = "材质外观")
+                    QingkeSettingsCard {
                         listOf(
                             Triple(WidgetStyle.Blur, "轻透磨砂（推荐）", "柔和半透明雾面底，壁纸透光且文字清晰"),
                             Triple(WidgetStyle.Glass, "晶透玻璃", "高通透液态玻璃与上下柔光边，贴合壁纸"),
                             Triple(WidgetStyle.Solid, "经典纯色", "不透明简洁卡片，极致对比度"),
                         ).forEach { (style, name, desc) ->
-                            RadioButtonPreference(
+                            QingkeRadioPreference(
                                 title = name,
                                 summary = desc,
                                 selected = selected == style,
-                                radioButtonLocation = RadioButtonLocation.End,
                                 onClick = { selected = style },
                             )
                         }
                     }
 
                     Spacer(Modifier.height(Space.l))
-                    Button(
+                    QingkeTextButton(
+                        text = "应用到桌面小组件",
                         onClick = { finishWith(id, selected) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Inset.page),
+                        primary = true,
                         minHeight = 48.dp,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text("应用到桌面小组件")
-                    }
+                    )
                 }
             }
         }

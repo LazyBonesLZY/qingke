@@ -69,6 +69,8 @@ class BackupExportTest {
                     ),
                 ),
                 themeMode = THEME_DARK,
+                uiMode = UI_MODE_GLASMIO,
+                miuixStyle = MIUIX_STYLE_OS3,
                 useMonet = true,
                 courseCornerRadius = 12f,
                 remindBeforeClass = true,
@@ -110,6 +112,8 @@ class BackupExportTest {
         assertEquals(1, restored.settings.customSlots.size)
         assertEquals("数构", restored.settings.courseAliases["CS101"])
         assertEquals(THEME_DARK, restored.settings.themeMode)
+        assertEquals(UI_MODE_GLASMIO, restored.settings.uiMode)
+        assertEquals(MIUIX_STYLE_OS3, restored.settings.miuixStyle)
         assertTrue(restored.settings.useMonet)
         assertEquals(12f, restored.settings.courseCornerRadius)
         // 本地会话和设备私有的壁纸 URI 在同校恢复时得以保留。

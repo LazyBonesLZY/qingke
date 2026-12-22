@@ -174,4 +174,20 @@ class CustomCoursesAndThemeTest {
         assertTrue(assigned["c5"] != assigned["c6"])
         assertTrue(assigned["c4"] != assigned["c6"])
     }
+
+    @Test
+    fun fourUiModesAndMiuixVariantsNormalizeAndDefaultToMiuixOs4() {
+        val defaults = AppSettings()
+        assertEquals(UI_MODE_MIUIX, defaults.resolvedUiMode())
+        assertEquals(MIUIX_STYLE_OS4, defaults.resolvedMiuixStyle())
+
+        assertEquals(UI_MODE_GLASMIO, AppSettings(uiMode = " GLASMIO ").resolvedUiMode())
+        assertEquals(UI_MODE_FLUENT, AppSettings(uiMode = "Fluent").resolvedUiMode())
+        assertEquals(UI_MODE_MATERIAL, AppSettings(uiMode = "material").resolvedUiMode())
+        assertEquals(UI_MODE_MIUIX, AppSettings(uiMode = "unknown-style").resolvedUiMode())
+
+        assertEquals(MIUIX_STYLE_OS3, AppSettings(miuixStyle = "OS3").resolvedMiuixStyle())
+        assertEquals(MIUIX_STYLE_OS4, AppSettings(miuixStyle = "os4").resolvedMiuixStyle())
+        assertEquals(MIUIX_STYLE_OS4, AppSettings(miuixStyle = "invalid").resolvedMiuixStyle())
+    }
 }

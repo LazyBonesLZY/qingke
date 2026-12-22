@@ -32,8 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
 import cn.lazzyy.qingke.data.ignoreRequestFailure
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import androidx.core.view.WindowCompat
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -76,9 +75,7 @@ actual fun QingkeBackgroundPickerButton(
             onPicked(uri.toString())
         }
     }
-    Button(onClick = { launcher.launch(arrayOf("image/*")) }) {
-        Text(label)
-    }
+    QingkeTextButton(text = label, onClick = { launcher.launch(arrayOf("image/*")) }, primary = true)
 }
 
 @Composable

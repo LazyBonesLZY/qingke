@@ -132,15 +132,14 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -306,12 +305,12 @@ fun TimetableScreen(
             )
             if (snapshot.session.loggedIn) {
                 Spacer(Modifier.height(Space.s))
-                Button(
+                QingkeButton(
                     onClick = { nav.openSyncTerm() },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                     minHeight = 44.dp,
                 ) {
-                    Text("切换同步学年学期")
+                    Text("切换同步学年学期", color = LocalContentColor.current)
                 }
             }
             Spacer(Modifier.height(Space.l))
@@ -508,7 +507,7 @@ fun TimetableScreen(
                         )
                     }
                     if (!wide && weekPractices.isNotEmpty()) {
-                        SmallTitle(text = "本周实践")
+                        QingkeSectionTitle(text = "本周实践")
                         LessonGroup(
                             weekPractices.map { item ->
                                 LessonRowData(
@@ -576,7 +575,7 @@ fun TimetableScreen(
                         val daySlots = remember(weeks, selectedDate, weekHi) { weeks.day(selectedDate, weekHi) }
                         val dayWeek = teachingWeekOn(selectedDate, settings, today)
                         val inTerm = dayWeek in weekLo..weekHi
-                        SmallTitle(
+                        QingkeSectionTitle(
                             text = buildString {
                                 append("${selectedDate.monthNumber}月${selectedDate.dayOfMonth}日 · 周${WeekdayNames.getOrElse(weekdayIndex(selectedDate) - 1) { "?" }}")
                                 if (inTerm) append(" · 第${dayWeek}周")
@@ -716,26 +715,16 @@ private fun TimetableTopBar(
                         weekendSessions > 0 -> "周末+$weekendSessions"
                         else -> "5天视图"
                     }
-                    TextButton(
+                    QingkeTextButton(
                         text = weekendLabel,
                         onClick = onToggleWeekend,
                         modifier = Modifier.semantics {
                             contentDescription = if (showWeekend) "隐藏周末" else "显示周末"
                         },
+                        tonalAccent = showWeekend || weekendSessions > 0,
                         minWidth = 44.dp,
                         minHeight = 28.dp,
                         cornerRadius = 14.dp,
-                        colors = if (showWeekend || weekendSessions > 0) {
-                            ButtonDefaults.textButtonColors(
-                                color = primary.copy(alpha = 0.14f),
-                                textColor = primary,
-                            )
-                        } else {
-                            ButtonDefaults.textButtonColors(
-                                color = MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                                textColor = Tone.muted(),
-                            )
-                        },
                         insideMargin = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
                         textStyle = MiuixTheme.textStyles.footnote1.copy(
                             fontSize = 11.sp,
@@ -743,10 +732,11 @@ private fun TimetableTopBar(
                         ),
                     )
                 }
-                GlassIconButton(
+                QingkeIconButton(
                     onClick = onSearch,
+                    tonalChrome = true,
                     backdrop = surfaceBackdrop,
-                    size = 32.dp,
+                    minSize = 32.dp,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
@@ -755,10 +745,11 @@ private fun TimetableTopBar(
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
                 }
-                GlassIconButton(
+                QingkeIconButton(
                     onClick = onAddCourse,
+                    tonalChrome = true,
                     backdrop = surfaceBackdrop,
-                    size = 32.dp,
+                    minSize = 32.dp,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
@@ -789,7 +780,7 @@ private fun TimetableTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
             if (!wide) {
-                GlassSegmentedTabRow(
+                QingkeSegmentedRow(
                     tabs = listOf("周", "月"),
                     selectedIndex = mode,
                     onSelect = onModeChange,
@@ -842,11 +833,10 @@ private fun CompactWeekStrip(
             .heightIn(min = 34.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        QingkeIconButton(
             onClick = onPrev,
             enabled = week > weekLo,
-            minWidth = 32.dp,
-            minHeight = 32.dp,
+            minSize = 32.dp,
         ) {
             DirectionalSymbolIcon(
                 symbol = MiuixIcons.Symbol.ChevronBackward,
@@ -904,11 +894,10 @@ private fun CompactWeekStrip(
             }
         }
         Spacer(Modifier.width(2.dp))
-        IconButton(
+        QingkeIconButton(
             onClick = onNext,
             enabled = week < weekHi,
-            minWidth = 32.dp,
-            minHeight = 32.dp,
+            minSize = 32.dp,
         ) {
             DirectionalSymbolIcon(
                 symbol = MiuixIcons.Symbol.ChevronForward,
@@ -1077,7 +1066,7 @@ private fun MonthPager(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onPrev) {
+        QingkeIconButton(onClick = onPrev) {
             DirectionalSymbolIcon(
                 symbol = MiuixIcons.Symbol.ChevronBackward,
                 contentDescription = "上个月",
@@ -1095,7 +1084,7 @@ private fun MonthPager(
                 if (showToday) PillAction("回到今天", onToday)
             }
         }
-        IconButton(onClick = onNext) {
+        QingkeIconButton(onClick = onNext) {
             DirectionalSymbolIcon(
                 symbol = MiuixIcons.Symbol.ChevronForward,
                 contentDescription = "下个月",

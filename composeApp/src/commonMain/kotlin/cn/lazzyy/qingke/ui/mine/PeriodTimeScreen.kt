@@ -51,13 +51,13 @@ import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -154,7 +154,7 @@ fun PeriodTimeScreen(
             color = Tone.muted(),
             style = MiuixTheme.textStyles.footnote1,
         )
-        SmallTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
+        QingkeSectionTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
         QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = PaddingValues(0.dp),
@@ -218,7 +218,7 @@ fun PeriodTimeScreen(
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
                         if (!hasPeriodZero) {
-                            TextButton(
+                            QingkeTextButton(
                                 text = "+ 添加早读",
                                 onClick = {
                                     onUpdate { s ->
@@ -232,7 +232,7 @@ fun PeriodTimeScreen(
                                 minHeight = 44.dp,
                             )
                         }
-                        TextButton(
+                        QingkeTextButton(
                             text = if (showAddBlock) "收起新增" else "+ 新增节次块",
                             onClick = {
                                 if (!showAddBlock) {
@@ -293,7 +293,7 @@ fun PeriodTimeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Space.s),
                             ) {
-                                GlassTextField(
+                                QingkeTextField(
                                     state = newStartSecState,
                                     label = "开始节",
                                     inputTransformation = InputTransformation.maxLengthTrim(2),
@@ -302,7 +302,7 @@ fun PeriodTimeScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                                GlassTextField(
+                                QingkeTextField(
                                     state = newEndSecState,
                                     label = "结束节",
                                     inputTransformation = InputTransformation.maxLengthTrim(2),
@@ -317,7 +317,7 @@ fun PeriodTimeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Space.s),
                             ) {
-                                GlassTextField(
+                                QingkeTextField(
                                     state = newStartClockState,
                                     label = "开始时间",
                                     inputTransformation = InputTransformation.maxLengthTrim(5),
@@ -326,7 +326,7 @@ fun PeriodTimeScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                                GlassTextField(
+                                QingkeTextField(
                                     state = newEndClockState,
                                     label = "结束时间",
                                     inputTransformation = InputTransformation.maxLengthTrim(5),
@@ -340,9 +340,9 @@ fun PeriodTimeScreen(
                                 Text(addError, style = MiuixTheme.textStyles.footnote1, color = Tone.danger())
                             }
                             Spacer(Modifier.height(Space.m))
-                            Button(
+                            QingkeButton(
                                 onClick = {
-                                    if (!canAddBlock) return@Button
+                                    if (!canAddBlock) return@QingkeButton
                                     val key = candidateKey
                                     onUpdate { s ->
                                         val next = removeOverrideKeys(s.periodTimeOverrides, key).toMutableMap()
@@ -353,25 +353,26 @@ fun PeriodTimeScreen(
                                     showAddBlock = false
                                 },
                                 enabled = canAddBlock,
+                                primary = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 minHeight = 44.dp,
-                                colors = ButtonDefaults.buttonColorsPrimary(),
                             ) {
-                                Text("添加该节次")
+                                Text("添加该节次", color = LocalContentColor.current)
                             }
                         }
                     }
                 }
                 item(key = "reset") {
                     Spacer(Modifier.height(Space.m))
-                    Button(
+                    QingkeButton(
                         onClick = { confirmClear = true },
                         enabled = overrides.isNotEmpty(),
+                        destructive = overrides.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                         minHeight = 44.dp,
                     ) {
                         if (overrides.isEmpty()) {
-                            Text("还没有改过任何一节")
+                            Text("还没有改过任何一节", color = LocalContentColor.current)
                         } else {
                             Text("清除 ${overrides.size} 节修改，回到$sourceName", color = Tone.danger())
                         }
@@ -452,7 +453,7 @@ private fun PeriodTimeRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            GlassTextField(
+            QingkeTextField(
                 state = startState,
                 label = "开始",
                 inputTransformation = InputTransformation.maxLengthTrim(5),
@@ -465,7 +466,7 @@ private fun PeriodTimeRow(
                 style = MiuixTheme.textStyles.body2,
                 color = Tone.muted(),
             )
-            GlassTextField(
+            QingkeTextField(
                 state = endState,
                 label = "结束",
                 inputTransformation = InputTransformation.maxLengthTrim(5),

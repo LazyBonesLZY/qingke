@@ -2,6 +2,7 @@ package cn.lazzyy.qingke.ui.mine
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -68,20 +69,23 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeBasicRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -171,11 +175,10 @@ fun ScheduleShiftsScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        QingkeCard(
+        QingkeSettingsCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
         ) {
-            SwitchPreference(
+            QingkeSwitchPreference(
                 title = "法定节假日自动停课",
                 summary = "放假日自动跳过常规课程，已设定的整天调休与单课调课依然生效",
                 checked = snapshot.settings.holidaySkipClasses,
@@ -184,7 +187,7 @@ fun ScheduleShiftsScreen(
         }
 
         Spacer(Modifier.height(Space.m))
-        GlassSegmentedTabRow(
+        QingkeSegmentedRow(
             tabs = listOf("整天调休", "单课调课与停课"),
             selectedIndex = tab,
             onSelect = { tab = it },
@@ -196,10 +199,9 @@ fun ScheduleShiftsScreen(
 
         if (tab == 0) {
             if (cloud.offs.isNotEmpty() || cloudShifts.isNotEmpty()) {
-                SmallTitle(text = cloud.title.ifBlank { "云端调休" })
-                QingkeCard(
+                QingkeSectionTitle(text = cloud.title.ifBlank { "云端调休" })
+                QingkeSettingsCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = PaddingValues(0.dp),
                 ) {
                     cloud.offs.groupBy { it.name.ifBlank { "放假" } }.forEach { (name, days) ->
                         val dates = days.mapNotNull { parseIsoDate(it.date) }.sorted()
@@ -208,30 +210,29 @@ fun ScheduleShiftsScreen(
                             dates.size == 1 -> formatMonthDay(dates.first())
                             else -> "${formatMonthDay(dates.first())}–${formatMonthDay(dates.last())}"
                         }
-                        BasicComponent(title = name, summary = if (span.isBlank()) "放假没课" else "$span · 放假没课")
+                        QingkeBasicRow(title = name, summary = if (span.isBlank()) "放假没课" else "$span · 放假没课")
                     }
                     cloudShifts.forEach { shift ->
                         val rule = cloud.shifts.firstOrNull { it.id == shift.id }
-                        BasicComponent(
+                        QingkeBasicRow(
                             title = formatShift(shift),
                             summary = rule?.name?.ifBlank { "云端补课" } ?: "云端补课",
                         )
                     }
                 }
             }
-            SmallTitle(text = if (shifts.isEmpty()) "已有整天调休" else "已有整天调休 · ${shifts.size} 条")
+            QingkeSectionTitle(text = if (shifts.isEmpty()) "已有整天调休" else "已有整天调休 · ${shifts.size} 条")
             if (shifts.isEmpty()) {
                 EmptyState(
                     title = "暂无整天调休",
                     detail = "在下方选择原上课日与补课日期添加，适用于法定节假日整天对调",
                 )
             } else {
-                QingkeCard(
+                QingkeSettingsCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = PaddingValues(0.dp),
                 ) {
                     shifts.forEach { shift ->
-                        ArrowPreference(
+                        QingkeArrowPreference(
                             title = formatShift(shift),
                             summary = "点按删除",
                             endActions = {
@@ -243,7 +244,7 @@ fun ScheduleShiftsScreen(
                 }
             }
             if (offDays.isNotEmpty() || makeupDays.isNotEmpty()) {
-                SmallTitle(text = "节假日参考")
+                QingkeSectionTitle(text = "节假日参考")
                 if (offDays.isNotEmpty()) {
                     HolidayHintCard("放假的工作日，常当作原上课日", offDays) { date ->
                         from = date
@@ -260,42 +261,45 @@ fun ScheduleShiftsScreen(
                     }
                 }
             }
-            SmallTitle(text = "添加整天调休")
-            QingkeCard(
+            QingkeSectionTitle(text = "添加整天调休")
+            QingkeSettingsCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
             ) {
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "原上课日",
                     summary = from?.let { formatLongDate(it) } ?: "选择日期",
                     onClick = { picking = if (picking == "from") null else "from" },
                 )
                 ExpandPanel(visible = picking == "from") {
-                    ShiftDayPicker(
-                        initial = from ?: today,
-                        onPick = { date ->
-                            from = date
-                            picking = null
-                            error = null
-                        },
-                        embedded = true,
-                    )
+                    QingkeSettingsBlock {
+                        ShiftDayPicker(
+                            initial = from ?: today,
+                            onPick = { date ->
+                                from = date
+                                picking = null
+                                error = null
+                            },
+                            embedded = true,
+                        )
+                    }
                 }
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "调到哪天",
                     summary = to?.let { formatLongDate(it) } ?: "选择日期",
                     onClick = { picking = if (picking == "to") null else "to" },
                 )
                 ExpandPanel(visible = picking == "to") {
-                    ShiftDayPicker(
-                        initial = to ?: today,
-                        onPick = { date ->
-                            to = date
-                            picking = null
-                            error = null
-                        },
-                        embedded = true,
-                    )
+                    QingkeSettingsBlock {
+                        ShiftDayPicker(
+                            initial = to ?: today,
+                            onPick = { date ->
+                                to = date
+                                picking = null
+                                error = null
+                            },
+                            embedded = true,
+                        )
+                    }
                 }
             }
             val status = error
@@ -317,18 +321,18 @@ fun ScheduleShiftsScreen(
                 )
             }
             Spacer(Modifier.height(Space.m))
-            Button(
+            QingkeButton(
                 onClick = {
                     val src = from
                     val dest = to
                     if (src == null || dest == null) {
                         error = "原上课日和调到哪天都要选"
-                        return@Button
+                        return@QingkeButton
                     }
                     val conflict = snapshot.settings.shiftConflict(src, dest, snapshot.scheduleAdjust, today)
                     if (conflict != null) {
                         error = conflict
-                        return@Button
+                        return@QingkeButton
                     }
                     error = onAdd(src, dest)
                     if (error == null) {
@@ -342,25 +346,24 @@ fun ScheduleShiftsScreen(
                     }
                 },
                 enabled = from != null && to != null,
+                primary = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 minHeight = 44.dp,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text("保存整天调休") }
+            ) { Text("保存整天调休", color = LocalContentColor.current) }
         } else {
             // —— 单课调课与停课 ——
-            SmallTitle(text = if (adjustments.isEmpty()) "已有单课调整" else "已有单课调整 · ${adjustments.size} 条")
+            QingkeSectionTitle(text = if (adjustments.isEmpty()) "已有单课调整" else "已有单课调整 · ${adjustments.size} 条")
             if (adjustments.isEmpty()) {
                 EmptyState(
                     title = "暂无单课调课或停课",
                     detail = "老师临时通知某节课停课、改期或换教室时，可在这里精准微调单节课",
                 )
             } else {
-                QingkeCard(
+                QingkeSettingsCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = PaddingValues(0.dp),
                 ) {
                     adjustments.forEach { item ->
-                        ArrowPreference(
+                        QingkeArrowPreference(
                             title = item.courseName.ifBlank { item.courseId.ifBlank { "课程调整" } },
                             summary = formatCourseAdjustment(item),
                             endActions = {
@@ -375,18 +378,17 @@ fun ScheduleShiftsScreen(
                 }
             }
 
-            SmallTitle(text = "新增单课调课 / 停课")
+            QingkeSectionTitle(text = "新增单课调课 / 停课")
             if (courses.isEmpty()) {
                 EmptyState(
                     title = "当前还没有课程",
                     detail = "同步课表或添加自定义课程后，即可对单门课设置临时停课或改期",
                 )
             } else {
-                QingkeCard(
+                QingkeSettingsCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    insideMargin = PaddingValues(0.dp),
                 ) {
-                    GlassDropdownPreference(
+                    QingkeDropdownPreference(
                         title = "选择课程",
                         items = courses.map { it.courseName.ifBlank { it.courseId } },
                         selectedIndex = selectedCourseIdx.coerceIn(0, courses.lastIndex),
@@ -397,24 +399,26 @@ fun ScheduleShiftsScreen(
                             singleError = null
                         },
                     )
-                    ArrowPreference(
+                    QingkeArrowPreference(
                         title = "原上课日期",
                         summary = singleFromDate?.let { formatLongDate(it) } ?: "选择日期",
                         onClick = { singlePicking = if (singlePicking == "from") null else "from" },
                     )
                     ExpandPanel(visible = singlePicking == "from") {
-                        ShiftDayPicker(
-                            initial = singleFromDate ?: today,
-                            onPick = { date ->
-                                singleFromDate = date
-                                singlePicking = null
-                                singleError = null
-                            },
-                            embedded = true,
-                        )
+                        QingkeSettingsBlock {
+                            ShiftDayPicker(
+                                initial = singleFromDate ?: today,
+                                onPick = { date ->
+                                    singleFromDate = date
+                                    singlePicking = null
+                                    singleError = null
+                                },
+                                embedded = true,
+                            )
+                        }
                     }
                     if (coursePeriodOptions.size > 1) {
-                        GlassDropdownPreference(
+                        QingkeDropdownPreference(
                             title = "原节次范围",
                             items = coursePeriodOptions.map { it.second },
                             selectedIndex = fromPeriodIdx.coerceIn(0, coursePeriodOptions.lastIndex),
@@ -422,7 +426,7 @@ fun ScheduleShiftsScreen(
                             onSelectedIndexChange = { fromPeriodIdx = it },
                         )
                     }
-                    SwitchPreference(
+                    QingkeSwitchPreference(
                         title = "该节临时停课",
                         summary = if (singleCancelled) "仅跳过原日期该门课，不另行补课" else "关闭后可指定改期日期、目标节次与新教室",
                         checked = singleCancelled,
@@ -432,32 +436,37 @@ fun ScheduleShiftsScreen(
                         },
                     )
                     ExpandPanel(visible = !singleCancelled) {
-                        Column(Modifier.fillMaxWidth()) {
-                            ArrowPreference(
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                        ) {
+                            QingkeArrowPreference(
                                 title = "改到哪一天",
                                 summary = singleToDate?.let { formatLongDate(it) } ?: "选择目标日期",
                                 onClick = { singlePicking = if (singlePicking == "to") null else "to" },
                             )
                             ExpandPanel(visible = singlePicking == "to") {
-                                ShiftDayPicker(
-                                    initial = singleToDate ?: singleFromDate ?: today,
-                                    onPick = { date ->
-                                        singleToDate = date
-                                        singlePicking = null
-                                        singleError = null
-                                    },
-                                    embedded = true,
-                                )
+                                QingkeSettingsBlock {
+                                    ShiftDayPicker(
+                                        initial = singleToDate ?: singleFromDate ?: today,
+                                        onPick = { date ->
+                                            singleToDate = date
+                                            singlePicking = null
+                                            singleError = null
+                                        },
+                                        embedded = true,
+                                    )
+                                }
                             }
-                            GlassDropdownPreference(
+                            QingkeDropdownPreference(
                                 title = "目标节次",
                                 items = targetPeriodOptions.map { periodText(it) },
                                 selectedIndex = targetPeriodIdx.coerceIn(0, targetPeriodOptions.lastIndex),
                                 backdrop = glassBackdrop,
                                 onSelectedIndexChange = { targetPeriodIdx = it },
                             )
-                            Box(Modifier.fillMaxWidth().padding(horizontal = Inset.page, vertical = Space.s)) {
-                                GlassTextField(
+                            QingkeSettingsBlock(insideMargin = PaddingValues(horizontal = Inset.page, vertical = Space.s)) {
+                                QingkeTextField(
                                     state = roomState,
                                     label = "新教室（留空则沿用原教室）",
                                     inputTransformation = InputTransformation.maxLengthTrim(40),
@@ -488,18 +497,18 @@ fun ScheduleShiftsScreen(
                 }
 
                 Spacer(Modifier.height(Space.m))
-                Button(
+                QingkeButton(
                     onClick = {
-                        val course = pickedCourse ?: return@Button
+                        val course = pickedCourse ?: return@QingkeButton
                         val srcDate = singleFromDate
                         if (srcDate == null) {
                             singleError = "请选择原上课日期"
-                            return@Button
+                            return@QingkeButton
                         }
                         val destDate = singleToDate
                         if (!singleCancelled && destDate == null) {
                             singleError = "请选择改期后的目标日期，或勾选「该节临时停课」"
-                            return@Button
+                            return@QingkeButton
                         }
                         val fromPeriod = coursePeriodOptions.getOrNull(fromPeriodIdx)?.first.orEmpty()
                         val toPeriod = if (singleCancelled) "" else targetPeriodOptions.getOrElse(targetPeriodIdx) { "1-2" }
@@ -533,10 +542,10 @@ fun ScheduleShiftsScreen(
                         }
                     },
                     enabled = singleFromDate != null && (singleCancelled || singleToDate != null),
+                    primary = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                     minHeight = 44.dp,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(if (singleCancelled) "保存停课记录" else "保存单课调课") }
+                ) { Text(if (singleCancelled) "保存停课记录" else "保存单课调课", color = LocalContentColor.current) }
             }
         }
     }
@@ -585,13 +594,12 @@ private fun HolidayHintCard(
     days: List<HolidayDay>,
     onPick: (LocalDate) -> Unit,
 ) {
-    QingkeCard(
+    QingkeSettingsCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = PaddingValues(0.dp),
     ) {
         days.forEach { day ->
             val date = parseIsoDate(day.date) ?: return@forEach
-            ArrowPreference(
+            QingkeArrowPreference(
                 title = "${formatMonthDay(date)} 周${WeekdayNames.getOrElse(weekdayIndex(date) - 1) { "?" }} · ${day.chip()}",
                 summary = title,
                 onClick = { onPick(date) },
@@ -620,7 +628,7 @@ private fun ShiftDayPicker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val muted = Tone.muted()
-            IconButton(onClick = { month = month.minus(DatePeriod(months = 1)) }) {
+            QingkeIconButton(onClick = { month = month.minus(DatePeriod(months = 1)) }) {
                 DirectionalSymbolIcon(
                     symbol = MiuixIcons.Symbol.ChevronBackward,
                     contentDescription = "上一月",
@@ -634,7 +642,7 @@ private fun ShiftDayPicker(
                 style = MiuixTheme.textStyles.title3,
                 color = MiuixTheme.colorScheme.onBackground,
             )
-            IconButton(onClick = { month = month.plus(DatePeriod(months = 1)) }) {
+            QingkeIconButton(onClick = { month = month.plus(DatePeriod(months = 1)) }) {
                 DirectionalSymbolIcon(
                     symbol = MiuixIcons.Symbol.ChevronForward,
                     contentDescription = "下一月",
@@ -698,12 +706,12 @@ private fun ShiftDayPicker(
             }
         }
         Spacer(Modifier.height(Space.m))
-        Button(
+        QingkeButton(
             onClick = { onPick(selected) },
+            primary = true,
             modifier = Modifier.fillMaxWidth(),
             minHeight = 44.dp,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("用 ${formatLongDate(selected)}") }
+        ) { Text("用 ${formatLongDate(selected)}", color = LocalContentColor.current) }
     }
     if (embedded) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.m)) {

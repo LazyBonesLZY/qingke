@@ -40,13 +40,14 @@ import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -77,7 +78,7 @@ fun AiScheduleImportScreen(
             .padding(bottom = Space.xl),
     ) {
         Spacer(Modifier.height(Space.s))
-        SmallTitle(text = "第一步 · 让 AI 整理课表")
+        QingkeSectionTitle(text = "第一步 · 让 AI 整理课表")
         QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = Inset.card,
@@ -98,19 +99,19 @@ fun AiScheduleImportScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                Button(
+                QingkeButton(
                     onClick = {
                         copyToClipboard(AI_SCHEDULE_IMPORT_PROMPT)
                         onMessage("已复制 AI 提示词，去贴给 AI 即可")
                     },
+                    primary = true,
                     modifier = Modifier.weight(1f),
                     minHeight = 42.dp,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
-                    Text("复制 AI 提示词")
+                    Text("复制 AI 提示词", color = LocalContentColor.current)
                 }
                 if (school.loginUrl.isNotBlank()) {
-                    TextButton(
+                    QingkeTextButton(
                         text = "打开教务网页",
                         onClick = { openUrl(school.loginUrl) },
                         modifier = Modifier.weight(1f),
@@ -120,12 +121,12 @@ fun AiScheduleImportScreen(
             }
         }
 
-        SmallTitle(text = "第二步 · 粘贴 AI 生成结果")
+        QingkeSectionTitle(text = "第二步 · 粘贴 AI 生成结果")
         QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             insideMargin = Inset.card,
         ) {
-            GlassTextField(
+            QingkeTextField(
                 state = inputState,
                 label = "粘贴每行一节课的文本…",
                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 5, maxHeightInLines = 12),
@@ -148,7 +149,7 @@ fun AiScheduleImportScreen(
                         fontWeight = FontWeight.Medium,
                         color = if (parsed.slots.isNotEmpty()) Tone.success() else Tone.warning(),
                     )
-                    TextButton(
+                    QingkeTextButton(
                         text = "清空",
                         onClick = { inputState.setTextAndPlaceCursorAtEnd("") },
                         minHeight = 32.dp,
@@ -159,11 +160,10 @@ fun AiScheduleImportScreen(
 
         if (parsed.periodTimes.isNotEmpty()) {
             Spacer(Modifier.height(Space.s))
-            QingkeCard(
+            QingkeSettingsCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
             ) {
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "同时应用识别到的节次时间",
                     summary = parsed.periodTimes.entries.take(3).joinToString(" · ") { "${periodText(it.key)} ${it.value}" },
                     checked = applyPeriodTimes,
@@ -173,7 +173,7 @@ fun AiScheduleImportScreen(
         }
 
         if (parsed.warnings.isNotEmpty()) {
-            SmallTitle(text = "未识别行 · ${parsed.warnings.size} 条")
+            QingkeSectionTitle(text = "未识别行 · ${parsed.warnings.size} 条")
             QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = Inset.card,
@@ -190,7 +190,7 @@ fun AiScheduleImportScreen(
         }
 
         if (parsed.slots.isNotEmpty()) {
-            SmallTitle(text = "识别预览 · ${parsed.slots.size} 节")
+            QingkeSectionTitle(text = "识别预览 · ${parsed.slots.size} 节")
             QingkeCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 insideMargin = PaddingValues(vertical = Space.xs),
@@ -247,20 +247,23 @@ fun AiScheduleImportScreen(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 if (existingCustomCount > 0) {
-                    TextButton(
+                    QingkeTextButton(
                         text = "覆盖导入",
                         onClick = { pendingOverwrite = true },
                         modifier = Modifier.weight(1f),
                         minHeight = 44.dp,
                     )
                 }
-                Button(
+                QingkeButton(
                     onClick = { pendingOverwrite = false },
+                    primary = true,
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
-                    Text(if (existingCustomCount > 0) "追加导入（+$incrementalAdded）" else "立即导入 ${parsed.slots.size} 节")
+                    Text(
+                        if (existingCustomCount > 0) "追加导入（+$incrementalAdded）" else "立即导入 ${parsed.slots.size} 节",
+                        color = LocalContentColor.current,
+                    )
                 }
             }
         }

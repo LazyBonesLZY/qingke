@@ -32,9 +32,9 @@ import cn.lazzyy.qingke.rememberTextFileImporter
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 
 private val BackupGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
 
@@ -96,9 +96,9 @@ fun BackupScreen(
             .padding(contentPadding),
     ) {
         Spacer(Modifier.height(Space.s))
-        SmallTitle(text = "本地备份")
-        QingkeCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
-            ArrowPreference(
+        QingkeSectionTitle(text = "本地备份")
+        QingkeSettingsCard(modifier = BackupGroupModifier) {
+            QingkeArrowPreference(
                 title = "导出课表与设置 (.json)",
                 summary = "$localSummary · 不含密码与 Cookie",
                 onClick = {
@@ -106,16 +106,16 @@ fun BackupScreen(
                     exportJson(suggestedBackupFileName(), content)
                 },
             )
-            ArrowPreference(
+            QingkeArrowPreference(
                 title = "从备份恢复 (.json)",
                 summary = "恢复课表、自定义课程与个性化设置",
                 onClick = importJson,
             )
         }
 
-        SmallTitle(text = "系统日历")
-        QingkeCard(modifier = BackupGroupModifier, insideMargin = PaddingValues(0.dp)) {
-            ArrowPreference(
+        QingkeSectionTitle(text = "系统日历")
+        QingkeSettingsCard(modifier = BackupGroupModifier) {
+            QingkeArrowPreference(
                 title = "导出标准日历 (.ics)",
                 summary = when {
                     !snapshot.hasTimetable -> "同步或添加课程后可导出"
@@ -125,12 +125,12 @@ fun BackupScreen(
                 onClick = {
                     if (!snapshot.hasTimetable) {
                         onMessage("当前还没有课程可导出")
-                        return@ArrowPreference
+                        return@QingkeArrowPreference
                     }
                     val result = exportScheduleIcs(snapshot)
                     if (result.eventCount == 0) {
                         onMessage("本学期没有可导出的课程日程")
-                        return@ArrowPreference
+                        return@QingkeArrowPreference
                     }
                     lastIcsEvents = result.eventCount
                     exportIcs(suggestedIcsFileName(), result.content)

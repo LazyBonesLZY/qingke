@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -31,13 +34,17 @@ import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.LocalInQingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -61,40 +68,65 @@ fun RoomAliasesScreen(
             )
             return
         }
-        SmallTitle(text = "教室 · ${rooms.size} 间")
-        // 单个静态材质层承载整列，滚动时仅移动内容，不为每一行创建着色器。
-        QingkeCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
-        ) {
-            LazyColumn {
-                items(rooms, key = { it }) { room ->
-                    val shown = compactRoomName(room, aliases)
-                    val custom = !aliases[room].isNullOrBlank()
-                    ArrowPreference(
-                        title = room,
-                        summary = if (shown == room && !custom) "原样显示" else "显示：$shown",
-                        endActions = {
-                            when {
-                                receiptRoom == room -> StatusTag(receiptText, color = Tone.success())
-                                custom -> StatusTag("已自定义")
-                            }
-                        },
-                        onClick = { editing = if (editing == room) null else room },
-                    )
-                    ExpandPanel(visible = editing == room) {
-                        RoomAliasEditor(
-                            room = room,
-                            aliases = aliases,
-                            onSave = { value ->
-                                onSaveAlias(room, value)
-                                receiptRoom = room
-                                receiptText = if (value.isBlank()) "已恢复默认" else "已保存"
-                                editing = null
+        QingkeSectionTitle(text = "教室 · ${rooms.size} 间")
+        val uiMode = QingkeAdaptiveTheme.mode
+        val palette = QingkeAdaptiveTheme.palette
+        CompositionLocalProvider(LocalInQingkeSettingsCard provides true) {
+            val listContent: @Composable () -> Unit = {
+                LazyColumn(
+                    verticalArrangement = if (uiMode == QingkeUiMode.Fluent || uiMode == QingkeUiMode.Material) {
+                        Arrangement.spacedBy(palette.segmentedItemGap)
+                    } else {
+                        Arrangement.Top
+                    },
+                ) {
+                    itemsIndexed(rooms, key = { _, it -> it }) { index, room ->
+                        if (index > 0 && uiMode == QingkeUiMode.Glasmio) {
+                            HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                        }
+                        val shown = compactRoomName(room, aliases)
+                        val custom = !aliases[room].isNullOrBlank()
+                        QingkeArrowPreference(
+                            title = room,
+                            summary = if (shown == room && !custom) "原样显示" else "显示：$shown",
+                            endActions = {
+                                when {
+                                    receiptRoom == room -> StatusTag(receiptText, color = Tone.success())
+                                    custom -> StatusTag("已自定义")
+                                }
                             },
+                            onClick = { editing = if (editing == room) null else room },
                         )
+                        ExpandPanel(visible = editing == room) {
+                            QingkeSettingsBlock {
+                                RoomAliasEditor(
+                                    room = room,
+                                    aliases = aliases,
+                                    onSave = { value ->
+                                        onSaveAlias(room, value)
+                                        receiptRoom = room
+                                        receiptText = if (value.isBlank()) "已恢复默认" else "已保存"
+                                        editing = null
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
+            }
+            when (uiMode) {
+                QingkeUiMode.Fluent -> Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page)) { listContent() }
+                QingkeUiMode.Material -> Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Inset.page)
+                        .clip(RoundedCornerShape(palette.cardRadius)),
+                ) { listContent() }
+                else -> QingkeCard(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    cornerRadius = palette.cardRadius,
+                    insideMargin = PaddingValues(0.dp),
+                ) { listContent() }
             }
         }
     }
@@ -111,7 +143,7 @@ private fun RoomAliasEditor(
     val draftState = rememberTextFieldState(saved.ifBlank { fallback })
     val trimmed = draftState.text.toString().trim()
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.xs, bottom = Space.l)) {
-        GlassTextField(
+        QingkeTextField(
             state = draftState,
             label = "教室简称",
             inputTransformation = InputTransformation.maxLengthTrim(8),
@@ -127,21 +159,21 @@ private fun RoomAliasEditor(
         }
         Spacer(Modifier.height(Space.m))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-            Button(
+            QingkeButton(
                 onClick = { onSave("") },
                 // 没自定义过时「恢复默认」什么也不会改，置灰。
                 enabled = saved.isNotBlank(),
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
-            ) { Text("恢复默认") }
-            Button(
+            ) { Text("恢复默认", color = top.yukonga.miuix.kmp.theme.LocalContentColor.current) }
+            QingkeButton(
                 onClick = { onSave(trimmed) },
                 // 和当前生效的一样就没必要再存一遍。
                 enabled = trimmed.isNotBlank() && trimmed != saved.ifBlank { fallback },
+                primary = true,
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text("保存") }
+            ) { Text("保存", color = top.yukonga.miuix.kmp.theme.LocalContentColor.current) }
         }
     }
 }

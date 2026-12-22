@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,13 +57,15 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import kotlinx.datetime.Clock
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CustomGroupModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
@@ -185,12 +188,12 @@ fun CustomCoursesScreen(
             .padding(contentPadding),
     ) {
         Spacer(Modifier.height(Space.s))
-        SmallTitle(text = if (editingId == null) "添加课程" else "编辑课程")
+        QingkeSectionTitle(text = if (editingId == null) "添加课程" else "编辑课程")
         QingkeCard(
             modifier = CustomGroupModifier,
             insideMargin = Inset.card,
         ) {
-            GlassTextField(
+            QingkeTextField(
                 state = nameState,
                 label = "课程名称",
                 inputTransformation = InputTransformation.maxLengthTrim(32),
@@ -202,14 +205,14 @@ fun CustomCoursesScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                GlassTextField(
+                QingkeTextField(
                     state = roomState,
                     label = "教室",
                     inputTransformation = InputTransformation.maxLengthTrim(24),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.weight(1f),
                 )
-                GlassTextField(
+                QingkeTextField(
                     state = teacherState,
                     label = "教师",
                     inputTransformation = InputTransformation.maxLengthTrim(16),
@@ -265,7 +268,7 @@ fun CustomCoursesScreen(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlassTextField(
+                QingkeTextField(
                     state = startPeriodState,
                     label = "开始节",
                     inputTransformation = InputTransformation.maxLengthTrim(2),
@@ -274,7 +277,7 @@ fun CustomCoursesScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                GlassTextField(
+                QingkeTextField(
                     state = endPeriodState,
                     label = "结束节",
                     inputTransformation = InputTransformation.maxLengthTrim(2),
@@ -314,7 +317,7 @@ fun CustomCoursesScreen(
                 color = if (periodValid) Tone.muted() else Tone.danger(),
             )
             Spacer(Modifier.height(Space.m))
-            GlassTextField(
+            QingkeTextField(
                 state = weeksState,
                 label = "周次（如 1-16、1-15单）",
                 inputTransformation = InputTransformation.maxLengthTrim(32),
@@ -333,16 +336,16 @@ fun CustomCoursesScreen(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 if (editingId != null) {
-                    TextButton(
+                    QingkeTextButton(
                         text = "取消编辑",
                         onClick = { resetForm() },
                         modifier = Modifier.weight(1f),
                         minHeight = 44.dp,
                     )
                 }
-                Button(
+                QingkeButton(
                     onClick = {
-                        if (!canSubmit) return@Button
+                        if (!canSubmit) return@QingkeButton
                         val targetId = editingId ?: "custom:${Clock.System.now().toEpochMilliseconds()}"
                         val slot = createCustomLessonSlot(
                             id = targetId,
@@ -362,17 +365,17 @@ fun CustomCoursesScreen(
                         onSaved(if (wasEdit) "已更新自定义课程" else "已添加自定义课程")
                     },
                     enabled = canSubmit,
+                    primary = true,
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
-                    Text(if (editingId == null) "添加到课表" else "保存修改")
+                    Text(if (editingId == null) "添加到课表" else "保存修改", color = LocalContentColor.current)
                 }
             }
         }
 
         if (customSlots.isNotEmpty()) {
-            SmallTitle(text = "已添加 · ${customSlots.size} 节")
+            QingkeSectionTitle(text = "已添加 · ${customSlots.size} 节")
             QingkeCard(
                 modifier = CustomGroupModifier,
                 insideMargin = PaddingValues(vertical = Space.xs),
@@ -475,10 +478,11 @@ private fun SelectChip(
         animationSpec = QingkeMotion.colorSpring(),
         label = "chip-text",
     )
+    val chipShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     Text(
         label,
         modifier = modifier
-            .clip(Radius.small)
+            .clip(chipShape)
             .background(bg)
             .clickable(onClick = onClick)
             .padding(vertical = Space.s),

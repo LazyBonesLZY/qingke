@@ -1,6 +1,8 @@
 package cn.lazzyy.qingke.ui.theme
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,16 +12,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,12 +32,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import cn.lazzyy.qingke.LocalQingkeDark
+import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeBackgroundPickerButton
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
@@ -60,6 +69,25 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.nav.resolvedDefaultTab
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.nav.tabDestLabel
+import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeBottomSheet
+import cn.lazzyy.qingke.ui.adaptive.QingkeDialog
+import cn.lazzyy.qingke.ui.adaptive.QingkeDialogButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeDialogButtonRole
+import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSliderPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.activeMiuixVariant
+import cn.lazzyy.qingke.ui.adaptive.activeUiMode
+import cn.lazzyy.qingke.ui.adaptive.isNativeGlasmioSupported
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
@@ -75,26 +103,14 @@ import cn.lazzyy.qingke.ui.components.courseCardSurface
 import cn.lazzyy.qingke.ui.components.parseCourseHexColor
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.preference.SliderPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
 import top.yukonga.miuix.kmp.utils.platform
 
 /**
- * KernelSU/Miuix 风格的主题设置页。
- * 所有改动经 [onUpdate] 写回 AppSettings，App 层重组即生效。
+ * 全应用多风格主题与外观中心（完整适配 Glasmio / Fluent / Material / MIUIX 四套 UI 体系）。
+ * 所有改动经 [onUpdate] 写回 AppSettings，App 层重组即刻实时生效。
  */
 @Composable
 fun ThemeSettingsScreen(
@@ -106,6 +122,8 @@ fun ThemeSettingsScreen(
     val wallpaperSupported = platform() != Platform.Desktop
     val pinWidgetSupported = remember { canPinHomeWidgets() }
     val themeMode = settings.resolvedThemeMode()
+    val uiMode = settings.activeUiMode()
+    val miuixVariant = settings.activeMiuixVariant()
     val visibleTabs = remember(settings.visibleTabs) { settings.resolvedVisibleTabs() }
     val defaultTab = remember(settings.visibleTabs, settings.defaultTab) { settings.resolvedDefaultTab() }
     val glassBackdrop = LocalQingkeGlassBackdrop.current
@@ -125,14 +143,27 @@ fun ThemeSettingsScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding,
     ) {
-        item(key = "top-space") { Spacer(Modifier.height(Space.s)) }
-        item(key = "title-appearance") { SmallTitle(text = "外观与配色") }
+        item(key = "top-space") { Spacer(Modifier.height(Space.xs)) }
+        item(key = "title-ui-style") { QingkeSectionTitle(text = "界面风格") }
+        item(key = "card-ui-style") {
+            UiStyleShowcaseCard(
+                selectedMode = uiMode,
+                selectedMiuixVariant = miuixVariant,
+                onSelectMode = { next ->
+                    if (next != uiMode) {
+                        onUpdate { it.copy(uiMode = next.id) }
+                    }
+                },
+                onSelectMiuixVariant = { nextVariant ->
+                    if (nextVariant != miuixVariant) {
+                        onUpdate { it.copy(miuixStyle = nextVariant.id) }
+                    }
+                },
+            )
+        }
+        item(key = "title-appearance") { QingkeSectionTitle(text = "外观与配色") }
         item(key = "card-appearance") {
-            QingkeCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Inset.page),
-            ) {
+            QingkeSettingsCard {
                 BackgroundModeOption(
                     label = "跟随系统",
                     summary = null,
@@ -152,7 +183,7 @@ fun ThemeSettingsScreen(
                     onClick = { onUpdate { it.copy(themeMode = THEME_DARK) } },
                 )
                 if (wallpaperSupported) {
-                    SwitchPreference(
+                    QingkeSwitchPreference(
                         title = "莫奈动态取色",
                         summary = if (settings.useMonet) "跟随系统壁纸主题色" else null,
                         checked = settings.useMonet,
@@ -161,13 +192,9 @@ fun ThemeSettingsScreen(
                 }
             }
         }
-        item(key = "title-bg") { SmallTitle(text = "背景") }
+        item(key = "title-bg") { QingkeSectionTitle(text = "背景") }
         item(key = "card-bg") {
-            QingkeCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Inset.page),
-            ) {
+            QingkeSettingsCard {
                 BackgroundModeOption(
                     label = "纯色背景",
                     summary = null,
@@ -189,7 +216,7 @@ fun ThemeSettingsScreen(
                     onClick = { onUpdate { it.copy(backgroundMode = BACKGROUND_CUSTOM) } },
                 )
                 ExpandPanel(visible = settings.backgroundMode == BACKGROUND_CUSTOM) {
-                    Column(Modifier.fillMaxWidth()) {
+                    QingkeSettingsBlock {
                         CustomBackgroundActions(
                             uri = settings.backgroundImageUri,
                             onPicked = { uri ->
@@ -204,8 +231,8 @@ fun ThemeSettingsScreen(
                     val savedDim = settings.resolvedWallpaperDim()
                     var blur by remember(savedBlur) { mutableFloatStateOf(savedBlur) }
                     var dim by remember(savedDim) { mutableFloatStateOf(savedDim) }
-                    Column(Modifier.fillMaxWidth()) {
-                        SliderPreference(
+                    QingkeSettingsBlock {
+                        QingkeSliderPreference(
                             value = blur,
                             onValueChange = { blur = it.coerceIn(0f, 24f) },
                             onValueChangeFinished = {
@@ -216,7 +243,7 @@ fun ThemeSettingsScreen(
                             valueText = if (blur < 0.5f) "无" else "${blur.toInt()} dp",
                             valueRange = 0f..24f,
                         )
-                        SliderPreference(
+                        QingkeSliderPreference(
                             value = dim,
                             onValueChange = { dim = it.coerceIn(0f, 0.6f) },
                             onValueChangeFinished = {
@@ -231,14 +258,10 @@ fun ThemeSettingsScreen(
                 }
             }
         }
-        item(key = "title-effect") { SmallTitle(text = "底栏与界面") }
+        item(key = "title-effect") { QingkeSectionTitle(text = "底栏与界面") }
         item(key = "card-effect") {
-            QingkeCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Inset.page),
-            ) {
-                SwitchPreference(
+            QingkeSettingsCard {
+                QingkeSwitchPreference(
                     title = "液态玻璃模糊",
                     summary = when {
                         !settings.blurEnabled -> "已关闭，玻璃和磨砂使用轻量背景"
@@ -248,23 +271,23 @@ fun ThemeSettingsScreen(
                     checked = settings.blurEnabled,
                     onCheckedChange = { v -> onUpdate { it.copy(blurEnabled = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "悬浮底栏",
                     summary = if (settings.floatingBottomBar) "悬浮胶囊" else "贴底常驻",
                     checked = settings.floatingBottomBar,
                     onCheckedChange = { v -> onUpdate { it.copy(floatingBottomBar = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "底栏文字标签",
                     checked = settings.bottomBarShowLabels,
                     onCheckedChange = { v -> onUpdate { it.copy(bottomBarShowLabels = v) } },
                 )
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "底栏标签与顺序",
                     summary = visibleTabs.joinToString(" · ") { tabDestLabel(it) },
                     onClick = { showCustomizeTabsSheet = true },
                 )
-                GlassDropdownPreference(
+                QingkeDropdownPreference(
                     title = "启动默认页面",
                     items = visibleTabs.map { tabDestLabel(it) },
                     selectedIndex = defaultTabIndex,
@@ -275,7 +298,7 @@ fun ThemeSettingsScreen(
                         }
                     },
                 )
-                GlassDropdownPreference(
+                QingkeDropdownPreference(
                     title = "界面缩放",
                     items = UiScaleChoices.map { "${uiScaleLabel(it.value)} · ${it.summary}" },
                     selectedIndex = uiScaleIndex,
@@ -288,74 +311,67 @@ fun ThemeSettingsScreen(
                 )
             }
         }
-        item(key = "title-timetable") { SmallTitle(text = "课表") }
+        item(key = "title-timetable") { QingkeSectionTitle(text = "课表") }
         item(key = "card-timetable") {
-            QingkeCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Inset.page),
-            ) {
-                SwitchPreference(
+            QingkeSettingsCard {
+                QingkeSwitchPreference(
                     title = "课表课程缩写",
                     summary = if (settings.useCourseAbbreviations) "网格显示课程简写，可在「课表缩写」自定义" else "网格显示完整课程名称，长名称自动多行适配",
                     checked = settings.useCourseAbbreviations,
                     onCheckedChange = { v -> onUpdate { it.copy(useCourseAbbreviations = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "单屏显示整周",
                     summary = "紧凑行高，一周尽量同屏",
                     checked = settings.compactTimetable,
                     onCheckedChange = { v -> onUpdate { it.copy(compactTimetable = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "智能显示周末",
                     summary = "本周有周末课时自动展开周六日，无课保持 5 列",
                     checked = settings.smartWeekend,
                     onCheckedChange = { v -> onUpdate { it.copy(smartWeekend = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "显示非本周课程",
                     summary = "空节次淡色预览其他周课程",
                     checked = settings.showNonCurrentWeekCourses,
                     onCheckedChange = { v -> onUpdate { it.copy(showNonCurrentWeekCourses = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "时段分界线",
                     summary = "上午、下午、晚上节次之间显示轻柔分隔线",
                     checked = settings.showPeriodDividers,
                     onCheckedChange = { v -> onUpdate { it.copy(showPeriodDividers = v) } },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "课表网格参考线",
                     checked = settings.showTimetableGridLines,
                     onCheckedChange = { v -> onUpdate { it.copy(showTimetableGridLines = v) } },
                 )
             }
         }
-        item(key = "title-tint") { SmallTitle(text = "材质与课程色块") }
+        item(key = "title-tint") { QingkeSectionTitle(text = "材质与课程色块") }
         item(key = "card-tint") {
-            QingkeCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Inset.page),
-            ) {
-                // 拖动期间只刷新预览与数值，松手才通知仓库、桌面组件和其它页面。
-                val savedAlpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
-                val savedCorner = settings.resolvedCourseCornerRadius()
-                var alpha by remember(savedAlpha) { mutableFloatStateOf(savedAlpha) }
-                var corner by remember(savedCorner) { mutableFloatStateOf(savedCorner) }
-                CourseTintPreview(settings.copy(courseTintAlpha = alpha, courseCornerRadius = corner))
-                CourseCardStyleSelector(
-                    selected = settings.resolvedCourseCardStyle(),
-                    onSelect = { style -> onUpdate { it.copy(courseCardStyle = style) } },
-                )
+            val savedAlpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
+            val savedCorner = settings.resolvedCourseCornerRadius()
+            var alpha by remember(savedAlpha) { mutableFloatStateOf(savedAlpha) }
+            var corner by remember(savedCorner) { mutableFloatStateOf(savedCorner) }
+            QingkeSettingsCard {
+                QingkeSettingsBlock {
+                    CourseTintPreview(settings.copy(courseTintAlpha = alpha, courseCornerRadius = corner))
+                    CourseCardStyleSelector(
+                        selected = settings.resolvedCourseCardStyle(),
+                        onSelect = { style -> onUpdate { it.copy(courseCardStyle = style) } },
+                    )
+                }
                 SettingTriggerRow(
                     label = "色块底色",
                     value = tintLabel(settings.courseTintHex),
                     swatch = tintSwatch(settings.courseTintHex),
                     onClick = { showTintDialog = true },
                 )
-                SliderPreference(
+                QingkeSliderPreference(
                     value = alpha,
                     onValueChange = { alpha = it.coerceIn(0.2f, 1f) },
                     onValueChangeFinished = {
@@ -366,7 +382,7 @@ fun ThemeSettingsScreen(
                     valueText = "${(alpha * 100).toInt()}%",
                     valueRange = 0.2f..1f,
                 )
-                SliderPreference(
+                QingkeSliderPreference(
                     value = corner,
                     onValueChange = { corner = it.coerceIn(4f, 14f) },
                     onValueChangeFinished = {
@@ -386,15 +402,11 @@ fun ThemeSettingsScreen(
             }
         }
         if (pinWidgetSupported) {
-            item(key = "title-widgets") { SmallTitle(text = "桌面小组件") }
+            item(key = "title-widgets") { QingkeSectionTitle(text = "桌面小组件") }
             item(key = "card-widgets") {
-                QingkeCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Inset.page),
-                ) {
+                QingkeSettingsCard {
                     HomeWidgetKind.entries.forEach { kind ->
-                        ArrowPreference(
+                        QingkeArrowPreference(
                             title = kind.title,
                             summary = kind.summary,
                             endActions = { ValueText("添加") },
@@ -480,6 +492,250 @@ fun ThemeSettingsScreen(
     )
 }
 
+/**
+ * 参考 Duck-Detector-Refactoring 四风格可视化切换面板：
+ * 一排四张迷你骨骼线框预览卡（Glasmio / Fluent / Material / MIUIX），实时呈现各自的圆角几何、开关形态与卡片排布，
+ * 选中 MIUIX 时平滑展开 HyperOS 4 / HyperOS 3 子风格切换器。
+ */
+@Composable
+private fun UiStyleShowcaseCard(
+    selectedMode: QingkeUiMode,
+    selectedMiuixVariant: MiuixVisualVariant,
+    onSelectMode: (QingkeUiMode) -> Unit,
+    onSelectMiuixVariant: (MiuixVisualVariant) -> Unit,
+) {
+    val palette = QingkeAdaptiveTheme.palette
+    val dark = LocalQingkeDark.current
+    val nativeGlasmio = remember { isNativeGlasmioSupported() }
+    QingkeCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Inset.page),
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QingkeUiMode.entries.forEach { option ->
+                val selected = option == selectedMode
+                UiStylePreviewTile(
+                    mode = option,
+                    selected = selected,
+                    dark = dark,
+                    accent = palette.accent,
+                    onClick = { onSelectMode(option) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val description = when (selectedMode) {
+            QingkeUiMode.Glasmio -> if (nativeGlasmio) {
+                "Glasmio · iOS 27 原生液态玻璃与弹性胶囊控件"
+            } else {
+                "Glasmio · iOS 27 液态玻璃与高曲率连续圆角"
+            }
+            QingkeUiMode.Fluent -> "Fluent 2 · Windows 11 Mica 云母层级与 4dp 几何描边"
+            QingkeUiMode.Material -> "Material 3 Expressive · TonalSpot 动态色阶与分段拼接卡片"
+            QingkeUiMode.Miuix -> "${selectedMiuixVariant.label} · ${selectedMiuixVariant.summary}"
+        }
+        Text(
+            text = description,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = Tone.muted(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        ExpandPanel(visible = selectedMode == QingkeUiMode.Miuix) {
+            val variants = listOf(MiuixVisualVariant.Os4, MiuixVisualVariant.Os3)
+            val idx = variants.indexOf(selectedMiuixVariant).coerceAtLeast(0)
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                QingkeSegmentedRow(
+                    tabs = variants.map { it.label },
+                    selectedIndex = idx,
+                    onSelect = { chosen -> variants.getOrNull(chosen)?.let(onSelectMiuixVariant) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiStylePreviewTile(
+    mode: QingkeUiMode,
+    selected: Boolean,
+    dark: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = QingkeAdaptiveTheme.palette
+    val tileRadius = when (mode) {
+        QingkeUiMode.Fluent -> 5.dp
+        QingkeUiMode.Glasmio -> 15.dp
+        QingkeUiMode.Material -> 14.dp
+        QingkeUiMode.Miuix -> 13.dp
+    }
+    val shape = RoundedCornerShape(tileRadius)
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) palette.selectionContainer else palette.insetSurface.copy(alpha = if (dark) 0.58f else 0.72f),
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "ui-style-tile-bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) accent else palette.separator.copy(alpha = 0.55f),
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "ui-style-tile-border",
+    )
+    val styleAccent = when (mode) {
+        QingkeUiMode.Glasmio -> if (dark) Color(0xFF0A84FF) else Color(0xFF0088FF)
+        QingkeUiMode.Fluent -> if (dark) Color(0xFF60CDFF) else Color(0xFF0067C0)
+        QingkeUiMode.Material -> accent
+        QingkeUiMode.Miuix -> if (dark) Color(0xFF5DA0FF) else Color(0xFF3482FF)
+    }
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(bgColor)
+            .border(if (selected) 1.6.dp else 0.8.dp, borderColor, shape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+        ) {
+            val cardFill = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.92f)
+            val inkBar = if (dark) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.34f)
+            when (mode) {
+                QingkeUiMode.Glasmio -> {
+                    // 高圆角液态玻璃卡 + 胶囊开关
+                    drawRoundRect(
+                        color = cardFill,
+                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), 21.dp.toPx()),
+                        cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = inkBar,
+                        topLeft = Offset(8.dp.toPx(), 10.dp.toPx()),
+                        size = Size(size.width * 0.36f, 3.dp.toPx()),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                    )
+                    val swW = 14.dp.toPx()
+                    val swH = 8.dp.toPx()
+                    val swX = size.width - swW - 7.dp.toPx()
+                    drawRoundRect(
+                        color = styleAccent,
+                        topLeft = Offset(swX, 8.dp.toPx()),
+                        size = Size(swW, swH),
+                        cornerRadius = CornerRadius(4.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(swX + swW - 4.dp.toPx(), 12.dp.toPx()),
+                    )
+                    // 底部悬浮液态胶囊
+                    drawRoundRect(
+                        color = styleAccent.copy(alpha = 0.28f),
+                        topLeft = Offset(size.width * 0.18f, 26.dp.toPx()),
+                        size = Size(size.width * 0.64f, 6.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                }
+                QingkeUiMode.Fluent -> {
+                    // 两张 2dp 锐利微圆角描边卡片 + 底部主色焦点线
+                    val stroke = Stroke(width = 0.9.dp.toPx())
+                    val r = CornerRadius(2.2.dp.toPx(), 2.2.dp.toPx())
+                    drawRoundRect(
+                        color = cardFill,
+                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
+                        cornerRadius = r,
+                    )
+                    drawRoundRect(
+                        color = inkBar.copy(alpha = 0.25f),
+                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
+                        cornerRadius = r,
+                        style = stroke,
+                    )
+                    drawRoundRect(
+                        color = cardFill,
+                        topLeft = Offset(3.dp.toPx(), 18.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
+                        cornerRadius = r,
+                    )
+                    drawLine(
+                        color = styleAccent,
+                        start = Offset(4.dp.toPx(), 30.5.dp.toPx()),
+                        end = Offset(size.width - 4.dp.toPx(), 30.5.dp.toPx()),
+                        strokeWidth = 1.6.dp.toPx(),
+                    )
+                }
+                QingkeUiMode.Material -> {
+                    // Expressive Segmented 双分段色块（外大圆角 + 内小圆角 + 2dp 缝隙）
+                    drawRoundRect(
+                        color = cardFill,
+                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
+                        cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = styleAccent.copy(alpha = 0.28f),
+                        topLeft = Offset(3.dp.toPx(), 17.5.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
+                        cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = styleAccent,
+                        topLeft = Offset(size.width - 21.dp.toPx(), 5.5.dp.toPx()),
+                        size = Size(13.dp.toPx(), 6.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                }
+                QingkeUiMode.Miuix -> {
+                    // HyperOS 光学超椭圆卡片 + 双色块预览
+                    drawRoundRect(
+                        color = cardFill,
+                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
+                        size = Size((size.width - 9.dp.toPx()) * 0.54f, 20.dp.toPx()),
+                        cornerRadius = CornerRadius(6.5.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = styleAccent.copy(alpha = 0.34f),
+                        topLeft = Offset(6.dp.toPx() + (size.width - 9.dp.toPx()) * 0.54f, 2.dp.toPx()),
+                        size = Size((size.width - 9.dp.toPx()) * 0.46f, 20.dp.toPx()),
+                        cornerRadius = CornerRadius(6.5.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = styleAccent,
+                        topLeft = Offset(size.width * 0.14f, 25.5.dp.toPx()),
+                        size = Size(size.width * 0.72f, 6.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = mode.label,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) accent else palette.primaryInk,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 private fun CustomizeTabsSheet(
     show: Boolean,
@@ -488,7 +744,9 @@ private fun CustomizeTabsSheet(
     onSave: (List<TabDest>) -> Unit,
     onReset: () -> Unit,
 ) {
-    GlassBottomSheet(
+    val palette = QingkeAdaptiveTheme.palette
+    val rowShape = RoundedCornerShape(palette.innerRadius)
+    QingkeBottomSheet(
         show = show,
         backdrop = LocalQingkeGlassBackdrop.current,
         title = "底栏标签与顺序",
@@ -520,8 +778,8 @@ private fun CustomizeTabsSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(Radius.medium)
-                            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                            .clip(rowShape)
+                            .background(palette.insetSurface.copy(alpha = 0.78f))
                             .padding(horizontal = Space.m, vertical = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -567,7 +825,7 @@ private fun CustomizeTabsSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(Radius.medium)
+                                .clip(rowShape)
                                 .background(Tone.muted().copy(alpha = 0.08f))
                                 .padding(horizontal = Space.m, vertical = Space.s),
                             verticalAlignment = Alignment.CenterVertically,
@@ -593,20 +851,18 @@ private fun CustomizeTabsSheet(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                GlassDialogButton(
+                QingkeDialogButton(
+                    text = "恢复默认",
                     onClick = onReset,
                     modifier = Modifier.weight(1f),
-                    role = GlassDialogButtonRole.Normal,
-                ) {
-                    Text("恢复默认", maxLines = 1)
-                }
-                GlassDialogButton(
+                    role = QingkeDialogButtonRole.Normal,
+                )
+                QingkeDialogButton(
+                    text = "完成",
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
-                    role = GlassDialogButtonRole.Primary,
-                ) {
-                    Text("完成", maxLines = 1)
-                }
+                    role = QingkeDialogButtonRole.Primary,
+                )
             }
         }
     }
@@ -618,12 +874,14 @@ private fun DialogMiniAction(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val palette = QingkeAdaptiveTheme.palette
     val color = if (danger) Tone.danger() else MiuixTheme.colorScheme.primary
+    val shape = if (palette.badgeRadius >= 100.dp) CircleShape else RoundedCornerShape(palette.badgeRadius)
     Text(
         label,
         modifier = Modifier
-            .clip(Radius.small)
-            .background(color.copy(alpha = 0.12f))
+            .clip(shape)
+            .background(color.copy(alpha = 0.13f))
             .clickable(onClick = onClick)
             .padding(horizontal = Space.s, vertical = 6.dp),
         style = MiuixTheme.textStyles.footnote1,
@@ -633,7 +891,6 @@ private fun DialogMiniAction(
     )
 }
 
-/** 设置行右侧的当前值：次要色正文，和系统设置的写法一致。 */
 @Composable
 private fun ValueText(text: String) {
     Text(
@@ -652,11 +909,10 @@ private fun BackgroundModeOption(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    RadioButtonPreference(
+    QingkeRadioPreference(
         title = label,
         summary = summary,
         selected = selected,
-        radioButtonLocation = RadioButtonLocation.End,
         onClick = onClick,
     )
 }
@@ -678,23 +934,24 @@ private fun CustomBackgroundActions(
         )
     }
     if (uri.isNotBlank()) {
-        ArrowPreference(
+        QingkeArrowPreference(
             title = "清除自定义图片",
             onClick = onClear,
         )
     }
 }
 
-/**
- * 课程色块实时预览：直接复用 TimetableScreen 同一套 [resolveCourseVisualTone] + [courseCardSurface]，
- * 柔光玻璃 / 轻透磨砂 / 经典纯色与圆角、不透明度、文字色均实时联动。
- */
 @Composable
 private fun CourseTintPreview(settings: AppSettings) {
     val dark = LocalQingkeDark.current
+    val uiMode = settings.activeUiMode()
     val backdrop = MiuixTheme.colorScheme.surfaceContainer
-    val previewShape = remember(settings.courseCornerRadius) {
-        Radius.squircle((settings.resolvedCourseCornerRadius() + 2f).coerceAtMost(14f).dp)
+    val previewShape = remember(settings.courseCornerRadius, uiMode) {
+        val r = when (uiMode) {
+            QingkeUiMode.Fluent -> 4.dp
+            else -> (settings.resolvedCourseCornerRadius() + 2f).coerceAtMost(14f).dp
+        }
+        Radius.squircle(r)
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Inset.page).padding(top = Space.m, bottom = Space.s),
@@ -761,7 +1018,7 @@ private fun CourseCardStyleSelector(
             fontWeight = FontWeight.Medium,
             color = MiuixTheme.colorScheme.onBackground,
         )
-        GlassSegmentedTabRow(
+        QingkeSegmentedRow(
             tabs = CourseStyleChoices.map { it.label },
             selectedIndex = selectedIndex,
             onSelect = { idx -> CourseStyleChoices.getOrNull(idx)?.let { onSelect(it.id) } },
@@ -789,12 +1046,11 @@ private val PreviewCourses = listOf(
 private data class CourseStyleChoice(val id: String, val label: String, val summary: String)
 
 private val CourseStyleChoices = listOf(
-    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "默认推荐 · 全应用卡片与课表采用 Miuix 原生磨砂材质，壁纸下同样清晰通透"),
-    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "Miuix 原生玻璃折射与双光源边光，壁纸下自动呈现层次质感"),
+    CourseStyleChoice(COURSE_STYLE_FROSTED, "轻透磨砂", "默认推荐 · 全应用卡片与课表采用轻盈磨砂材质，壁纸下同样清晰通透"),
+    CourseStyleChoice(COURSE_STYLE_SOFT_GLASS, "柔光玻璃", "液态玻璃折射与双光源边光，壁纸下自动呈现立体层次质感"),
     CourseStyleChoice(COURSE_STYLE_SOLID, "经典纯色", "简洁哑光卡片与课表色块，极简耐看"),
 )
 
-/** 打开选择弹窗的设置行：左侧文字、右侧当前值与色块预览。 */
 @Composable
 private fun SettingTriggerRow(
     label: String,
@@ -803,8 +1059,9 @@ private fun SettingTriggerRow(
     summary: String? = null,
     value: String = "",
 ) {
-    val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
-    ArrowPreference(
+    val palette = QingkeAdaptiveTheme.palette
+    val swatchShape = RoundedCornerShape(if (palette.mode == QingkeUiMode.Fluent) 4.dp else 8.dp)
+    QingkeArrowPreference(
         title = label,
         summary = summary,
         endActions = {
@@ -814,10 +1071,9 @@ private fun SettingTriggerRow(
                     Modifier
                         .padding(end = Space.s)
                         .size(20.dp)
-                        .clip(Radius.small)
+                        .clip(swatchShape)
                         .background(swatch)
-                        // 中性描边：浅色块在浅底、白色块在深底上都能看清边界。
-                        .border(width = 1.dp, color = outline, shape = Radius.small),
+                        .border(width = 1.dp, color = palette.separator, shape = swatchShape),
                 )
             }
         },
@@ -825,7 +1081,6 @@ private fun SettingTriggerRow(
     )
 }
 
-/** 弹窗内的单选项：原生 Miuix RadioButtonPreference，可选展示色块预览。 */
 @Composable
 private fun ChoiceOptionRow(
     label: String,
@@ -834,20 +1089,20 @@ private fun ChoiceOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
-    RadioButtonPreference(
+    val palette = QingkeAdaptiveTheme.palette
+    val swatchShape = RoundedCornerShape(if (palette.mode == QingkeUiMode.Fluent) 4.dp else 8.dp)
+    QingkeRadioPreference(
         title = label,
         summary = summary,
         selected = selected,
-        radioButtonLocation = RadioButtonLocation.End,
         startAction = swatch?.let { color ->
             {
                 Box(
                     Modifier
                         .size(20.dp)
-                        .clip(Radius.small)
+                        .clip(swatchShape)
                         .background(color)
-                        .border(width = 1.dp, color = outline, shape = Radius.small),
+                        .border(width = 1.dp, color = palette.separator, shape = swatchShape),
                 )
             }
         },
@@ -855,7 +1110,6 @@ private fun ChoiceOptionRow(
     )
 }
 
-/** 选择对话框：使用 Miuix OS4 [GlassDialog] 与 [GlassDialogButton]，保留可滚动档位列表。 */
 @Composable
 private fun ChoiceDialog(
     show: Boolean,
@@ -863,31 +1117,27 @@ private fun ChoiceDialog(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    GlassDialog(
+    QingkeDialog(
         show = show,
         backdrop = LocalQingkeGlassBackdrop.current,
         title = title,
         onDismissRequest = onDismiss,
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            // 色块底色有 12 档，小屏横竖都可能放不下，内容区限制最大高度并支持滚动。
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                content()
-            }
-            Spacer(Modifier.height(Space.m))
-            GlassDialogButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-                role = GlassDialogButtonRole.Normal,
-            ) {
-                Text("取消", maxLines = 1)
-            }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            content()
         }
+        Spacer(Modifier.height(Space.m))
+        QingkeDialogButton(
+            text = "取消",
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+            role = QingkeDialogButtonRole.Normal,
+        )
     }
 }
 
@@ -909,7 +1159,6 @@ private fun uiScaleLabel(value: Float): String {
 
 private data class TintChoice(val hex: String, val label: String, val swatch: Color?)
 
-/** 与 TimetableScreen 的 CourseTintsLight 对齐，另加一个 accent 蓝。 */
 private val CourseTintChoices = listOf(
     TintChoice("", "跟随课程自动", null),
     TintChoice("#DCE9FF", "天蓝", Color(0xFFDCE9FF)),
@@ -934,7 +1183,6 @@ private fun tintLabel(hex: String): String {
         ?: "自定义 #$normalized"
 }
 
-/** 存的 hex 可能不带 "#"，比较前统一归一化，否则标签有名字但预览色块和 ✓ 都对不上。 */
 private fun normalizeTintHex(hex: String): String = hex.trim().removePrefix("#").uppercase()
 
 private fun tintSwatch(hex: String): Color? = CourseTintChoices

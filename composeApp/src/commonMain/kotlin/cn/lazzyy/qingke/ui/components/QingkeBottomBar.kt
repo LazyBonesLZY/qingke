@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -54,7 +56,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
@@ -62,6 +63,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -84,6 +86,11 @@ import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeMiuixVariant
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeStylePalette
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.blur.DampedDragAnimation
 import cn.lazzyy.qingke.ui.blur.inspectDragGestures
 import top.yukonga.miuix.kmp.basic.Icon
@@ -197,6 +204,9 @@ fun QingkeSideRail(
 ) {
     val items = remember(tabs) { resolveBarItems(tabs) }
     val dark = LocalQingkeDark.current
+    val uiMode = LocalQingkeUiMode.current
+    val miuixVariant = LocalQingkeMiuixVariant.current
+    val palette = LocalQingkeStylePalette.current
     val cardStyle = LocalQingkeCardStyle.current
     val blurEnabled = LocalQingkeBlurEnabled.current
     val layoutDirection = LocalLayoutDirection.current
@@ -209,7 +219,13 @@ fun QingkeSideRail(
         .calculateStartPadding(layoutDirection)
 
     val railShape = remember { Radius.squircle(0.dp) }
-    val itemShape = remember { Radius.squircle(16.dp) }
+    val itemShape = remember(uiMode) {
+        when (uiMode) {
+            QingkeUiMode.Fluent -> Radius.squircle(4.dp)
+            QingkeUiMode.Glasmio -> Radius.squircle(14.dp)
+            else -> Radius.squircle(16.dp)
+        }
+    }
     val railSurfaceMod = Modifier.panelSurface(railShape)
 
     Row(Modifier.fillMaxHeight()) {
@@ -226,17 +242,37 @@ fun QingkeSideRail(
         ) {
             items.forEach { (dest, item) ->
                 val on = dest == selected
+                val bgTarget = when {
+                    !on -> Color.Transparent
+                    uiMode == QingkeUiMode.Material -> Color.Transparent
+                    uiMode == QingkeUiMode.Fluent -> palette.insetSurface
+                    uiMode == QingkeUiMode.Glasmio -> palette.selectionContainer
+                    else -> MiuixTheme.colorScheme.primary.copy(alpha = if (dark) 0.20f else 0.13f)
+                }
                 val bgColor by animateColorAsState(
-                    targetValue = if (on) MiuixTheme.colorScheme.primary.copy(alpha = if (dark) 0.20f else 0.13f) else Color.Transparent,
+                    targetValue = bgTarget,
                     animationSpec = QingkeMotion.colorSpring(),
                     label = "rail-bg",
                 )
+                val tintTarget = when {
+                    !on -> palette.secondaryInk
+                    uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
+                    uiMode == QingkeUiMode.Fluent -> palette.primaryInk
+                    else -> MiuixTheme.colorScheme.primary
+                }
                 val tint by animateColorAsState(
-                    targetValue = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                    targetValue = tintTarget,
                     animationSpec = QingkeMotion.colorSpring(),
                     label = "rail-tint",
                 )
-                val activeRim = if (on && blurEnabled && cardStyle != COURSE_STYLE_SOLID && isRuntimeShaderSupported()) {
+                val activeRim = if (
+                    on &&
+                    uiMode == QingkeUiMode.Miuix &&
+                    miuixVariant == MiuixVisualVariant.Os4 &&
+                    blurEnabled &&
+                    cardStyle != COURSE_STYLE_SOLID &&
+                    isRuntimeShaderSupported()
+                ) {
                     if (cardStyle == COURSE_STYLE_SOFT_GLASS) {
                         Modifier.edgeStroke(
                             shape = itemShape,
@@ -250,10 +286,12 @@ fun QingkeSideRail(
                             alpha = if (dark) 0.40f else 0.34f,
                         )
                     }
+                } else if (on && uiMode == QingkeUiMode.Fluent) {
+                    Modifier.border(1.dp, palette.cardBorder, itemShape)
                 } else {
                     Modifier
                 }
-                Column(
+                Box(
                     modifier = Modifier
                         .padding(horizontal = 8.dp)
                         .fillMaxWidth()
@@ -264,29 +302,57 @@ fun QingkeSideRail(
                             this.selected = on
                             this.role = Role.Tab
                         }
-                        .clickable(role = Role.Tab) { onSelect(dest) }
-                        .padding(vertical = if (showLabels) 10.dp else 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .clickable(role = Role.Tab) { onSelect(dest) },
                 ) {
-                    Icon(
-                        painter = rememberSymbolPainter(
-                            item.first,
-                            weight = if (on) SymbolWeights.Medium else SymbolWeights.Regular,
-                        ),
-                        contentDescription = if (showLabels) null else item.second,
-                        modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
-                        tint = tint,
-                    )
-                    if (showLabels) {
-                        Spacer(Modifier.height(Space.xs))
-                        Text(
-                            item.second,
-                            fontSize = Type.tiny,
-                            fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = tint,
+                    if (on && uiMode == QingkeUiMode.Fluent) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 2.dp)
+                                .width(3.dp)
+                                .height(18.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent),
                         )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (showLabels) 10.dp else 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = if (uiMode == QingkeUiMode.Material) {
+                                Modifier
+                                    .size(width = 56.dp, height = 32.dp)
+                                    .clip(CircleShape)
+                                    .background(if (on) palette.selectionContainer else Color.Transparent)
+                            } else {
+                                Modifier
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(
+                                    item.first,
+                                    weight = if (on) SymbolWeights.Medium else SymbolWeights.Regular,
+                                ),
+                                contentDescription = if (showLabels) null else item.second,
+                                modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
+                                tint = tint,
+                            )
+                        }
+                        if (showLabels) {
+                            Spacer(Modifier.height(Space.xs))
+                            Text(
+                                item.second,
+                                fontSize = Type.tiny,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (on && uiMode == QingkeUiMode.Material) palette.primaryInk else tint,
+                            )
+                        }
                     }
                 }
             }
@@ -294,20 +360,19 @@ fun QingkeSideRail(
         Box(
             Modifier
                 .fillMaxHeight()
-                .width(0.5.dp)
-                .background(MiuixTheme.colorScheme.dividerLine),
+                .width(if (uiMode == QingkeUiMode.Fluent) 1.dp else 0.5.dp)
+                .background(palette.separator),
         )
     }
 }
 
 /**
- * 全应用统一材质底栏（与 [QingkeCard] 共享同一套 Miuix OS4 材质体系）：
- * - [COURSE_STYLE_SOFT_GLASS]（柔光玻璃）：原生 [Modifier.glassShadow] + [Modifier.glass]，
- *   采用与模块卡片一致的光学玻璃材质、深浅色基底与双光源高光边，柔和扩散下方滚动内容，不扭曲重影；
- * - [COURSE_STYLE_FROSTED]（轻透磨砂）：原生 [Modifier.textureBlur] + [EdgeStrokes] 细磨砂，
- *   与全应用磨砂卡片视觉无缝统一；
- * - [COURSE_STYLE_SOLID]（经典纯色）或关闭模糊：干净哑光 [surfaceContainer] + 细描边，零模糊损耗。
- * 保留单击切页与按住横向滑动切换 Tab 的阻尼跟手物理动效。
+ * 全应用四风格自适应材质底栏：
+ * - MIUIX（OS4 / OS3）：保持液态玻璃 / 轻透磨砂 / 经典纯色光学配方与跟手阻尼拖拽；
+ * - Glasmio：iOS 27 液态透镜胶囊底栏，高折射边光与水滴滑块；
+ * - Fluent：Windows 11 Mica/Acrylic 8dp 微圆角描边底栏 + 选中项底部 3dp 主色横条；
+ * - Material：Material 3 Expressive 色调底栏 + `secondaryContainer` 选中图标胶囊。
+ * 四种风格共享相同的点击与按住横划阻尼物理交互。
  */
 @Composable
 fun QingkeBottomBar(
@@ -323,6 +388,9 @@ fun QingkeBottomBar(
     val matchedIndex = items.indexOfFirst { it.first == selected }
     val hasSelected = matchedIndex >= 0
     val selectedIndex = matchedIndex.coerceAtLeast(0)
+    val uiMode = LocalQingkeUiMode.current
+    val miuixVariant = LocalQingkeMiuixVariant.current
+    val palette = LocalQingkeStylePalette.current
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val dark = LocalQingkeDark.current
@@ -370,7 +438,6 @@ fun QingkeBottomBar(
         label = "bar-indicator-vis",
     )
 
-    // 指示器和松手命中共用同一坐标，边缘起拖或中途折返都不累积偏移。
     fun positionAt(x: Float): Float {
         val width = tabWidthPxState.value
         if (width <= 0f) return currentIndex.toFloat()
@@ -419,20 +486,37 @@ fun QingkeBottomBar(
         else -> 24.dp
     }
 
-    val barShape = remember { Radius.squircle(32.dp) }
+    val barShape = remember(uiMode, miuixVariant) {
+        when (uiMode) {
+            QingkeUiMode.Fluent -> Radius.squircle(8.dp)
+            QingkeUiMode.Material -> Radius.squircle(28.dp)
+            QingkeUiMode.Glasmio -> Radius.squircle(32.dp)
+            QingkeUiMode.Miuix -> Radius.squircle(if (miuixVariant == MiuixVisualVariant.Os3) 28.dp else 32.dp)
+        }
+    }
     val dockedShape = remember { Radius.squircle(0.dp) }
-    val indicatorHeight = if (floating) (if (denseSixTabs) 52.dp else 56.dp) else 52.dp
-    val indicatorShape = remember(indicatorHeight) { Radius.squircle(indicatorHeight / 2f) }
+    val indicatorHeight = when {
+        uiMode == QingkeUiMode.Material && showLabels -> 32.dp
+        uiMode == QingkeUiMode.Fluent -> if (floating) 50.dp else 48.dp
+        floating -> if (denseSixTabs) 52.dp else 56.dp
+        else -> 52.dp
+    }
+    val indicatorShape = remember(uiMode, indicatorHeight) {
+        when (uiMode) {
+            QingkeUiMode.Fluent -> Radius.squircle(5.dp)
+            else -> Radius.squircle(indicatorHeight / 2f)
+        }
+    }
 
     val shaderSupported = isRuntimeShaderSupported()
     val canShader = blurEnabled && shaderSupported
-    val useSoftGlass = cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
-    val useFrosted = cardStyle == COURSE_STYLE_FROSTED && canShader
+    val isGlassCapableMode = uiMode == QingkeUiMode.Glasmio ||
+        (uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os4)
+    val useSoftGlass = isGlassCapableMode && cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
+    val useFrosted = (isGlassCapableMode || (uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3)) &&
+        (cardStyle == COURSE_STYLE_FROSTED || (uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 && cardStyle != COURSE_STYLE_SOLID)) &&
+        canShader
 
-    // 悬浮底栏采用零压黑、高通透光学玻璃 / 轻透磨砂配方（与全应用材质体系一致，避免叠加在深色卡片上二次压黑）：
-    // - 柔光玻璃：舍弃 CommonMediumRegularDark 默认的暗色内染（#0F0F0F@40%）与 1.5 暗部伽马压制，
-    //   改用纯白通透内染（colorPow = 1.0）+ 零 PlusDarker 晶莹材质，壁纸彩光与下方滚动元素真实折射透出；
-    // - 轻透磨砂：低遮盖高饱和细磨砂（15px），壁纸下通透澄亮、纯黑下轻盈清晰，告别发黑发闷。
     val floatingGlassMaterial = remember(dark, customBg) {
         when {
             !dark -> GlassMaterial(
@@ -470,7 +554,8 @@ fun QingkeBottomBar(
             )
         }
     }
-    val floatingGlassStyle = remember(dark, customBg) {
+    val floatingGlassStyle = remember(dark, customBg, uiMode) {
+        val ior = if (uiMode == QingkeUiMode.Glasmio) 3.1f else 2.8f
         if (dark) {
             val base = GlassStyles.CommonMediumRegularDark
             base.copy(
@@ -488,7 +573,7 @@ fun QingkeBottomBar(
                     colorPow = 1.0f,
                 ),
                 edge = base.edge.copy(width = 50f, pow = 3.2f, thickness = 76f),
-                refract = GlassRefract(ior = 2.8f),
+                refract = GlassRefract(ior = ior),
             )
         } else {
             val base = GlassStyles.CommonMediumRegularHighLight
@@ -507,7 +592,7 @@ fun QingkeBottomBar(
                     colorPow = 1.0f,
                 ),
                 edge = base.edge.copy(width = 50f, pow = 3.2f, thickness = 76f),
-                refract = GlassRefract(ior = 2.8f),
+                refract = GlassRefract(ior = ior),
             )
         }
     }
@@ -550,36 +635,50 @@ fun QingkeBottomBar(
         }
     }
 
-    val solidFloatingBg = MiuixTheme.colorScheme.surfaceContainer.copy(
-        alpha = when {
-            !blurEnabled -> if (dark) 0.92f else 0.94f
-            customBg -> if (dark) 0.90f else 0.94f
-            else -> 1f
-        },
-    )
-    val outlineBorder = MiuixTheme.colorScheme.outline.copy(alpha = if (dark) 0.42f else 0.55f)
+    val solidFloatingBg = when (uiMode) {
+        QingkeUiMode.Fluent -> palette.cardElevatedSurface.copy(alpha = if (customBg && blurEnabled) 0.90f else 0.98f)
+        QingkeUiMode.Material -> palette.cardElevatedSurface.copy(alpha = if (customBg && blurEnabled) 0.92f else 1f)
+        else -> MiuixTheme.colorScheme.surfaceContainer.copy(
+            alpha = when {
+                !blurEnabled -> if (dark) 0.92f else 0.94f
+                customBg -> if (dark) 0.90f else 0.94f
+                else -> 1f
+            },
+        )
+    }
+    val outlineBorder = when (uiMode) {
+        QingkeUiMode.Fluent -> palette.cardBorder
+        QingkeUiMode.Material -> palette.separator.copy(alpha = 0.35f)
+        else -> MiuixTheme.colorScheme.outline.copy(alpha = if (dark) 0.42f else 0.55f)
+    }
 
-    // 贴底模式同样对齐全局卡片材质，避免壁纸/玻璃模式下底部生硬断层。
     val dockSurfaceMod = if (floating) Modifier else Modifier.panelSurface(dockedShape)
 
     val indicatorFill = when {
+        uiMode == QingkeUiMode.Material -> palette.selectionContainer
+        uiMode == QingkeUiMode.Fluent -> palette.insetSurface
         dark && customBg && (useSoftGlass || useFrosted) -> accentColor.copy(alpha = 0.28f)
         useSoftGlass -> accentColor.copy(alpha = if (dark) 0.24f else 0.16f)
         useFrosted -> accentColor.copy(alpha = if (dark) 0.22f else 0.15f)
         else -> accentColor.copy(alpha = if (dark) 0.20f else 0.13f)
     }
     val indicatorSheen = when {
+        uiMode == QingkeUiMode.Material || uiMode == QingkeUiMode.Fluent -> Color.Transparent
         dark && customBg && (useSoftGlass || useFrosted) -> Color(0xFF0A1424).copy(alpha = 0.34f)
         dark && (useSoftGlass || useFrosted) -> Color(0xFF0A1424).copy(alpha = 0.18f)
         !dark && (useSoftGlass || useFrosted) -> Color.White.copy(alpha = 0.28f)
         else -> Color.Transparent
     }
     val activeTabColor = when {
+        uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
+        uiMode == QingkeUiMode.Fluent -> palette.primaryInk
         dark && customBg && (useSoftGlass || useFrosted) -> lerpColor(accentColor, Color.White, 0.56f)
         dark && (useSoftGlass || useFrosted) -> lerpColor(accentColor, Color.White, 0.24f)
         else -> accentColor
     }
     val indicatorRimMod = when {
+        uiMode == QingkeUiMode.Fluent -> Modifier.border(1.dp, palette.cardBorder, indicatorShape)
+        uiMode == QingkeUiMode.Material -> Modifier
         useSoftGlass -> Modifier.edgeStroke(
             shape = indicatorShape,
             stroke = remember(dark) {
@@ -602,8 +701,10 @@ fun QingkeBottomBar(
                 label = item.second.second,
                 isSelected = hasSelected && index == currentIndex,
                 accentColor = activeTabColor,
+                labelActiveColor = if (uiMode == QingkeUiMode.Material) palette.primaryInk else activeTabColor,
                 showLabels = showLabels,
                 denseSixTabs = denseSixTabs,
+                uiMode = uiMode,
                 onActivate = { activateTab(index) },
             )
         }
@@ -626,7 +727,7 @@ fun QingkeBottomBar(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            // Layer 1：悬浮胶囊背景（与全应用卡片材质保持 100% 统一：柔光玻璃 / 轻透磨砂 / 经典纯色）
+            // Layer 1：悬浮底栏背景（四种风格各具鲜明辨识度）
             if (floating) {
                 val floatingBarMod = when {
                     useSoftGlass -> Modifier
@@ -655,11 +756,40 @@ fun QingkeBottomBar(
                             noiseCoefficient = 0f,
                             colors = floatingFrostedColors,
                         )
-                        .edgeStroke(
-                            shape = barShape,
-                            stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
-                            alpha = if (dark) 0.80f else 0.62f,
+                        .then(
+                            if (uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3) {
+                                Modifier.border(0.5.dp, palette.cardBorder, barShape)
+                            } else {
+                                Modifier.edgeStroke(
+                                    shape = barShape,
+                                    stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
+                                    alpha = if (dark) 0.80f else 0.62f,
+                                )
+                            },
                         )
+                    uiMode == QingkeUiMode.Fluent -> Modifier
+                        .dropShadow(
+                            shape = barShape,
+                            shadow = Shadow(
+                                radius = 10.dp,
+                                color = Color.Black,
+                                alpha = if (dark) 0.34f else 0.08f,
+                            ),
+                        )
+                        .clip(barShape)
+                        .background(solidFloatingBg)
+                        .border(1.dp, outlineBorder, barShape)
+                    uiMode == QingkeUiMode.Material -> Modifier
+                        .dropShadow(
+                            shape = barShape,
+                            shadow = Shadow(
+                                radius = 10.dp,
+                                color = Color.Black,
+                                alpha = if (dark) 0.28f else 0.07f,
+                            ),
+                        )
+                        .clip(barShape)
+                        .background(solidFloatingBg)
                     else -> Modifier
                         .dropShadow(
                             shape = barShape,
@@ -689,27 +819,55 @@ fun QingkeBottomBar(
                 )
             }
 
-            // Layer 2：选中标签指示胶囊（同材质体系主色淡染 + 细边光，纯 GPU 弹簧平移）
+            // Layer 2：选中标签指示器（GPU 弹簧平移：Material 为图标上方色调胶囊，Fluent 含底部 3dp 主色横条）
             if (tabWidthPx > 0f) {
                 val tabWidthDp = with(density) { tabWidthPx.toDp() }
+                val pillHorizontalInset = if (uiMode == QingkeUiMode.Material && showLabels) {
+                    ((tabWidthDp - 52.dp) / 2f).coerceAtLeast(3.dp)
+                } else {
+                    0.dp
+                }
+                val verticalShiftPx = if (uiMode == QingkeUiMode.Material && showLabels) {
+                    with(density) { (-8).dp.toPx() }
+                } else {
+                    0f
+                }
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .graphicsLayer {
                             val progressOffset = dampedDrag.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
+                            translationY = verticalShiftPx
                             val tapScale = lerp(1f, 1.035f, dampedDrag.pressProgress)
                             scaleX = tapScale
                             scaleY = tapScale
                             alpha = indicatorVisibility
                         }
-                        .clip(indicatorShape)
-                        .background(indicatorSheen)
-                        .background(indicatorFill)
-                        .then(indicatorRimMod)
+                        .width(tabWidthDp)
                         .height(indicatorHeight)
-                        .width(tabWidthDp),
-                )
+                        .padding(horizontal = pillHorizontalInset),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(indicatorShape)
+                            .background(indicatorSheen)
+                            .background(indicatorFill)
+                            .then(indicatorRimMod),
+                    )
+                    if (uiMode == QingkeUiMode.Fluent) {
+                        Box(
+                            Modifier
+                                .padding(bottom = 2.dp)
+                                .width(16.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent),
+                        )
+                    }
+                }
             }
 
             // Layer 3：前景标签行
@@ -740,14 +898,21 @@ private fun RowScope.BottomBarTabItem(
     label: String,
     isSelected: Boolean,
     accentColor: Color,
+    labelActiveColor: Color,
     showLabels: Boolean,
     denseSixTabs: Boolean,
+    uiMode: QingkeUiMode,
     onActivate: () -> Unit,
 ) {
-    val itemTint by animateColorAsState(
+    val iconTint by animateColorAsState(
         targetValue = if (isSelected) accentColor else LocalContentColor.current,
         animationSpec = QingkeMotion.colorSpring(),
-        label = "bar-tab-tint",
+        label = "bar-tab-icon-tint",
+    )
+    val textTint by animateColorAsState(
+        targetValue = if (isSelected) labelActiveColor else LocalContentColor.current,
+        animationSpec = QingkeMotion.colorSpring(),
+        label = "bar-tab-text-tint",
     )
     Column(
         modifier = Modifier
@@ -773,7 +938,7 @@ private fun RowScope.BottomBarTabItem(
             .focusable()
             .weight(1f)
             .fillMaxHeight(),
-        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (uiMode == QingkeUiMode.Material && showLabels) 3.dp else 1.dp, Alignment.CenterVertically),
         horizontalAlignment = CenterHorizontally,
     ) {
         Icon(
@@ -789,15 +954,17 @@ private fun RowScope.BottomBarTabItem(
                 weight = if (isSelected) SymbolWeights.Medium else SymbolWeights.Regular,
             ),
             contentDescription = if (showLabels) null else label,
-            tint = itemTint,
+            tint = iconTint,
         )
         if (showLabels) {
             Text(
                 text = label,
                 fontSize = if (denseSixTabs) 10.sp else Type.tiny,
                 lineHeight = if (denseSixTabs) 12.sp else 13.sp,
-                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                color = itemTint,
+                fontWeight = if (isSelected) {
+                    if (uiMode == QingkeUiMode.Material) FontWeight.SemiBold else FontWeight.Medium
+                } else FontWeight.Normal,
+                color = textTint,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,

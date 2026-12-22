@@ -61,22 +61,22 @@ import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.datetime.Clock
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.NoNetwork1
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Wlan
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -166,12 +166,12 @@ fun CampusNetScreen(
 
         // 2. 账号与通道配置
         item(key = "credentials", contentType = "form") {
-            SmallTitle(text = "账号与认证通道")
+            QingkeSectionTitle(text = "账号与认证通道")
             QingkeCard(
                 modifier = CampusGroupModifier,
                 insideMargin = Inset.card,
             ) {
-                GlassTextField(
+                QingkeTextField(
                     state = accountState,
                     label = "天翼账号（无需 @ 后缀）",
                     inputTransformation = InputTransformation.maxLengthTrim(48),
@@ -183,7 +183,7 @@ fun CampusNetScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(Space.s))
-                GlassTextField(
+                QingkeTextField(
                     state = passwordState,
                     label = "密码",
                     inputTransformation = InputTransformation.maxLengthTrim(64),
@@ -195,7 +195,7 @@ fun CampusNetScreen(
                     ),
                     onKeyboardAction = if (online) null else KeyboardActionHandler { if (!busy) submitConnect() },
                     trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.padding(end = Space.s)) {
+                        QingkeIconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.padding(end = Space.s)) {
                             Icon(
                                 painter = rememberSymbolPainter(if (showPassword) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
                                 contentDescription = if (showPassword) "隐藏密码" else "显示密码",
@@ -210,11 +210,10 @@ fun CampusNetScreen(
         }
 
         item(key = "settings", contentType = "settings") {
-            QingkeCard(
+            QingkeSettingsCard(
                 modifier = CampusGroupModifier,
-                insideMargin = PaddingValues(0.dp),
             ) {
-                GlassDropdownPreference(
+                QingkeDropdownPreference(
                     title = "认证通道",
                     items = channelLabels,
                     selectedIndex = selectedChannelIdx,
@@ -225,7 +224,7 @@ fun CampusNetScreen(
                         }
                     },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "记住密码",
                     summary = "本地加密保存凭据，不包含在 JSON 备份与系统云备份中",
                     checked = state.config.rememberPassword,
@@ -233,13 +232,13 @@ fun CampusNetScreen(
                         manager.updateSettings(rememberPassword = checked)
                     },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "自动心跳保活",
                     summary = "应用活跃期间按服务端周期发送 keep.cgi，防止掉线",
                     checked = state.config.autoKeepAlive,
                     onCheckedChange = { checked -> manager.updateSettings(autoKeepAlive = checked) },
                 )
-                SwitchPreference(
+                QingkeSwitchPreference(
                     title = "诊断日志",
                     summary = "默认关闭；开启后记录探测、算法协商与认证回执以便排查",
                     checked = state.config.diagnosticsEnabled,
@@ -252,7 +251,7 @@ fun CampusNetScreen(
         val session = state.session
         if (session != null && session.valid) {
             item(key = "session", contentType = "session") {
-                SmallTitle(text = if (restored) "上次会话记录" else "当前会话详情")
+                QingkeSectionTitle(text = if (restored) "上次会话记录" else "当前会话详情")
                 QingkeCard(
                     modifier = CampusGroupModifier,
                     insideMargin = Inset.card,
@@ -291,7 +290,7 @@ fun CampusNetScreen(
         // 4. 实时日志（默认关闭，用户主动开启「诊断日志」后展示）
         if (state.config.diagnosticsEnabled) {
             item(key = "logs", contentType = "logs") {
-                SmallTitle(text = if (state.logs.isEmpty()) "诊断日志" else "诊断日志 · ${state.logs.size} 条")
+                QingkeSectionTitle(text = if (state.logs.isEmpty()) "诊断日志" else "诊断日志 · ${state.logs.size} 条")
                 QingkeCard(
                     modifier = CampusGroupModifier,
                     insideMargin = Inset.card,
@@ -328,7 +327,7 @@ fun CampusNetScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Space.s),
                         ) {
-                            TextButton(
+                            QingkeTextButton(
                                 text = "复制日志",
                                 onClick = {
                                     val dump = state.logs.joinToString("\n") { "[${it.time}] ${it.text}" }
@@ -338,7 +337,7 @@ fun CampusNetScreen(
                                 modifier = Modifier.weight(1f),
                                 minHeight = 38.dp,
                             )
-                            TextButton(
+                            QingkeTextButton(
                                 text = "清空",
                                 onClick = { manager.clearLogs() },
                                 modifier = Modifier.weight(1f),
@@ -400,7 +399,7 @@ private fun CampusNetHeroCard(
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
-                    InfiniteProgressIndicator(color = primary)
+                    QingkeLoadingIndicator(color = primary)
                 } else {
                     Icon(
                         painter = rememberSymbolPainter(
@@ -448,39 +447,31 @@ private fun CampusNetHeroCard(
 
         Spacer(Modifier.height(Space.m))
         if (online) {
-            val disconnectText = Tone.danger()
-            val disconnectBg = disconnectText.copy(alpha = 0.12f)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                Button(
+                QingkeButton(
                     onClick = onDisconnect,
                     enabled = !busy,
+                    destructive = true,
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
-                    colors = ButtonDefaults.buttonColors(
-                        color = disconnectBg,
-                        disabledColor = disconnectBg.copy(alpha = 0.45f),
-                    ),
                 ) {
                     Text(
                         "断开下线",
-                        color = disconnectText,
+                        color = Tone.danger(),
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Button(
+                QingkeButton(
                     onClick = onHeartbeat,
                     enabled = !busy,
+                    tonalAccent = true,
                     modifier = Modifier.weight(1f),
                     minHeight = 44.dp,
-                    colors = ButtonDefaults.buttonColors(
-                        color = primary.copy(alpha = 0.12f),
-                        disabledColor = primary.copy(alpha = 0.06f),
-                    ),
                 ) {
                     Text(
                         "手动心跳",
@@ -496,15 +487,15 @@ private fun CampusNetHeroCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                TextButton(
+                QingkeTextButton(
                     text = if (busy) "正在处理…" else "一键认证",
                     onClick = onConnect,
                     enabled = !busy,
+                    primary = true,
                     modifier = Modifier.weight(1.35f),
                     minHeight = 44.dp,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
-                TextButton(
+                QingkeTextButton(
                     text = "检测网络",
                     onClick = onProbe,
                     enabled = !busy,
@@ -518,26 +509,21 @@ private fun CampusNetHeroCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
-                    TextButton(
+                    QingkeTextButton(
                         text = "恢复保活",
                         onClick = onHeartbeat,
                         enabled = !busy,
                         modifier = Modifier.weight(1f),
                         minHeight = 38.dp,
                     )
-                    Button(
+                    QingkeTextButton(
+                        text = "释放会话",
                         onClick = onDisconnect,
                         enabled = !busy,
+                        destructive = true,
                         modifier = Modifier.weight(1f),
                         minHeight = 38.dp,
-                    ) {
-                        Text(
-                            "释放会话",
-                            color = Tone.danger(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    )
                 }
             }
         }

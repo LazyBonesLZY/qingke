@@ -69,7 +69,7 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.datetime.Clock
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 
 @Composable
 fun TodayScreen(
@@ -418,7 +418,7 @@ fun TodayScreen(
         // 今天没课时上面的空状态已经说清楚了，这里不再重复一张空卡。
         if (timelineRows.isNotEmpty()) {
             item(key = "today-timeline", contentType = "timeline") {
-                SmallTitle(text = "今天的课 · ${timelineRows.size} 节")
+                QingkeSectionTitle(text = "今天的课 · ${timelineRows.size} 节")
                 TodayTimeline(
                     customTintHex = snapshot.settings.courseTintHex,
                     courseColors = snapshot.settings.courseColors,
@@ -429,7 +429,7 @@ fun TodayScreen(
         if (snapshot.showsGzusHall()) {
             item(key = "gzus-hall", contentType = "brief-group") {
                 val hallTodo = snapshot.hall.todos.firstOrNull()
-                SmallTitle(text = if (hallTodo != null) "宿舍与待办" else "宿舍")
+                QingkeSectionTitle(text = if (hallTodo != null) "宿舍与待办" else "宿舍")
                 val utility = snapshot.utility
                 BriefGroup(
                     rows = buildList {
@@ -480,7 +480,7 @@ fun TodayScreen(
         }
         if (snapshot.exams.isNotEmpty()) {
             item(key = "exams", contentType = "brief-group") {
-                SmallTitle(text = "考试 · ${snapshot.exams.size} 场")
+                QingkeSectionTitle(text = "考试 · ${snapshot.exams.size} 场")
                 val more = (sortedExams.size - 5).coerceAtLeast(0)
                 BriefGroup(
                     rows = examRows,
@@ -491,7 +491,7 @@ fun TodayScreen(
         }
         if (practiceRows.isNotEmpty()) {
             item(key = "practices", contentType = "list-group") {
-                SmallTitle(text = "本周实践 · ${practiceRows.size} 项")
+                QingkeSectionTitle(text = "本周实践 · ${practiceRows.size} 项")
                 ListGroup(rows = practiceRows)
             }
         }

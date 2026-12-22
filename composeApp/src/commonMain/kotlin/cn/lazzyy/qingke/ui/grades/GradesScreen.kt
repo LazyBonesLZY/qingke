@@ -2,7 +2,9 @@ package cn.lazzyy.qingke.ui.grades
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,9 +81,11 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.tabPagePadding
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -194,7 +198,7 @@ fun GradesScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassTextField(
+            QingkeTextField(
                 state = queryState,
                 label = "课程、课程号或分数",
                 inputTransformation = InputTransformation.maxLengthTrim(32),
@@ -359,13 +363,13 @@ fun GradesScreen(
         }
         if (distribution.total > 0 || termTrend.any { it.weightedGpa != null }) {
             item(key = "analytics", contentType = "analytics") {
-                SmallTitle(text = "绩点趋势与成绩分布")
+                QingkeSectionTitle(text = "绩点趋势与成绩分布")
                 GradeAnalyticsCard(distribution = distribution, trend = termTrend)
             }
         }
         if (courses.isEmpty()) {
             item(key = "current-term", contentType = "empty") {
-                SmallTitle(text = "本学期")
+                QingkeSectionTitle(text = "本学期")
                 EmptyState(
                     title = "本学期还没有课程",
                     detail = if (loggedIn) "同步课表后，这学期的课和出分进度会列在这里" else "登录${jwxt}后同步课表和成绩",
@@ -383,7 +387,7 @@ fun GradesScreen(
         }
         if (scored.isEmpty()) {
             item(key = "all-empty", contentType = "empty") {
-                SmallTitle(text = "全部成绩")
+                QingkeSectionTitle(text = "全部成绩")
                 // 没登录且上面已经有「去登录」时，这里不再重复放同一个按钮。
                 val showLogin = !loggedIn && courses.isNotEmpty()
                 EmptyState(
@@ -395,7 +399,7 @@ fun GradesScreen(
             }
         } else {
             item(key = "filter", contentType = "filter") {
-                SmallTitle(text = "筛选与搜索")
+                QingkeSectionTitle(text = "筛选与搜索")
                 filters()
             }
             resultItems()
@@ -413,22 +417,43 @@ private fun FilterChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
     val primary = MiuixTheme.colorScheme.primary
+    val chipShape = when (uiMode) {
+        QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
+        QingkeUiMode.Material -> RoundedCornerShape(8.dp)
+        else -> Radius.pill
+    }
     val bg by animateColorAsState(
-        targetValue = if (selected) primary else MiuixTheme.colorScheme.surfaceContainer,
+        targetValue = when {
+            selected && uiMode == QingkeUiMode.Material -> palette.selectionContainer
+            selected -> primary
+            else -> MiuixTheme.colorScheme.surfaceContainer
+        },
         animationSpec = QingkeMotion.colorSpring(),
         label = "grade-chip-bg",
     )
     val ink by animateColorAsState(
-        targetValue = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+        targetValue = when {
+            selected && uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
+            selected -> MiuixTheme.colorScheme.onPrimary
+            else -> MiuixTheme.colorScheme.onSurface
+        },
         animationSpec = QingkeMotion.colorSpring(),
         label = "grade-chip-ink",
     )
+    val borderMod = when {
+        uiMode == QingkeUiMode.Fluent && !selected -> Modifier.border(1.dp, palette.cardBorder, chipShape)
+        uiMode == QingkeUiMode.Material && !selected -> Modifier.border(1.dp, palette.separator, chipShape)
+        else -> Modifier
+    }
     Text(
         label,
         modifier = Modifier
-            .clip(Radius.pill)
+            .clip(chipShape)
             .background(bg)
+            .then(borderMod)
             .semantics { this.selected = selected }
             .clickable(onClick = onClick)
             .padding(horizontal = Space.m, vertical = 6.dp),

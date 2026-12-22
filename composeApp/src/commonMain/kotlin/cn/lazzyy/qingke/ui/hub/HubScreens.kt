@@ -63,15 +63,17 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import kotlinx.datetime.LocalTime
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -109,7 +111,7 @@ private fun LoadingState(text: String, modifier: Modifier = Modifier.padding(hor
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            InfiniteProgressIndicator()
+            QingkeLoadingIndicator()
             Spacer(Modifier.width(Space.s))
             Text(text, style = MiuixTheme.textStyles.body2, color = Tone.muted())
         }
@@ -170,33 +172,32 @@ fun EmptyRoomScreen(
     }
     HubColumn(contentPadding) {
         item(key = "room-filters") {
-            GlassSegmentedTabRow(
+            QingkeSegmentedRow(
                 tabs = WeekdayNames,
                 selectedIndex = dayIndex,
                 onSelect = { if (!busy) dayIndex = it },
                 backdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
-            SmallTitle(text = "大节")
-            QingkeCard(
+            QingkeSectionTitle(text = "大节")
+            QingkeSettingsCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
             ) {
                 val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
+                val uiMode = QingkeAdaptiveTheme.mode
                 queryBlocks.forEachIndexed { index, item ->
                     val selected = index == periodIndex
                     // 查今天时，已经下课的大节淡一点，但仍可选（比如想看刚才那节）。
                     val over = dayIndex == todayIndex &&
                         runCatching { LocalTime.parse(item.end) }.getOrNull()?.let { now.time >= it } == true
-                    if (index > 0) {
+                    if (index > 0 && uiMode == QingkeUiMode.Miuix) {
                         HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
                     }
                     val clockText = if (item.start.isNotBlank() && item.end.isNotBlank()) "${item.start}-${item.end}" else null
-                    RadioButtonPreference(
+                    QingkeRadioPreference(
                         title = periodText(item.label),
                         summary = listOfNotNull(clockText, item.band.takeIf { it.isNotBlank() }).joinToString(" · "),
                         selected = selected,
-                        radioButtonLocation = RadioButtonLocation.End,
                         enabled = !busy,
                         endActions = if (over) {
                             {
@@ -208,15 +209,15 @@ fun EmptyRoomScreen(
                 }
             }
             Spacer(Modifier.height(Space.l))
-            Button(
+            QingkeButton(
                 onClick = runQuery,
                 enabled = !busy && loggedIn,
+                primary = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 minHeight = 50.dp,
-                colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 if (busy) {
-                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                    QingkeLoadingIndicator(color = LocalContentColor.current)
                     Spacer(Modifier.width(Space.s))
                 }
                 Text(
@@ -225,6 +226,7 @@ fun EmptyRoomScreen(
                         busy -> "查询中"
                         else -> "查询 周${WeekdayNames[dayIndex]} ${periodText(period.label)}"
                     },
+                    color = LocalContentColor.current,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -232,7 +234,7 @@ fun EmptyRoomScreen(
         }
         if (displayedRooms.isEmpty()) {
             item(key = "room-status") {
-                SmallTitle(text = "结果")
+                QingkeSectionTitle(text = "结果")
                 when {
                     !loggedIn -> EmptyState(
                         title = "还没登录",
@@ -427,7 +429,7 @@ private fun NoticeBodyStatus(loading: Boolean, titleOnly: Boolean, onRetry: () -
     ) {
         when {
             loading -> {
-                InfiniteProgressIndicator()
+                QingkeLoadingIndicator()
                 Spacer(Modifier.width(Space.s))
                 Text("正在加载正文", style = MiuixTheme.textStyles.body2, color = Tone.muted())
             }

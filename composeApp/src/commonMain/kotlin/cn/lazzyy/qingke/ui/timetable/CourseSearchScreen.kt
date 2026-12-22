@@ -47,9 +47,9 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -73,7 +73,7 @@ fun CourseSearchScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassTextField(
+            QingkeTextField(
                 state = queryState,
                 label = "课名、教师、教室或星期",
                 inputTransformation = InputTransformation.maxLengthTrim(40),
@@ -100,7 +100,7 @@ fun CourseSearchScreen(
                 detail = if (query.isEmpty()) "同步或手动添加课程后即可搜索" else "试试课程缩写、教室号或「周一」",
             )
         } else {
-            SmallTitle(text = if (query.isEmpty()) "全部课程 · ${hits.size} 门" else "匹配结果 · ${hits.size} 门")
+            QingkeSectionTitle(text = if (query.isEmpty()) "全部课程 · ${hits.size} 门" else "匹配结果 · ${hits.size} 门")
             // 换关键词从首项开始，打开详情返回时保留原来的滚动位置。
             val listState = key(query) { rememberLazyListState() }
             LazyColumn(

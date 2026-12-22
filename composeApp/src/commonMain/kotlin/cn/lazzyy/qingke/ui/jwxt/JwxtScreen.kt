@@ -48,8 +48,8 @@ import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import top.yukonga.miuix.kmp.basic.Text
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -112,7 +112,7 @@ fun JwxtScreen(
         }
         if (snapshot.showsGzusHall()) {
             item(key = "gzus-common", contentType = "list-group") {
-                SmallTitle(text = "常用")
+                QingkeSectionTitle(text = "常用")
                 ListGroup(
                     listOf(
                         ListRow(
@@ -151,7 +151,7 @@ fun JwxtScreen(
             }
         }
         item(key = "jwxt-tools", contentType = "list-group") {
-            SmallTitle(text = "教务")
+            QingkeSectionTitle(text = "教务")
             AcademicTools(
                 buildList {
                     add(
@@ -272,7 +272,7 @@ internal fun JwxtLoadingCard(text: String, modifier: Modifier = Modifier.padding
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            InfiniteProgressIndicator()
+            QingkeLoadingIndicator()
             Text(
                 text,
                 style = MiuixTheme.textStyles.body2,

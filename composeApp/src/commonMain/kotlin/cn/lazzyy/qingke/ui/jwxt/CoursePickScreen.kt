@@ -56,14 +56,14 @@ import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTabRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTabRow
-import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 整宽表单按钮的高度；卡片内并排的小按钮用 [CompactButtonHeight]。 */
@@ -159,7 +159,7 @@ fun CoursePickScreen(
                 ErrorLine(error, Modifier.padding(horizontal = Inset.page))
             }
             if (queue.isNotEmpty()) {
-                SmallTitle(text = "队列 ${queue.size}")
+                QingkeSectionTitle(text = "队列 ${queue.size}")
                 Column(
                     modifier = Modifier.padding(horizontal = Inset.page),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
@@ -205,14 +205,14 @@ fun CoursePickScreen(
                 }
             }
             if (picked.isNotEmpty()) {
-                SmallTitle(text = "已选 ${picked.size}")
+                QingkeSectionTitle(text = "已选 ${picked.size}")
                 ListGroup(
                     picked.map { item ->
                         ListRow(title = item.name, summary = item.brief())
                     },
                 )
             }
-            SmallTitle(text = "选课轮次")
+            QingkeSectionTitle(text = "选课轮次")
             if (scopesBusy && scopes.isEmpty()) {
                 LoadingCard("正在打开选课页")
             } else if (scopes.isEmpty()) {
@@ -224,7 +224,7 @@ fun CoursePickScreen(
                     onAction = onLoadScopes,
                 )
             } else {
-                GlassTabRow(
+                QingkeTabRow(
                     tabs = scopes.map { it.name.ifBlank { it.id } },
                     selectedIndex = scopeIndex.coerceIn(0, scopes.lastIndex),
                     onSelect = { scopeIndex = it },
@@ -232,18 +232,18 @@ fun CoursePickScreen(
                     modifier = Modifier.padding(horizontal = Inset.page),
                 )
             }
-            SmallTitle(text = "搜索")
+            QingkeSectionTitle(text = "搜索")
             Column(
                 modifier = Modifier.padding(horizontal = Inset.page),
                 verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                GlassTextField(
+                QingkeTextField(
                     state = queryState,
                     label = "课程名或课号（留空查全部）",
                     lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
+                QingkeButton(
                     onClick = {
                         scope?.let {
                             openedId = ""
@@ -252,18 +252,18 @@ fun CoursePickScreen(
                         }
                     },
                     enabled = !searchBusy && !scopesBusy && scope != null,
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
                     minHeight = FormButtonHeight,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
                     if (searchBusy) {
-                        InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                        QingkeLoadingIndicator(color = LocalContentColor.current)
                         Spacer(Modifier.width(Space.s))
                     }
-                    Text(if (searchBusy) "查询中" else "查询")
+                    Text(if (searchBusy) "查询中" else "查询", color = LocalContentColor.current)
                 }
             }
-            SmallTitle(text = if (offers.isEmpty()) "可选课程" else "可选 ${offers.size} 门")
+            QingkeSectionTitle(text = if (offers.isEmpty()) "可选课程" else "可选 ${offers.size} 门")
             if (searchBusy && offers.isEmpty()) {
                 LoadingCard("正在查询")
             } else if (offers.isEmpty()) {
@@ -317,21 +317,24 @@ fun CoursePickScreen(
                 }
                 if (hasMore && scope != null) {
                     Spacer(Modifier.height(Space.m))
-                    Button(
+                    QingkeButton(
                         onClick = { onLoadMore(scope, appliedQuery) },
                         enabled = !moreBusy && !searchBusy && query.trim() == appliedQuery,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                         minHeight = CompactButtonHeight,
                     ) {
                         if (moreBusy) {
-                            InfiniteProgressIndicator()
+                            QingkeLoadingIndicator()
                             Spacer(Modifier.width(Space.s))
                         }
-                        Text(when {
-                            moreBusy -> "正在加载"
-                            query.trim() != appliedQuery -> "先点击查询以更新结果"
-                            else -> "加载更多课程"
-                        })
+                        Text(
+                            when {
+                                moreBusy -> "正在加载"
+                                query.trim() != appliedQuery -> "先点击查询以更新结果"
+                                else -> "加载更多课程"
+                            },
+                            color = LocalContentColor.current,
+                        )
                     }
                 }
             }
@@ -392,7 +395,7 @@ private fun LoadingCard(text: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            InfiniteProgressIndicator()
+            QingkeLoadingIndicator()
             Text(text, style = MiuixTheme.textStyles.body2, color = Tone.muted())
         }
     }
@@ -451,7 +454,7 @@ private fun OfferPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
-                InfiniteProgressIndicator()
+                QingkeLoadingIndicator()
                 Text("正在拉教学班", color = muted, style = MiuixTheme.textStyles.body2)
             }
             sections.isEmpty() -> Column(Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.m)) {
@@ -464,11 +467,11 @@ private fun OfferPanel(
                 )
                 if (failed) {
                     Spacer(Modifier.height(Space.m))
-                    Button(
+                    QingkeButton(
                         onClick = onRetry,
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = CompactButtonHeight,
-                    ) { Text("重新拉取") }
+                    ) { Text("重新拉取", color = LocalContentColor.current) }
                 }
             }
             else -> sections.forEach { section ->
@@ -498,20 +501,20 @@ private fun OfferPanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
-                        Button(
+                        QingkeButton(
                             onClick = { onSelectNow(section) },
                             enabled = !busy,
+                            primary = true,
                             modifier = Modifier.weight(1f),
                             minHeight = CompactButtonHeight,
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) { Text(if (busy) "提交中" else "立即选课") }
+                        ) { Text(if (busy) "提交中" else "立即选课", color = LocalContentColor.current) }
                         // 重复加入会把已设好的「到点」状态冲掉（仓库按 id 覆盖），所以已在队列就禁用
-                        Button(
+                        QingkeButton(
                             onClick = { onQueue(section) },
                             enabled = !busy && !queued,
                             modifier = Modifier.weight(1f),
                             minHeight = CompactButtonHeight,
-                        ) { Text(if (queued) "已在队列" else "加入队列") }
+                        ) { Text(if (queued) "已在队列" else "加入队列", color = LocalContentColor.current) }
                     }
                 }
             }
@@ -575,24 +578,24 @@ private fun QueueCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            Button(
+            QingkeButton(
                 onClick = onRun,
                 enabled = !busy && !done && !running,
+                primary = true,
                 modifier = Modifier.weight(1f),
                 minHeight = CompactButtonHeight,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text(if (running) "提交中" else "立即提交") }
-            Button(
+            ) { Text(if (running) "提交中" else "立即提交", color = LocalContentColor.current) }
+            QingkeButton(
                 onClick = onToggleClock,
                 enabled = !busy && !done && !running,
                 modifier = Modifier.weight(1f),
                 minHeight = CompactButtonHeight,
-            ) { Text(if (editing) "收起" else "到点") }
-            // 删除是危险操作：危险色文字；不可点时退回灰色，别让禁用态看着还能点
+            ) { Text(if (editing) "收起" else "到点", color = LocalContentColor.current) }
             val removable = !busy && !running
-            Button(
+            QingkeButton(
                 onClick = onRemove,
                 enabled = removable,
+                destructive = removable,
                 modifier = Modifier.weight(1f),
                 minHeight = CompactButtonHeight,
             ) { Text("删除", color = if (removable) Tone.danger() else muted) }
@@ -612,13 +615,13 @@ private fun QueueCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
-                    GlassTextField(
+                    QingkeTextField(
                         state = dateState,
                         label = "日期 yyyy-MM-dd",
                         lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.weight(1f),
                     )
-                    GlassTextField(
+                    QingkeTextField(
                         state = timeState,
                         label = "时间 HH:mm:ss",
                         lineLimits = TextFieldLineLimits.SingleLine,
@@ -633,13 +636,13 @@ private fun QueueCard(
                     modifier = Modifier.padding(horizontal = Space.xs),
                 )
                 Spacer(Modifier.height(Space.m))
-                Button(
+                QingkeButton(
                     onClick = { onConfirmClock(fireAt) },
                     enabled = !busy && valid,
+                    primary = true,
                     modifier = Modifier.fillMaxWidth(),
                     minHeight = FormButtonHeight,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("确认定时") }
+                ) { Text("确认定时", color = LocalContentColor.current) }
             }
         }
     }

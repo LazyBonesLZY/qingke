@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -70,13 +71,15 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import kotlinx.datetime.LocalDate
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -194,7 +197,7 @@ fun CourseDetailScreen(
         }
         if (slots.isEmpty()) {
             item(key = "empty") {
-                SmallTitle(text = "上课安排")
+                QingkeSectionTitle(text = "上课安排")
                 // 只从成绩里来的课：分数已在头部，这里只说明为什么没有时段。
                 val fromGrades = grade != null || detail.highlight.startsWith("成绩") || detail.highlight.startsWith("绩点")
                 EmptyState(
@@ -223,7 +226,7 @@ fun CourseDetailScreen(
         if (onSaveColor != null && courseKey.isNotBlank()) {
             item(key = "color") {
                 val savedColor = settings.courseColorFor(detail.courseId, detail.courseName)
-                SmallTitle(text = "课程配色")
+                QingkeSectionTitle(text = "课程配色")
                 CourseColorPickerCard(
                     selectedHex = savedColor,
                     globalOverrideActive = settings.courseTintHex.isNotBlank(),
@@ -233,7 +236,7 @@ fun CourseDetailScreen(
         }
         if (onSaveNote != null && courseKey.isNotBlank()) {
             item(key = "note") {
-                SmallTitle(text = "课程备注")
+                QingkeSectionTitle(text = "课程备注")
                 CourseNoteCard(noteState, savedNote) { next -> onSaveNote(courseKey, next) }
             }
         }
@@ -243,11 +246,23 @@ fun CourseDetailScreen(
 
 @Composable
 private fun QuickActionChip(label: String, onClick: () -> Unit) {
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    val chipShape = when (uiMode) {
+        QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
+        QingkeUiMode.Material -> RoundedCornerShape(8.dp)
+        else -> Radius.pill
+    }
     Text(
         label,
         modifier = Modifier
-            .clip(Radius.pill)
+            .clip(chipShape)
             .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .then(
+                if (uiMode == QingkeUiMode.Fluent) {
+                    Modifier.border(0.8.dp, palette.accent.copy(alpha = 0.28f), chipShape)
+                } else Modifier,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = Space.m, vertical = 6.dp),
         style = MiuixTheme.textStyles.footnote1,
@@ -386,7 +401,7 @@ private fun CourseNoteCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
     ) {
-        GlassTextField(
+        QingkeTextField(
             state = noteState,
             label = "添加课程备注…",
             inputTransformation = InputTransformation.maxLengthTrim(240),
@@ -399,7 +414,7 @@ private fun CourseNoteCard(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             if (savedNote.isNotBlank() || draft.isNotBlank()) {
-                TextButton(
+                QingkeTextButton(
                     text = "清空",
                     onClick = {
                         noteState.setTextAndPlaceCursorAtEnd("")
@@ -409,14 +424,14 @@ private fun CourseNoteCard(
                     minHeight = 44.dp,
                 )
             }
-            Button(
+            QingkeButton(
                 onClick = { onSave(draft) },
                 enabled = dirty,
+                primary = true,
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
-                colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
-                Text(if (dirty) "保存备注" else "已保存")
+                Text(if (dirty) "保存备注" else "已保存", color = LocalContentColor.current)
             }
         }
     }

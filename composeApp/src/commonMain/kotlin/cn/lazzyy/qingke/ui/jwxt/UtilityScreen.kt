@@ -60,17 +60,20 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeBasicRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 页面里按钮统一 44dp 高，主次只靠颜色区分。 */
@@ -164,76 +167,78 @@ fun UtilityScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            Button(
+            QingkeButton(
                 onClick = { openUrl(GZUS_ECARD_ORIGIN) },
                 modifier = Modifier.weight(1f),
                 minHeight = ButtonHeight,
-            ) { Text("打开一卡通") }
-            Button(
+            ) { Text("打开一卡通", color = LocalContentColor.current) }
+            QingkeButton(
                 onClick = onRefresh,
                 enabled = !busy && bound,
+                primary = true,
                 modifier = Modifier.weight(1f),
                 minHeight = ButtonHeight,
-                colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 if (busy) {
-                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                    QingkeLoadingIndicator(color = LocalContentColor.current)
                     Spacer(Modifier.width(Space.s))
                 }
-                Text(if (busy) "正在同步" else "同步水电")
+                Text(if (busy) "正在同步" else "同步水电", color = LocalContentColor.current)
             }
         }
-        SmallTitle(text = "宿舍")
+        QingkeSectionTitle(text = "宿舍")
         if (bound && !searching) {
-            QingkeCard(
+            QingkeSettingsCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
             ) {
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = bind.label,
                     summary = "更换宿舍",
                     onClick = { searching = true },
                 )
             }
         } else {
-            GlassTextField(
+            QingkeTextField(
                 state = queryState,
                 label = "输入楼栋或房间号搜索",
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             )
             Spacer(Modifier.height(Space.s))
-            QingkeCard(
+            QingkeSettingsCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                insideMargin = PaddingValues(0.dp),
             ) {
                 when {
-                    optionsBusy -> Row(
-                        modifier = Modifier.fillMaxWidth().padding(Inset.card),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.m),
-                    ) {
-                        InfiniteProgressIndicator()
-                        Text(
-                            "正在搜索 ${query.trim()}",
-                            style = MiuixTheme.textStyles.body2,
-                            color = Tone.muted(),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    optionsBusy -> QingkeSettingsBlock(insideMargin = Inset.card) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Space.m),
+                        ) {
+                            QingkeLoadingIndicator()
+                            Text(
+                                "正在搜索 ${query.trim()}",
+                                style = MiuixTheme.textStyles.body2,
+                                color = Tone.muted(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    !optionsError.isNullOrBlank() -> BasicComponent(
+                    !optionsError.isNullOrBlank() -> QingkeBasicRow(
                         title = "没搜到宿舍",
                         summary = "${optionsError.trim().trimEnd('。')}。换个楼栋或房间号再搜。",
                     )
-                    query.isBlank() -> BasicComponent(
+                    query.isBlank() -> QingkeBasicRow(
                         title = "输入关键词搜索宿舍",
                         summary = "例如楼栋号或房间号，选中即绑定",
                     )
-                    shown.isEmpty() -> BasicComponent(title = "未找到宿舍", summary = "换个楼栋或房间号再搜")
-                    else -> Column {
+                    shown.isEmpty() -> QingkeBasicRow(title = "未找到宿舍", summary = "换个楼栋或房间号再搜")
+                    else -> Column(
+                        verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                    ) {
                         shown.forEach { item ->
-                            ArrowPreference(
+                            QingkeArrowPreference(
                                 title = item.name,
                                 summary = listOf(item.areaName, item.buildingName, item.roomName)
                                     .filter { it.isNotBlank() && it != item.name }
@@ -257,19 +262,20 @@ fun UtilityScreen(
                             )
                         }
                         if (options.size > shown.size) {
-                            Text(
-                                "只显示前 ${shown.size} 个，房间号写全一点能更快找到。",
-                                modifier = Modifier.padding(Inset.card),
-                                color = Tone.muted(),
-                                style = MiuixTheme.textStyles.footnote1,
-                            )
+                            QingkeSettingsBlock(insideMargin = Inset.card) {
+                                Text(
+                                    "只显示前 ${shown.size} 个，房间号写全一点能更快找到。",
+                                    color = Tone.muted(),
+                                    style = MiuixTheme.textStyles.footnote1,
+                                )
+                            }
                         }
                     }
                 }
             }
             if (bound) {
                 Spacer(Modifier.height(Space.s))
-                Button(
+                QingkeButton(
                     onClick = {
                         searching = false
                         queryState.clearText()
@@ -277,15 +283,14 @@ fun UtilityScreen(
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                     minHeight = ButtonHeight,
-                ) { Text("不换了") }
+                ) { Text("不换了", color = LocalContentColor.current) }
             }
         }
-        SmallTitle(text = "单价")
-        QingkeCard(
+        QingkeSectionTitle(text = "单价")
+        QingkeSettingsCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
         ) {
-            SwitchPreference(
+            QingkeSwitchPreference(
                 title = "自定义单价",
                 summary = snapshot.settings.utilityPriceLabel(bind),
                 checked = custom,
@@ -302,14 +307,14 @@ fun UtilityScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
-                    GlassTextField(
+                    QingkeTextField(
                         state = waterState,
                         label = "水单价，元/吨",
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    GlassTextField(
+                    QingkeTextField(
                         state = electricState,
                         label = "电单价，元/度",
                         lineLimits = TextFieldLineLimits.SingleLine,
@@ -327,15 +332,15 @@ fun UtilityScreen(
                     )
                 }
                 Spacer(Modifier.height(Space.m))
-                Button(
+                QingkeButton(
                     onClick = {
                         if (waterPrice != null && electricPrice != null) onSavePrice(true, waterPrice, electricPrice)
                     },
                     enabled = waterPrice != null && electricPrice != null && priceChanged,
+                    primary = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                     minHeight = ButtonHeight,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(if (priceChanged) "保存单价" else "单价已保存") }
+                ) { Text(if (priceChanged) "保存单价" else "单价已保存", color = LocalContentColor.current) }
             }
         }
     }

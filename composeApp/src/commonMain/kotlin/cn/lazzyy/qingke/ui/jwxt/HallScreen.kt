@@ -27,7 +27,7 @@ import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.SmallTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -96,10 +96,10 @@ fun HallScreen(
         }
         if (cas && snapshot.session.loggedIn && (hall.ready || hall.todos.isNotEmpty() || hall.messages.isNotEmpty() || hall.affairs.isNotEmpty() || hall.events.isNotEmpty() || hall.leaves.isNotEmpty())) {
             if (hall.todos.isEmpty()) {
-                SmallTitle(text = "待办")
+                QingkeSectionTitle(text = "待办")
                 EmptyLine("没有待办或申请")
             } else {
-                SmallTitle(text = "待办 · ${hall.todos.size}")
+                QingkeSectionTitle(text = "待办 · ${hall.todos.size}")
                 ListGroup(
                     hall.todos.map { item ->
                         ListRow(
@@ -113,10 +113,10 @@ fun HallScreen(
                 )
             }
             if (hall.messages.isEmpty()) {
-                SmallTitle(text = "消息")
+                QingkeSectionTitle(text = "消息")
                 EmptyLine("没有大厅消息")
             } else {
-                SmallTitle(text = "消息 · ${hall.messages.size}")
+                QingkeSectionTitle(text = "消息 · ${hall.messages.size}")
                 ListGroup(
                     hall.messages.map { item ->
                         ListRow(
@@ -131,7 +131,7 @@ fun HallScreen(
                 )
             }
             if (hall.events.isNotEmpty()) {
-                SmallTitle(text = "日程 · ${hall.events.size}")
+                QingkeSectionTitle(text = "日程 · ${hall.events.size}")
                 ListGroup(
                     hall.events.map { item ->
                         ListRow(
@@ -143,10 +143,10 @@ fun HallScreen(
                 )
             }
             if (hall.affairs.isEmpty()) {
-                SmallTitle(text = "办事")
+                QingkeSectionTitle(text = "办事")
                 EmptyLine("没有办事事项")
             } else {
-                SmallTitle(text = "办事 · ${hall.affairs.size}")
+                QingkeSectionTitle(text = "办事 · ${hall.affairs.size}")
                 ListGroup(
                     hall.affairs.map { item ->
                         ListRow(

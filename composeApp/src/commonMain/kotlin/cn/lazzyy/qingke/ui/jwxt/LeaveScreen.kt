@@ -52,16 +52,17 @@ import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -162,7 +163,7 @@ fun LeaveScreen(
             }
         }
         if (cas && snapshot.session.loggedIn && !waitingForm) {
-            SmallTitle(text = form?.affairName?.ifBlank { "发起请假" } ?: "发起请假")
+            QingkeSectionTitle(text = form?.affairName?.ifBlank { "发起请假" } ?: "发起请假")
             if (!formError.isNullOrBlank()) {
                 // 大厅表单没拉到不算致命：先用通用表单顶上，提示用警示色而不是报错红
                 Row(
@@ -178,11 +179,11 @@ fun LeaveScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.width(Space.m))
-                    Button(
+                    QingkeButton(
                         onClick = { onLoadForm(hall.leaveAffairs().firstOrNull()?.id.orEmpty()) },
                         enabled = !formBusy,
                         minHeight = CompactButtonHeight,
-                    ) { Text("重新拉取") }
+                    ) { Text("重新拉取", color = LocalContentColor.current) }
                 }
                 Spacer(Modifier.height(Space.m))
             }
@@ -222,22 +223,22 @@ fun LeaveScreen(
                 )
             }
             Spacer(Modifier.height(Space.m))
-            Button(
+            QingkeButton(
                 onClick = { confirming = true },
                 enabled = canSubmit,
+                primary = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 minHeight = PrimaryButtonHeight,
-                colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 if (submitting) {
-                    InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+                    QingkeLoadingIndicator(color = LocalContentColor.current)
                     Spacer(Modifier.width(Space.s))
                 }
-                Text(if (submitting) "正在提交" else "提交请假")
+                Text(if (submitting) "正在提交" else "提交请假", color = LocalContentColor.current)
             }
         }
         if (cas && snapshot.session.loggedIn && !waitingForm) {
-            SmallTitle(text = if (hall.leaves.isEmpty()) "我的请假" else "我的请假 · ${hall.leaves.size}")
+            QingkeSectionTitle(text = if (hall.leaves.isEmpty()) "我的请假" else "我的请假 · ${hall.leaves.size}")
             if (hall.leaves.isEmpty()) {
                 EmptyState(
                     title = if (hall.ready) "还没有请假记录" else "申请记录还没同步",
@@ -268,7 +269,7 @@ fun LeaveScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Space.s),
                                 ) {
-                                    InfiniteProgressIndicator()
+                                    QingkeLoadingIndicator()
                                     Text(
                                         "正在读审批进度",
                                         color = Tone.muted(),
@@ -285,11 +286,11 @@ fun LeaveScreen(
                                         color = Tone.danger(),
                                         style = MiuixTheme.textStyles.footnote1,
                                     )
-                                    Button(
+                                    QingkeButton(
                                         onClick = { onLoadTrace(traceId) },
                                         enabled = traceBusy.isBlank(),
                                         minHeight = CompactButtonHeight,
-                                    ) { Text("再试一次") }
+                                    ) { Text("再试一次", color = LocalContentColor.current) }
                                 }
                                 steps.isEmpty() -> Text(
                                     "大厅没有返回审批环节",
@@ -312,7 +313,7 @@ fun LeaveScreen(
                 }
             }
             Spacer(Modifier.height(Space.m))
-            Button(
+            QingkeButton(
                 onClick = onRefresh,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
@@ -320,10 +321,10 @@ fun LeaveScreen(
             ) {
                 val syncing = busy && !submitting
                 if (syncing) {
-                    InfiniteProgressIndicator()
+                    QingkeLoadingIndicator()
                     Spacer(Modifier.width(Space.s))
                 }
-                Text(if (syncing) "正在同步" else "刷新申请")
+                Text(if (syncing) "正在同步" else "刷新申请", color = LocalContentColor.current)
             }
         }
     }
@@ -477,22 +478,23 @@ private fun LeaveFieldBlock(
     val choice = field.options.isNotEmpty() || field.type.contains("choice", ignoreCase = true) ||
         field.type.contains("select", ignoreCase = true)
     if (choice && field.options.isNotEmpty()) {
-        QingkeCard(
+        QingkeSettingsCard(
             modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(0.dp),
         ) {
-            ArrowPreference(
+            QingkeArrowPreference(
                 title = label,
                 summary = value.ifBlank { "请选择" },
                 onClick = onToggle,
             )
             ExpandPanel(visible = expanded) {
-                Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                ) {
                     field.options.forEach { option ->
-                        RadioButtonPreference(
+                        QingkeRadioPreference(
                             title = option,
                             selected = option == value,
-                            radioButtonLocation = RadioButtonLocation.End,
                             onClick = {
                                 onChange(option)
                                 onToggle()
@@ -521,7 +523,7 @@ private fun LeaveFieldBlock(
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        GlassTextField(
+        QingkeTextField(
             state = fieldState,
             label = label,
             lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),

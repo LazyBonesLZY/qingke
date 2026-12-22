@@ -3,10 +3,12 @@ agp = "9.2.0"
 kotlin = "2.5.0"
 compose = "1.13.0"
 miuix = "0.9.5-rc06"
+glasmio = "0.1.7"
+materialKolor = "6.1.0"
 ktor = "3.1.3"
 serialization = "1.8.1"
 coroutines = "1.10.2"
-activity = "1.13.0"
+activity = "1.13.1"
 core = "1.17.0"
 
 [libraries]
@@ -14,6 +16,9 @@ compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.re
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose" }
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose" }
 compose-animation = { module = "org.jetbrains.compose.animation:animation", version.ref = "compose" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose" }
+material-kolor-material3 = { module = "com.materialkolor:material-kolor-material3", version.ref = "materialKolor" }
+miuix-core = { module = "top.yukonga.miuix.kmp:miuix-core", version.ref = "miuix" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference", version.ref = "miuix" }
 miuix-icons-symbol = { module = "top.yukonga.miuix.kmp:miuix-icons-symbol", version.ref = "miuix" }
@@ -21,6 +26,14 @@ miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur", version.ref = "miuix
 miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material", version.ref = "miuix" }
 miuix-squircle = { module = "top.yukonga.miuix.kmp:miuix-squircle", version.ref = "miuix" }
 miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass", version.ref = "miuix" }
+miuix-nav = { module = "top.yukonga.miuix.kmp:miuix-nav", version.ref = "miuix" }
+miuix-window = { module = "top.yukonga.miuix.kmp:miuix-window", version.ref = "miuix" }
+glasmio-core = { module = "io.github.neoruaa.glasmio:glasmio-core", version.ref = "glasmio" }
+glasmio-glass = { module = "io.github.neoruaa.glasmio:glasmio-glass", version.ref = "glasmio" }
+glasmio-icons = { module = "io.github.neoruaa.glasmio:glasmio-icons", version.ref = "glasmio" }
+glasmio-ui = { module = "io.github.neoruaa.glasmio:glasmio-ui", version.ref = "glasmio" }
+glasmio-preference = { module = "io.github.neoruaa.glasmio:glasmio-preference", version.ref = "glasmio" }
+glasmio-scaffold = { module = "io.github.neoruaa.glasmio:glasmio-scaffold", version.ref = "glasmio" }
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }

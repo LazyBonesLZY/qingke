@@ -55,13 +55,18 @@ kotlin {
                 implementation(libs.compose.foundation)
                 implementation(libs.compose.ui)
                 implementation(libs.compose.animation)
+                implementation(libs.compose.material3)
+                implementation(libs.material.kolor.material3)
                 implementation(libs.miuix.ui)
                 implementation(libs.miuix.preference)
                 implementation(libs.miuix.icons.symbol)
                 implementation(libs.miuix.blur)
                 implementation(libs.miuix.material)
                 implementation(libs.miuix.squircle)
+                implementation(libs.miuix.core)
                 implementation(libs.miuix.glass)
+                implementation(libs.miuix.nav)
+                implementation(libs.miuix.window)
                 implementation(libs.ktor.client.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)
@@ -78,6 +83,14 @@ kotlin {
                 implementation(libs.androidx.activity.compose)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.glasmio.core)
+                implementation(libs.glasmio.glass)
+                implementation(libs.glasmio.icons)
+                implementation(libs.glasmio.ui)
+                implementation(libs.glasmio.preference)
+                implementation(libs.glasmio.scaffold.get().toString()) {
+                    exclude(group = "top.yukonga.miuix.kmp")
+                }
             }
         }
         val desktopMain by getting {

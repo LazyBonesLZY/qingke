@@ -145,8 +145,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import cn.lazzyy.qingke.ui.adaptive.QingkeTopBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -1511,23 +1510,11 @@ internal fun OverlayStackLayer(
                 contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
                 snackbarHost = { SnackbarHost(state = snackbar) },
                 topBar = {
-                    GlassTopAppBar(
+                    QingkeTopBar(
                         title = routeTitle(overlay),
-                        expandable = false,
+                        onBack = { nav.pop() },
                         progressiveBlur = needsOverlayContentLayer,
                         backdrop = activeOverlayBackdrop,
-                        navigationIcon = {
-                            GlassIconButton(
-                                onClick = { nav.pop() },
-                                inheritTopBarMaterial = true,
-                            ) {
-                                DirectionalSymbolIcon(
-                                    symbol = MiuixIcons.Symbol.Back,
-                                    contentDescription = "返回",
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                )
-                            }
-                        },
                     )
                 },
             ) { padding ->

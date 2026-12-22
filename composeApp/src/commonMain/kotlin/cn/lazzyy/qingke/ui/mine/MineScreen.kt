@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -116,19 +117,28 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeDialog
+import cn.lazzyy.qingke.ui.adaptive.QingkeDialogButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeDialogButtonRole
+import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
+import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.activeMiuixVariant
+import cn.lazzyy.qingke.ui.adaptive.activeUiMode
+import cn.lazzyy.qingke.ui.adaptive.uiStyleDisplayValue
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AccountsSync
 import top.yukonga.miuix.kmp.icon.symbol.AddCircle
@@ -156,11 +166,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Tags
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Update
 import top.yukonga.miuix.kmp.icon.symbol.Weeks
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 次要按钮（卡片内、表单内）的统一高度，和 ConfirmDialog 一致。 */
@@ -298,9 +305,9 @@ fun MineScreen(
             }
         }
         item(key = "account", contentType = "settings-group") {
-            SmallTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
-            QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
+            QingkeSectionTitle(text = if (snapshot.session.loggedIn) "账号与学校" else "登录")
+            QingkeSettingsCard(modifier = GroupModifier) {
+                QingkeArrowPreference(
                     title = "当前学校",
                     summary = school.label,
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.EducationTraining, Color(0xFF3482FF)) },
@@ -311,7 +318,10 @@ fun MineScreen(
                     },
                 )
                 ExpandPanel(visible = pickingSchool) {
-                    Column(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                    ) {
                         SchoolOptions(
                             selected = selected,
                             selectedLabel = school.label,
@@ -328,7 +338,7 @@ fun MineScreen(
                 }
                 if (selected == School.Gzus) {
                     val isCas = snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS
-                    ArrowPreference(
+                    QingkeArrowPreference(
                         title = "登录渠道",
                         summary = if (isCas) "统一身份认证 · 可同步办事大厅与水电" else "正方教务直连",
                         startAction = { SettingsIconBadge(MiuixIcons.Symbol.Lock, Color(0xFF5568F0)) },
@@ -339,7 +349,10 @@ fun MineScreen(
                         },
                     )
                     ExpandPanel(visible = pickingChannel) {
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                        ) {
                             GzusChannelRows(
                                 channel = snapshot.settings.gzusLoginChannel,
                                 onPick = { next ->
@@ -355,14 +368,14 @@ fun MineScreen(
                     }
                 }
                 if (snapshot.session.loggedIn) {
-                    SwitchPreference(
+                    QingkeSwitchPreference(
                         title = "启动时自动同步",
                         summary = if (snapshot.settings.autoSyncOnStart) "打开应用自动刷新课表与水电" else "仅手动同步",
                         startAction = { SettingsIconBadge(MiuixIcons.Symbol.AccountsSync, Color(0xFF17A2BA)) },
                         checked = snapshot.settings.autoSyncOnStart,
                         onCheckedChange = onToggleAutoSync,
                     )
-                    SwitchPreference(
+                    QingkeSwitchPreference(
                         title = "下拉刷新同步",
                         summary = if (snapshot.settings.pullToRefreshEnabled) "在首页、课表、成绩与服务页下拉触发同步" else "已关闭，防止浏览列表时误触刷新",
                         startAction = { SettingsIconBadge(MiuixIcons.Symbol.Refresh, Color(0xFF3482FF)) },
@@ -432,35 +445,35 @@ fun MineScreen(
         }
         // 顺序按使用频率：学期 → 课表 → 提醒与贴士 → 外观 → 更新 → 高级，退出登录单独放最底下。
         item(key = "timetable-manage", contentType = "settings-group") {
-            SmallTitle(text = "课表管理")
-            QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+            QingkeSectionTitle(text = "课表管理")
+            QingkeSettingsCard(modifier = GroupModifier) {
                 val customCount = snapshot.settings.customSlots.size
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "自定义课程",
                     summary = if (customCount == 0) "添加课表外的课程" else "已添加 $customCount 节",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.AddCircle, Color(0xFF3482FF)) },
                     onClick = { nav.open(Route.CustomCourses()) },
                 )
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "AI 识别导入课表",
                     summary = "粘贴 AI 整理的纯文本课表快速导入",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Document, Color(0xFF17A2BA)) },
                     onClick = { nav.open(Route.AiScheduleImport) },
                 )
                 val customized = snapshot.settings.periodTimeOverrides.size
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "节次时间",
                     summary = if (customized == 0) "默认作息" else "已自定义 $customized 节",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Stopwatch, Color(0xFFEB7B18)) },
                     onClick = { nav.open(Route.PeriodTime) },
                 )
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "课表缩写",
                     summary = if (courseCount == 0) "暂无课程" else "$courseCount 门课程",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Edit, Color(0xFF8255F0)) },
                     onClick = { nav.open(Route.CourseAliases) },
                 )
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "教室缩写",
                     summary = if (rooms.isEmpty()) "暂无教室" else "${rooms.size} 间教室",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Location, Color(0xFFE84C63)) },
@@ -469,7 +482,7 @@ fun MineScreen(
                 if (snapshot.settings.school() == School.Gzus) {
                     val pulled = snapshot.scheduleAdjust
                     val on = snapshot.settings.autoPullScheduleAdjust
-                    SwitchPreference(
+                    QingkeSwitchPreference(
                         title = "自动拉取调休",
                         summary = when {
                             !on -> "仅使用手动调课"
@@ -482,18 +495,20 @@ fun MineScreen(
                         onCheckedChange = onToggleScheduleAdjust,
                     )
                     if (on && pulled.title.isNotBlank() && snapshot.settings.hasTermStart()) {
-                        Text(
-                            pulled.title,
-                            modifier = Modifier.fillMaxWidth().padding(
-                                start = Inset.page + 44.dp, end = Inset.page, bottom = Space.m,
-                            ),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = Tone.muted(),
-                        )
+                        QingkeSettingsBlock {
+                            Text(
+                                pulled.title,
+                                modifier = Modifier.fillMaxWidth().padding(
+                                    start = Inset.page + 44.dp, end = Inset.page, top = Space.xs, bottom = Space.m,
+                                ),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = Tone.muted(),
+                            )
+                        }
                     }
                 }
                 val shifts = snapshot.settings.scheduleShifts.size + snapshot.settings.courseAdjustments.size
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "调课与节假日",
                     summary = if (shifts == 0) {
                         if (snapshot.settings.holidaySkipClasses) "节假日自动停课已开启" else "整天调休 · 单课停课/调课"
@@ -503,7 +518,7 @@ fun MineScreen(
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.ScheduleManagement, Color(0xFFEB7B18)) },
                     onClick = { nav.open(Route.ScheduleShifts()) },
                 )
-                ArrowPreference(
+                QingkeArrowPreference(
                     title = "备份与日历导出",
                     summary = "JSON 备份 · .ics 日历",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Backup, Color(0xFF2E7CF6)) },
@@ -522,12 +537,20 @@ fun MineScreen(
             )
         }
         item(key = "appearance", contentType = "settings-group") {
-            SmallTitle(text = "外观与个性")
-            QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
+            QingkeSectionTitle(text = "外观与个性")
+            QingkeSettingsCard(modifier = GroupModifier) {
+                QingkeArrowPreference(
                     title = "主题与底栏外观",
-                    summary = "背景、底栏、界面缩放、课程配色",
+                    summary = "四种 UI 风格、背景、底栏、课程配色",
                     startAction = { SettingsIconBadge(MiuixIcons.Symbol.Theme, Color(0xFFE64E9B)) },
+                    endActions = {
+                        StatusTag(
+                            uiStyleDisplayValue(
+                                snapshot.settings.activeUiMode(),
+                                snapshot.settings.activeMiuixVariant(),
+                            ),
+                        )
+                    },
                     onClick = { nav.open(Route.ThemeSettings) },
                 )
             }
@@ -614,7 +637,7 @@ fun MineScreen(
             onDismiss = { confirmGzusLogin = null },
         )
     }
-    GlassDialog(
+    QingkeDialog(
         show = showAvatarDialog,
         backdrop = LocalQingkeGlassBackdrop.current,
         title = "自定义头像",
@@ -622,26 +645,24 @@ fun MineScreen(
         onDismissRequest = { showAvatarDialog = false },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            GlassDialogButton(
+            QingkeDialogButton(
+                text = "恢复默认",
                 onClick = {
                     showAvatarDialog = false
                     onUpdateAvatar("")
                 },
                 modifier = Modifier.weight(1f),
-                role = GlassDialogButtonRole.Destructive,
-            ) {
-                Text("恢复默认", maxLines = 1)
-            }
-            GlassDialogButton(
+                role = QingkeDialogButtonRole.Destructive,
+            )
+            QingkeDialogButton(
+                text = "更换头像",
                 onClick = {
                     showAvatarDialog = false
                     pickAvatar()
                 },
                 modifier = Modifier.weight(1f),
-                role = GlassDialogButtonRole.Primary,
-            ) {
-                Text("更换头像", maxLines = 1)
-            }
+                role = QingkeDialogButtonRole.Primary,
+            )
         }
     }
 }
@@ -681,7 +702,7 @@ private fun LoggedOutMine(
 
     // 表单：输入框之间统一 Space.s，和上面的分组卡拉开 Space.m。
     Spacer(Modifier.height(Space.m))
-    GlassTextField(
+    QingkeTextField(
         state = studentIdState,
         label = "学号",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -692,7 +713,7 @@ private fun LoggedOutMine(
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
-    GlassTextField(
+    QingkeTextField(
         state = passwordState,
         label = "密码",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -703,7 +724,7 @@ private fun LoggedOutMine(
         ),
         onKeyboardAction = if (school.showsCaptcha) null else KeyboardActionHandler { submitLogin() },
         trailingIcon = {
-            IconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = Space.s)) {
+            QingkeIconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = Space.s)) {
                 Icon(
                     painter = rememberSymbolPainter(if (visible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
                     contentDescription = if (visible) "隐藏密码" else "显示密码",
@@ -720,7 +741,7 @@ private fun LoggedOutMine(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            GlassTextField(
+            QingkeTextField(
                 state = captchaState,
                 label = school.captchaHint.ifBlank { "验证码" },
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -779,18 +800,18 @@ private fun LoggedOutMine(
                 color = Tone.muted(),
             )
             Spacer(Modifier.height(Space.m))
-            Button(
+            QingkeButton(
                 onClick = onOpenOfficialLogin,
+                primary = true,
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = ButtonHeight,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text("打开${school.loginName}登录页") }
+            ) { Text("打开${school.loginName}登录页", color = LocalContentColor.current) }
             Spacer(Modifier.height(Space.s))
-            Button(
+            QingkeButton(
                 onClick = onOpenChangePassword,
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = ButtonHeight,
-            ) { Text("打开改密页") }
+            ) { Text("打开改密页", color = LocalContentColor.current) }
         }
     } else if (!error.isNullOrBlank()) {
         // 登录错误紧贴在按钮上方：看完错误，手指就在按钮上。
@@ -802,18 +823,18 @@ private fun LoggedOutMine(
         )
     }
     Spacer(Modifier.height(Space.l))
-    Button(
+    QingkeButton(
         onClick = { onLogin(studentId, password, captchaCode) },
         enabled = !busy && studentId.isNotBlank() && password.isNotBlank(),
+        primary = true,
         modifier = fieldModifier,
         minHeight = PrimaryButtonHeight,
-        colors = ButtonDefaults.buttonColorsPrimary(),
     ) {
         if (busy) {
-            InfiniteProgressIndicator(color = MiuixTheme.colorScheme.onPrimary)
+            QingkeLoadingIndicator(color = LocalContentColor.current)
             Spacer(Modifier.width(Space.s))
         }
-        Text(if (busy) "正在登录…" else "登录并同步")
+        Text(if (busy) "正在登录…" else "登录并同步", color = LocalContentColor.current)
     }
     if (snapshot.settings.school() == School.Gzus && snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS) {
         Text(
@@ -846,7 +867,7 @@ private fun SchoolOptions(
 ) {
     // 单选列表：使用 Miuix 原生 RadioButtonPreference，摘要只写教务系统。
     School.entries.forEach { item ->
-        RadioButtonPreference(
+        QingkeRadioPreference(
             title = item.label,
             summary = when {
                 item == School.Custom && item == selected -> selectedLabel
@@ -854,7 +875,6 @@ private fun SchoolOptions(
                 else -> item.jwxtName
             },
             selected = item == selected,
-            radioButtonLocation = RadioButtonLocation.End,
             onClick = { onPick(item) },
         )
     }
@@ -865,18 +885,16 @@ private fun GzusChannelRows(
     channel: String,
     onPick: (String) -> Unit,
 ) {
-    RadioButtonPreference(
+    QingkeRadioPreference(
         title = "登录渠道 · 正方教务",
         summary = "jwxt.gzus.edu.cn 直接登录",
         selected = channel != GZUS_LOGIN_CAS,
-        radioButtonLocation = RadioButtonLocation.End,
         onClick = { onPick(GZUS_LOGIN_JWXT) },
     )
-    RadioButtonPreference(
+    QingkeRadioPreference(
         title = "登录渠道 · 统一身份认证",
         summary = "cas.gzus.edu.cn · 可同步办事大厅",
         selected = channel == GZUS_LOGIN_CAS,
-        radioButtonLocation = RadioButtonLocation.End,
         onClick = { onPick(GZUS_LOGIN_CAS) },
     )
 }
@@ -906,36 +924,40 @@ private fun SemesterBlock(
         currentSyncTerm.isNotBlank() -> "自动（当前 $currentSyncTerm）"
         else -> "自动 · 跟随${school.jwxtName}默认"
     }
-    SmallTitle(text = "学期")
-    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        ArrowPreference(
+    QingkeSectionTitle(text = "学期")
+    QingkeSettingsCard(modifier = GroupModifier) {
+        QingkeArrowPreference(
             title = "同步学年学期",
             summary = syncTermSummary,
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.Schedule, Color(0xFF3482FF)) },
             onClick = onToggleSyncTerm,
         )
         ExpandPanel(visible = pickingSyncTerm) {
-            SyncTermPicker(
-                settings = snapshot.settings,
-                loggedIn = snapshot.session.loggedIn,
-                busy = busy,
-                onApply = onPickSyncTerm,
-            )
+            QingkeSettingsBlock {
+                SyncTermPicker(
+                    settings = snapshot.settings,
+                    loggedIn = snapshot.session.loggedIn,
+                    busy = busy,
+                    onApply = onPickSyncTerm,
+                )
+            }
         }
-        ArrowPreference(
+        QingkeArrowPreference(
             title = "第1周周一",
             summary = start?.let { formatLongDate(it) } ?: "未设置",
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.Date, Color(0xFF1CA672)) },
             onClick = onToggleDate,
         )
         ExpandPanel(visible = pickingDate) {
-            TermStartPicker(
-                initial = start ?: mondayOf(today),
-                onPick = onPickTermStart,
-                embedded = true,
-            )
+            QingkeSettingsBlock {
+                TermStartPicker(
+                    initial = start ?: mondayOf(today),
+                    onPick = onPickTermStart,
+                    embedded = true,
+                )
+            }
         }
-        ArrowPreference(
+        QingkeArrowPreference(
             title = "当前教学周",
             summary = when {
                 !snapshot.settings.hasTermStart() -> "登录后自动对齐"
@@ -946,12 +968,14 @@ private fun SemesterBlock(
             onClick = onToggleWeek,
         )
         ExpandPanel(visible = pickingWeek) {
-            ChoiceChipPanel(title = "今天是第几周") {
+            QingkeSettingsBlock {
+                ChoiceChipPanel(title = "今天是第几周") {
                 (1..maxWeek).chunked(4).forEach { row ->
                     ChoiceChipRow(
                         items = row.map { item -> "第${item}周" to (item == week) },
                         onPick = { index -> onPickWeek(row[index]) },
                     )
+                }
                 }
             }
         }
@@ -1036,16 +1060,16 @@ private fun SyncTermPicker(
             color = Tone.muted(),
         )
         Spacer(Modifier.height(Space.xs))
-        Button(
+        QingkeButton(
             onClick = {
                 val targetYear = draftYear.toString()
                 val targetTerm = normalizeTermCodeForSchool(draftTermIndex, kingosoft)
                 onApply(draftManual, targetYear, targetTerm)
             },
             enabled = !busy,
+            primary = true,
             modifier = Modifier.fillMaxWidth(),
             minHeight = ButtonHeight,
-            colors = ButtonDefaults.buttonColorsPrimary(),
         ) {
             Text(
                 when {
@@ -1055,6 +1079,7 @@ private fun SyncTermPicker(
                     draftManual -> "保存并同步 $draftYear-${draftYear + 1} 第${draftTermIndex}学期"
                     else -> "恢复自动并立即同步"
                 },
+                color = LocalContentColor.current,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1083,7 +1108,7 @@ private fun TermStartPicker(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { month = month.minus(DatePeriod(months = 1)) }) {
+            QingkeIconButton(onClick = { month = month.minus(DatePeriod(months = 1)) }) {
                 DirectionalSymbolIcon(
                     symbol = MiuixIcons.Symbol.ChevronBackward,
                     contentDescription = "上一月",
@@ -1098,7 +1123,7 @@ private fun TermStartPicker(
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
             )
-            IconButton(onClick = { month = month.plus(DatePeriod(months = 1)) }) {
+            QingkeIconButton(onClick = { month = month.plus(DatePeriod(months = 1)) }) {
                 DirectionalSymbolIcon(
                     symbol = MiuixIcons.Symbol.ChevronForward,
                     contentDescription = "下一月",
@@ -1170,13 +1195,13 @@ private fun TermStartPicker(
             color = muted,
         )
         Spacer(Modifier.height(Space.m))
-        Button(
+        QingkeButton(
             onClick = { onPick(monday) },
+            primary = true,
             modifier = Modifier.fillMaxWidth(),
             minHeight = ButtonHeight,
-            colors = ButtonDefaults.buttonColorsPrimary(),
         ) {
-            Text("确定")
+            Text("确定", color = LocalContentColor.current)
         }
     }
     if (embedded) {
@@ -1212,9 +1237,9 @@ private fun RemindSummaryBlock(
             if (settings.tomorrowReminderEnabled) add("智能晚间预告")
         }.joinToString(" · ")
     }
-    SmallTitle(text = "提醒与智能贴士")
-    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        ArrowPreference(
+    QingkeSectionTitle(text = "提醒与智能贴士")
+    QingkeSettingsCard(modifier = GroupModifier) {
+        QingkeArrowPreference(
             title = "实况通知与提醒",
             summary = summary,
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.Notifications, Color(0xFFE84C63)) },
@@ -1223,7 +1248,7 @@ private fun RemindSummaryBlock(
             },
             onClick = onOpenLiveSettings,
         )
-        SwitchPreference(
+        QingkeSwitchPreference(
             title = "今日智能贴士",
             summary = "深夜、周末、换教室、考试与下课后剧透",
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.Smile, Color(0xFFD49A06)) },
@@ -1237,7 +1262,7 @@ private fun RemindSummaryBlock(
                 Triple(CARE_TONE_CALM, "简洁正经", "克制温和的课程与作息提示"),
             )
             val toneIndex = toneModes.indexOfFirst { it.first == careTone }.coerceAtLeast(0)
-            GlassDropdownPreference(
+            QingkeDropdownPreference(
                 title = "贴士文案风格",
                 summary = toneModes[toneIndex].third,
                 items = toneModes.map { it.second },
@@ -1293,11 +1318,12 @@ private fun ChoiceChipRow(
                 animationSpec = QingkeMotion.colorSpring(),
                 label = "mine-chip-ink",
             )
+            val chipShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
             Text(
                 label,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(Radius.small)
+                    .clip(chipShape)
                     .background(bg)
                     .clickable { onPick(index) }
                     .padding(vertical = Space.s + Space.xs),
@@ -1362,9 +1388,9 @@ private fun DeveloperBlock(
     val pathsText = pathsState.text.toString()
     val kindLabel = CustomKinds.firstOrNull { it.first == kind }?.second ?: "正方"
     val fieldModifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page)
-    SmallTitle(text = "高级")
-    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        ArrowPreference(
+    QingkeSectionTitle(text = "高级")
+    QingkeSettingsCard(modifier = GroupModifier) {
+        QingkeArrowPreference(
             title = "自定义教务",
             summary = if (origin.isBlank()) "支持正方、强智、联奕" else "$kindLabel · $origin",
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.AppSettings, Color(0xFF6E788C)) },
@@ -1372,14 +1398,16 @@ private fun DeveloperBlock(
         )
         ExpandPanel(visible = expanded) {
             val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
-            ChoiceChipPanel(title = "教务类型") {
-                GlassSegmentedTabRow(
-                    tabs = CustomKinds.map { it.second },
-                    selectedIndex = CustomKinds.indexOfFirst { it.first == kind }.coerceAtLeast(0),
-                    onSelect = { index -> CustomKinds.getOrNull(index)?.let { kind = it.first } },
-                    backdrop = surfaceBackdrop,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            QingkeSettingsBlock {
+                ChoiceChipPanel(title = "教务类型") {
+                    QingkeSegmentedRow(
+                        tabs = CustomKinds.map { it.second },
+                        selectedIndex = CustomKinds.indexOfFirst { it.first == kind }.coerceAtLeast(0),
+                        onSelect = { index -> CustomKinds.getOrNull(index)?.let { kind = it.first } },
+                        backdrop = surfaceBackdrop,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -1390,7 +1418,7 @@ private fun DeveloperBlock(
             origin.startsWith("https://", ignoreCase = true)
         )
     Spacer(Modifier.height(Space.m))
-    GlassTextField(
+    QingkeTextField(
         state = nameState,
         label = "显示名称",
         inputTransformation = InputTransformation.maxLengthTrim(20),
@@ -1398,7 +1426,7 @@ private fun DeveloperBlock(
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
-    GlassTextField(
+    QingkeTextField(
         state = originState,
         label = "教务地址，例如 https://jwxt.xxx.edu.cn",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -1414,7 +1442,7 @@ private fun DeveloperBlock(
         )
     }
     Spacer(Modifier.height(Space.s))
-    GlassTextField(
+    QingkeTextField(
         state = loginUrlState,
         label = "登录页（可选）",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -1422,7 +1450,7 @@ private fun DeveloperBlock(
         modifier = fieldModifier,
     )
     Spacer(Modifier.height(Space.s))
-    GlassTextField(
+    QingkeTextField(
         state = changePasswordUrlState,
         label = "改密页（可选）",
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -1431,7 +1459,7 @@ private fun DeveloperBlock(
     )
     if (kind == "lyuap") {
         Spacer(Modifier.height(Space.s))
-        GlassTextField(
+        QingkeTextField(
             state = casOriginState,
             label = "门户地址（可选）",
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -1439,7 +1467,7 @@ private fun DeveloperBlock(
             modifier = fieldModifier,
         )
         Spacer(Modifier.height(Space.s))
-        GlassTextField(
+        QingkeTextField(
             state = casServiceState,
             label = "CAS service（可选）",
             lineLimits = TextFieldLineLimits.SingleLine,
@@ -1449,7 +1477,7 @@ private fun DeveloperBlock(
     }
     if (kind == "zhengfang") {
         Spacer(Modifier.height(Space.s))
-        GlassTextField(
+        QingkeTextField(
             state = pathsState,
             label = "路径覆盖 key=value",
             lineLimits = TextFieldLineLimits.MultiLine(),
@@ -1463,23 +1491,23 @@ private fun DeveloperBlock(
         )
     }
     Spacer(Modifier.height(Space.m))
-    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
+    QingkeSettingsCard(modifier = GroupModifier) {
         if (kind == "zhengfang") {
-            SwitchPreference(
+            QingkeSwitchPreference(
                 title = "空教室",
                 summary = "确认正方开放了接口再开启",
                 checked = rooms,
                 onCheckedChange = { rooms = it },
             )
         }
-        SwitchPreference(
+        QingkeSwitchPreference(
             title = "有节次时间",
             summary = if (clock) "套用默认作息（可在节次时间页自定义早读与任意节次）" else "学校未公布作息时保持关闭",
             checked = clock,
             onCheckedChange = { clock = it },
         )
         // 联奕强制要验证码：开关显示为开并置灰，免得点了没反应。
-        SwitchPreference(
+        QingkeSwitchPreference(
             title = "显示验证码",
             summary = if (kind == "lyuap") "联奕门户固定需要" else "登录页有验证码图时开启",
             checked = showsCaptcha || kind == "lyuap",
@@ -1489,7 +1517,7 @@ private fun DeveloperBlock(
             },
             enabled = kind != "lyuap",
         )
-        SwitchPreference(
+        QingkeSwitchPreference(
             title = "必须填验证码",
             summary = if (kind == "lyuap") "联奕门户固定需要" else "不填也能登录时关闭",
             checked = requiresCaptcha || kind == "lyuap",
@@ -1502,7 +1530,7 @@ private fun DeveloperBlock(
     }
     if (showsCaptcha || kind == "lyuap") {
         Spacer(Modifier.height(Space.s))
-        GlassTextField(
+        QingkeTextField(
             state = captchaHintState,
             label = "验证码提示（可选）",
             inputTransformation = InputTransformation.maxLengthTrim(30),
@@ -1531,23 +1559,23 @@ private fun DeveloperBlock(
     val switchClearsData = !isCustomNow && (snapshot.session.loggedIn || snapshot.hasTimetable)
     // 按钮层级：主操作（切换 / 保存）在上用主色，「只保存」是次要操作在下。
     Spacer(Modifier.height(Space.l))
-    Button(
+    QingkeButton(
         onClick = {
             if (switchClearsData) confirmApply = true else onSave(draft, true)
         },
         enabled = originValid,
+        primary = true,
         modifier = fieldModifier,
         minHeight = ButtonHeight,
-        colors = ButtonDefaults.buttonColorsPrimary(),
-    ) { Text(if (isCustomNow) "保存配置" else "保存并切到自定义教务") }
+    ) { Text(if (isCustomNow) "保存配置" else "保存并切到自定义教务", color = LocalContentColor.current) }
     if (!isCustomNow) {
         Spacer(Modifier.height(Space.s))
-        Button(
+        QingkeButton(
             onClick = { onSave(draft, false) },
             enabled = origin.isBlank() || originValid,
             modifier = fieldModifier,
             minHeight = ButtonHeight,
-        ) { Text("仅保存配置") }
+        ) { Text("仅保存配置", color = LocalContentColor.current) }
     }
     if (confirmApply && switchClearsData) {
         ConfirmDialog(
@@ -1572,9 +1600,9 @@ private fun UpdateBlock(
     onOpenGithub: () -> Unit,
     onOpenDrive: () -> Unit,
 ) {
-    SmallTitle(text = "应用与更新")
-    QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        ArrowPreference(
+    QingkeSectionTitle(text = "应用与更新")
+    QingkeSettingsCard(modifier = GroupModifier) {
+        QingkeArrowPreference(
             title = "检查更新",
             summary = when {
                 busy -> "正在检查…"
@@ -1595,20 +1623,20 @@ private fun UpdateBlock(
             onClick = { if (!busy) onCheckGithub() },
         )
         if (update != null) {
-            ArrowPreference(
+            QingkeArrowPreference(
                 title = if (update.newer) "下载 ${update.versionName}" else "更新日志",
                 summary = if (update.newer) "在浏览器打开 GitHub Release" else "GitHub Release",
                 startAction = { SettingsIconBadge(MiuixIcons.Symbol.Download, Color(0xFF2E7CF6)) },
                 onClick = onOpenGithub,
             )
         }
-        ArrowPreference(
+        QingkeArrowPreference(
             title = "网盘下载",
             summary = "GitHub 无法访问时使用",
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.Download, Color(0xFF17A2BA)) },
             onClick = onOpenDrive,
         )
-        SwitchPreference(
+        QingkeSwitchPreference(
             title = "自动检查更新",
             summary = if (autoCheck) "打开应用时静默检查" else "仅手动检查",
             startAction = { SettingsIconBadge(MiuixIcons.Symbol.Update, Color(0xFF3482FF)) },
@@ -1763,20 +1791,17 @@ private fun AccountHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Button(
+                QingkeButton(
                     onClick = onSync,
                     enabled = !busy,
+                    tonalAccent = true,
                     minHeight = 32.dp,
                     minWidth = 76.dp,
                     cornerRadius = 16.dp,
-                    colors = ButtonDefaults.buttonColors(
-                        color = primary.copy(alpha = 0.14f),
-                        disabledColor = primary.copy(alpha = 0.08f),
-                    ),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     if (busy) {
-                        InfiniteProgressIndicator(size = 13.dp, color = primary)
+                        QingkeLoadingIndicator(size = 13.dp, color = primary)
                     } else {
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),

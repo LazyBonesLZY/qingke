@@ -114,3 +114,27 @@ internal fun decodeLyuapCaptcha(value: String): ByteArray {
 
 internal fun JsonObject.lyuapStr(key: String): String =
     (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+/**
+ * 联奕 CAS `/common/crypto/public/query` 返回十进制字符串形式的 RSA 模数和指数，
+ * 转成十六进制供 `lyuapEncrypt` 使用（纯 Kotlin 实现，跨 KMP 平台可用）。
+ */
+internal fun decimalStringToHex(decimal: String): String? {
+    val s = decimal.trim()
+    if (s.isEmpty() || !s.all { it in '0'..'9' }) return null
+    val digits = IntArray(s.length) { s[it] - '0' }
+    val hex = StringBuilder()
+    var start = 0
+    while (start < digits.size) {
+        while (start < digits.size && digits[start] == 0) start++
+        if (start >= digits.size) break
+        var rem = 0
+        for (i in start until digits.size) {
+            val cur = rem * 10 + digits[i]
+            digits[i] = cur ushr 4
+            rem = cur and 0xF
+        }
+        hex.append("0123456789abcdef"[rem])
+    }
+    return if (hex.isEmpty()) "0" else hex.reverse().toString()
+}

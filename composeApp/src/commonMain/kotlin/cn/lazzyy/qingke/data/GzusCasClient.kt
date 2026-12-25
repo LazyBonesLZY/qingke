@@ -9,10 +9,12 @@ import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.ContentType
 import io.ktor.http.Cookie
+import io.ktor.http.CookieEncoding
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
 import io.ktor.http.Url
@@ -33,34 +35,79 @@ class GzusCasClient(
     private val client: HttpClient = createHttpClient(),
     private val ecard: GzusEcardClient = GzusEcardClient(),
     private val jwxt: JwxtClient = JwxtClient(origin = JWXT_ORIGIN, client = client),
+    private val casBaseUrl: String = GZUS_CAS_ORIGIN,
+    private val jwxtOrigin: String = JWXT_ORIGIN,
+    private val jwxtSsoService: String = GZUS_JWXT_SSO_SERVICE,
+    private val ehallOrigin: String = GZUS_EHALL_ORIGIN,
+    private val ehallCasService: String = GZUS_EHALL_CAS_SERVICE,
+    private val ecardOrigin: String = GZUS_ECARD_ORIGIN,
+    private val ecardCasServiceProvider: () -> String = ::gzusEcardCasService,
+    private val cookieStorage: PersistCookieStorage = PersistCookieStorage.shared,
+    private val nowProvider: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : SchoolPortal by jwxt {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val cas = GZUS_CAS_ORIGIN.trimEnd('/')
+    private val cas = casBaseUrl.trimEnd('/')
     private val casOrigin = runCatching {
         val u = Url(cas)
         val defaultPort = u.protocol.defaultPort
         if (u.port == defaultPort) "${u.protocol.name}://${u.host}"
         else "${u.protocol.name}://${u.host}:${u.port}"
     }.getOrDefault("https://cas.gzus.edu.cn")
-    private val ehall = GZUS_EHALL_ORIGIN.trimEnd('/')
+    private val casHost = runCatching { Url(cas).host.lowercase() }.getOrDefault("cas.gzus.edu.cn")
+    private val jwxtHost = runCatching { Url(jwxtOrigin).host.lowercase() }.getOrDefault("jwxt.gzus.edu.cn")
+    private val ehall = ehallOrigin.trimEnd('/')
+    private val ecardBase = ecardOrigin.trimEnd('/')
     private val keepMutex = Mutex()
+    @Volatile
     private var cachedTgt = ""
+    @Volatile
     private var lastKeepAliveAt = 0L
+    @Volatile
+    private var cachedPublicKey: Pair<String, String>? = null
 
     override suspend fun fetchCaptcha(): LoginCaptcha? {
-        client.get("$cas/login") {
+        val loginResp = client.get("$cas/login") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
-            parameter("service", GZUS_JWXT_SSO_SERVICE)
+            parameter("service", jwxtSsoService)
         }
-        val text = client.get("$cas/kaptcha") {
+        if (loginResp.status.value in 500..599) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${loginResp.status.value}），请稍后再试")
+        }
+        val captchaResp = client.get("$cas/kaptcha") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
-            header(HttpHeaders.Referrer, "$cas/login?service=$GZUS_JWXT_SSO_SERVICE")
-        }.bodyAsText()
+            header(HttpHeaders.Referrer, "$cas/login?service=$jwxtSsoService")
+        }
+        if (captchaResp.status.value in 500..599) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${captchaResp.status.value}），请稍后再试")
+        }
+        val text = captchaResp.bodyAsText()
         val root = json.parseToJsonElement(text).jsonObject
         val uid = root.lyuapStr("uid")
         val bytes = decodeLyuapCaptcha(root.lyuapStr("content"))
         if (uid.isBlank() || bytes.isEmpty()) return null
         return LoginCaptcha(id = uid, bytes = bytes, hint = "算术题得数")
+    }
+
+    private suspend fun resolvePublicKey(): Pair<String, String> {
+        cachedPublicKey?.let { return it }
+        val fetched = requestResult {
+            val resp = client.get("$cas/common/crypto/public/query") {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                header("X-Requested-With", "XMLHttpRequest")
+            }
+            if (resp.status.value !in 200..299) return@requestResult null
+            val root = json.parseToJsonElement(resp.bodyAsText()) as? JsonObject ?: return@requestResult null
+            val data = root["data"] as? JsonObject ?: return@requestResult null
+            val modHex = decimalStringToHex(data.lyuapStr("cryptoModulus")) ?: return@requestResult null
+            val expHex = decimalStringToHex(data.lyuapStr("cryptoPublicExponent")) ?: return@requestResult null
+            if (modHex.length < 128 || expHex.isEmpty()) return@requestResult null
+            modHex to expHex
+        }.getOrNull()
+        if (fetched != null) {
+            cachedPublicKey = fetched
+            return fetched
+        }
+        return LYUAP_MOD to LYUAP_EXP
     }
 
     override suspend fun login(
@@ -69,44 +116,78 @@ class GzusCasClient(
         captcha: String,
         captchaId: String,
     ): Result<Unit> = requestResult {
-        cachedTgt = ""
         if (captcha.isBlank() || captchaId.isBlank()) error("统一身份认证要先填验证码")
-        val encrypted = lyuapEncrypt(password, LYUAP_MOD, LYUAP_EXP)
-        val raw = client.submitForm(
+        val previousTgt = currentTgt()
+        val (modHex, expHex) = resolvePublicKey()
+        val encrypted = lyuapEncrypt(password, modHex, expHex)
+        val resp = client.submitForm(
             url = "$cas/v1/tickets",
             formParameters = Parameters.build {
                 append("username", studentId)
                 append("password", encrypted)
-                append("service", GZUS_JWXT_SSO_SERVICE)
+                append("service", jwxtSsoService)
                 append("loginType", "")
                 append("id", captchaId)
                 append("code", captcha.trim())
             },
         ) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
-            header(HttpHeaders.Referrer, "$cas/login?service=$GZUS_JWXT_SSO_SERVICE")
+            header(HttpHeaders.Referrer, "$cas/login?service=$jwxtSsoService")
             header(HttpHeaders.Origin, casOrigin)
-        }.bodyAsText()
+        }
+        val raw = resp.bodyAsText()
         if (isCasFirstLogin(raw)) throw JwxtNeedFirstLogin()
-        val tickets = parseCasTickets(raw, json)
-        rememberTgt(tickets.ticketGrantingTicket.ifBlank { tgtFromCookies() })
+        if (resp.status.value in 500..599) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${resp.status.value}），请稍后再试")
+        }
+        val tickets = try {
+            parseCasTickets(raw, json)
+        } catch (failed: Throwable) {
+            if (failed.message.orEmpty().contains("密码")) cachedPublicKey = null
+            throw failed
+        }
+        val tgt = tickets.ticketGrantingTicket
+            .ifBlank { extractTgtFromLocation(resp.headers[HttpHeaders.Location].orEmpty()) }
+            .ifBlank { tgtFromCookies(excluding = previousTgt) }
+            .ifBlank { tgtFromCookies() }
+        rememberTgt(tgt)
         val st = tickets.serviceTicket.ifBlank {
-            val tgt = currentTgt()
-            if (tgt.startsWith("TGT-")) requestServiceTicket(tgt, GZUS_JWXT_SSO_SERVICE)
+            val activeTgt = currentTgt()
+            if (activeTgt.startsWith("TGT-")) requestServiceTicket(activeTgt, jwxtSsoService)
             else error("门户没有返回票据")
         }
         if (!st.startsWith("ST-")) error("门户没有返回票据")
-        consumeJwxtTicket(st)
+        try {
+            consumeJwxtTicket(st)
+        } catch (failed: JwxtNeedFirstLogin) {
+            forgetTickets()
+            throw failed
+        }
+        lastKeepAliveAt = nowProvider()
     }
 
     suspend fun loginSilent(studentId: String, password: String): Result<Unit> {
-        repeat(3) {
-            val image = requestResult { fetchCaptcha() }.getOrNull() ?: return@repeat
+        var loginAttempts = 0
+        repeat(5) {
+            val imageResult = requestResult { fetchCaptcha() }
+            if (imageResult.isFailure) {
+                val failed = imageResult.exceptionOrNull()!!
+                if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed) || isServerUnavailable(failed)) {
+                    return Result.failure(failed)
+                }
+                return@repeat
+            }
+            val image = imageResult.getOrNull() ?: return@repeat
             val code = solveLyuapCaptcha(image.bytes) ?: return@repeat
+            loginAttempts++
             val result = login(studentId, password, code, image.id)
             if (result.isSuccess) return result
-            val message = result.exceptionOrNull()?.message.orEmpty()
-            if (isCaptchaTip(message)) return@repeat
+            val failed = result.exceptionOrNull()!!
+            if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed) || isServerUnavailable(failed)) {
+                return result
+            }
+            val message = failed.message.orEmpty()
+            if (isCaptchaTip(message) && loginAttempts < 3) return@repeat
             return result
         }
         return Result.failure(IllegalStateException("验证码没解开"))
@@ -270,23 +351,42 @@ class GzusCasClient(
     fun hasTgt(): Boolean = currentTgt().startsWith("TGT-")
 
     suspend fun refreshTickets(force: Boolean = false): Boolean = keepMutex.withLock {
-        val now = Clock.System.now().toEpochMilliseconds()
-        if (!force && now - lastKeepAliveAt < 60_000L && hasTgt()) {
+        val now = nowProvider()
+        if (!force && lastKeepAliveAt > 0L && now - lastKeepAliveAt < 60_000L && hasTgt()) {
             return true
         }
         val tgt = currentTgt()
         if (!tgt.startsWith("TGT-")) return false
-        val jwxt = requestResult {
-            consumeJwxtTicket(requestServiceTicket(tgt, GZUS_JWXT_SSO_SERVICE))
+        var refreshedJwxt = false
+        for (attempt in 0 until 2) {
+            val st = try {
+                requestServiceTicket(tgt, jwxtSsoService)
+            } catch (failed: Throwable) {
+                if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed) || isServerUnavailable(failed)) {
+                    throw failed
+                }
+                if (isSessionLost(failed.message.orEmpty())) {
+                    forgetIfSameTgt(tgt)
+                    return false
+                }
+                return false
+            }
+            val consumed = requestResult { consumeJwxtTicket(st) }
+            if (consumed.isSuccess) {
+                refreshedJwxt = true
+                break
+            }
+            val failed = consumed.exceptionOrNull()!!
+            if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed) || isServerUnavailable(failed)) {
+                throw failed
+            }
+            if (attempt == 1) return false
         }
-        jwxt.exceptionOrNull()?.let { failed ->
-            if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed)) throw failed
-            if (isSessionLost(failed.message.orEmpty())) return false
-        }
+        if (!refreshedJwxt) return false
         ignoreRequestFailure { refreshEhall() }
         ignoreRequestFailure { refreshEcard() }
-        lastKeepAliveAt = now
-        rememberTgt(currentTgt())
+        lastKeepAliveAt = nowProvider()
+        rememberTgt(currentTgt().ifBlank { tgt })
         true
     }
 
@@ -309,20 +409,16 @@ class GzusCasClient(
     private suspend fun probeEhall(): Boolean {
         ignoreRequestFailure { tryLoginEhall() }
         val name = requestResult { hallGet("api/authc/users/name") }.getOrNull() ?: return false
-        return !hallDenied(name)
+        return name.isNotEmpty() && !hallDenied(name)
     }
 
-    suspend fun probeEcard(): Boolean = requestResult { ecardMemberRoot() != null }.getOrDefault(false)
+    suspend fun probeEcardOrThrow(): Boolean = ecardMemberRoot() != null
 
-    suspend fun probeJwxt(): Boolean = requestResult {
-        val home = client.get("$JWXT_ORIGIN/jwglxt/xtgl/index_initMenu.html") {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
-            parameter("jsdm", "xs")
-        }
-        val body = home.bodyAsText()
-        val url = home.request.url.toString()
-        !isLoginForm(body) && !url.contains("login_slogin") && !isPasswordChangePage(body, url)
-    }.getOrDefault(false)
+    suspend fun probeEcard(): Boolean = requestResult { probeEcardOrThrow() }.getOrDefault(false)
+
+    suspend fun probeJwxtOrThrow(): Boolean = jwxt.probeSession()
+
+    suspend fun probeJwxt(): Boolean = requestResult { probeJwxtOrThrow() }.getOrDefault(false)
 
     private suspend fun ensureEcard() {
         if (probeEcard()) return
@@ -344,13 +440,21 @@ class GzusCasClient(
 
     private suspend fun ecardMemberRoot(): JsonObject? {
         val root = ecardPost("waterfee/memberInfo")
-        if (ecardDenied(root)) return null
+        if (root.isEmpty() || ecardDenied(root)) return null
         return root
     }
 
     fun forgetTickets() {
         cachedTgt = ""
         lastKeepAliveAt = 0L
+        cookieStorage.removeHostCookies(casHost, name = "CASTGC")
+        cookieStorage.removeHostCookies(casHost, valuePrefix = "TGT-")
+    }
+
+    private fun forgetIfSameTgt(tgt: String) {
+        if (tgt.isBlank() || currentTgt() == tgt || cachedTgt == tgt) {
+            forgetTickets()
+        }
     }
 
     override suspend fun logout() {
@@ -365,32 +469,40 @@ class GzusCasClient(
     }
 
     private suspend fun consumeJwxtTicket(ticket: String) {
-        val jump = client.get(GZUS_JWXT_SSO_SERVICE) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        val jump = getFollowingResponse(jwxtSsoService) {
             parameter("ticket", ticket)
         }
+        val status = jump.status.value
+        val loc = jump.headers[HttpHeaders.Location].orEmpty()
         val body = jump.bodyAsText()
         val url = jump.request.url.toString()
-        if (isPasswordChangePage(body, url)) throw JwxtNeedFirstLogin()
-        if (isLoginForm(body) || url.contains("login_slogin")) {
+        if (isPasswordChangeUrl(loc) || isPasswordChangePage(body, url)) throw JwxtNeedFirstLogin()
+        if (status in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP $status），请稍后再试")
+        }
+        if (isLoginForm(body) ||
+            url.contains("login_slogin", ignoreCase = true) ||
+            url.contains("lyuapServer/login", ignoreCase = true) ||
+            loc.contains("login_slogin", ignoreCase = true) ||
+            loc.contains("lyuapServer/login", ignoreCase = true)
+        ) {
             error(loginFormTip(body).ifBlank { "门户登录了，教务还没放行。再试一次，或打开官方门户。" })
         }
-        if (!url.contains("initMenu") && !body.contains("index_initMenu") && !body.contains("gnmkdm")) {
-            val home = client.get("$JWXT_ORIGIN/jwglxt/xtgl/index_initMenu.html") {
-                header(HttpHeaders.UserAgent, QINGKE_UA)
-                parameter("jsdm", "xs")
-            }
-            val homeBody = home.bodyAsText()
-            val homeUrl = home.request.url.toString()
-            if (isPasswordChangePage(homeBody, homeUrl)) throw JwxtNeedFirstLogin()
-            if (isLoginForm(homeBody)) error("门户登录了，教务会话没建起来")
+        val landedOnMenu = status in 200..299 &&
+            (url.contains("initMenu") || body.contains("index_initMenu") || body.contains("gnmkdm"))
+        if (!landedOnMenu) {
+            if (!probeJwxtOrThrow()) error("门户登录了，教务会话没建起来")
+        }
+        if (jwxtHost.isNotBlank()) {
+            cookieStorage.retainLatest(jwxtHost, "JSESSIONID")
+            cookieStorage.retainLatest(jwxtHost, "route")
         }
     }
 
     private suspend fun openEhall(tgt: String) {
         rememberTgt(tgt)
-        val st = requestServiceTicket(tgt, GZUS_EHALL_CAS_SERVICE)
-        val (url, body) = getFollowing(GZUS_EHALL_CAS_SERVICE) { parameter("ticket", st) }
+        val st = requestServiceTicket(tgt, ehallCasService)
+        val (url, body) = getFollowing(ehallCasService) { parameter("ticket", st) }
         if (isCasFirstLogin(body, url)) throw JwxtNeedFirstLogin()
         if (url.contains("lyuapServer/login") || body.contains("lyuapServer/login")) {
             error(HALL_SESSION_HINT)
@@ -401,20 +513,25 @@ class GzusCasClient(
     private suspend fun openEcard(tgt: String) {
         rememberTgt(tgt)
         if (ecardMemberRoot() != null) return
-        val service = gzusEcardCasService()
+        val service = ecardCasServiceProvider()
         val st = requestServiceTicket(tgt, service)
         val (url, body) = getFollowing(service) { parameter("ticket", st) }
         if (isCasFirstLogin(body, url)) throw JwxtNeedFirstLogin()
         if (ecardMemberRoot() != null) return
-        getFollowing("$GZUS_ECARD_ORIGIN/")
+        getFollowing("$ecardBase/")
         if (ecardMemberRoot() == null) error(ECARD_SESSION_HINT)
     }
 
     private suspend fun getFollowing(start: String, configure: HttpRequestBuilder.() -> Unit = {}): Pair<String, String> {
+        val resp = getFollowingResponse(start, configure)
+        return resp.request.url.toString() to resp.bodyAsText()
+    }
+
+    private suspend fun getFollowingResponse(start: String, configure: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
         var url = start
         var first = true
         var hops = 0
-        while (hops++ < 8) {
+        while (hops++ < 10) {
             val resp = client.get(url) {
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 if (first) configure()
@@ -422,12 +539,15 @@ class GzusCasClient(
             first = false
             val loc = resp.headers[HttpHeaders.Location].orEmpty()
             if (resp.status.value in 300..399 && loc.isNotBlank()) {
-                url = resolveRedirect(resp.request.url.toString(), loc)
+                val from = resp.request.url.toString()
+                val next = upgradeHttpsRedirect(from, loc) ?: resolveRedirect(from, loc)
+                if (next == url) return resp
+                url = next
             } else {
-                return resp.request.url.toString() to resp.bodyAsText()
+                return resp
             }
         }
-        error("一卡通跳转失败")
+        error("门户跳转次数过多")
     }
 
     private suspend fun requestServiceTicket(tgt: String, service: String): String {
@@ -445,15 +565,32 @@ class GzusCasClient(
             }
         } catch (failed: ResponseException) {
             val code = failed.response.status.value
-            if (code in 400..499) error(SESSION_LOST_HINT)
-            error("门户服务器暂时不可用（HTTP $code），请稍后再试")
+            val body = requestResult { failed.response.bodyAsText() }.getOrDefault("")
+            if (isCasFirstLogin(body)) throw JwxtNeedFirstLogin()
+            if (isCasTgtInvalidText(body) || code in 300..499) {
+                forgetIfSameTgt(tgt)
+                error(SESSION_LOST_HINT)
+            }
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP $code），请稍后再试")
         }
         val status = resp.status.value
-        if (status >= 500) error("门户服务器暂时不可用（HTTP $status），请稍后再试")
-        if (status in 400..499) error(SESSION_LOST_HINT)
         val raw = resp.bodyAsText()
         if (isCasFirstLogin(raw)) throw JwxtNeedFirstLogin()
-        return parseServiceTicket(raw)
+        // 实测广软 CAS 在 TGT 过期时返回 HTTP 500 + 正文 "TGT :TGT-xxx已失效"，
+        // 必须先读正文判 TGT 失效，再按真实 5xx 不可用处理。
+        if (isCasTgtInvalidText(raw) || status in 300..499) {
+            forgetIfSameTgt(tgt)
+            error(SESSION_LOST_HINT)
+        }
+        if (status >= 500) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP $status），请稍后再试")
+        }
+        return try {
+            parseServiceTicket(raw)
+        } catch (failed: Throwable) {
+            if (isSessionLost(failed.message.orEmpty())) forgetIfSameTgt(tgt)
+            throw failed
+        }
     }
 
     private fun currentTgt(): String {
@@ -465,23 +602,33 @@ class GzusCasClient(
         return cachedTgt.takeIf { it.startsWith("TGT-") }.orEmpty()
     }
 
-    private fun tgtFromCookies(): String =
-        currentCookies()
-            .map { it.second.trim() }
-            .firstOrNull { it.startsWith("TGT-") }
+    private fun tgtFromCookies(excluding: String = ""): String =
+        cookieStorage.records()
+            .asReversed()
+            .filter { row ->
+                val d = row.domain.trimStart('.').lowercase()
+                d.isNotBlank() && (casHost == d || casHost.endsWith(".$d"))
+            }
+            .map { it.value.trim() }
+            .firstOrNull { it.startsWith("TGT-") && (excluding.isEmpty() || it != excluding) }
             .orEmpty()
 
     private suspend fun rememberTgt(tgt: String) {
         if (!tgt.startsWith("TGT-")) return
         cachedTgt = tgt
+        cookieStorage.removeHostCookies(casHost, name = "CASTGC")
+        cookieStorage.removeHostCookies(casHost, valuePrefix = "TGT-")
         val url = Url("$cas/login")
-        PersistCookieStorage.shared.addCookie(
+        cookieStorage.addCookie(
             url,
-            Cookie(name = "CASTGC", value = tgt, domain = "cas.gzus.edu.cn", path = "/lyuapServer"),
-        )
-        PersistCookieStorage.shared.addCookie(
-            url,
-            Cookie(name = "CASTGC", value = tgt, domain = "cas.gzus.edu.cn", path = "/"),
+            Cookie(
+                name = "CASTGC",
+                value = tgt,
+                encoding = CookieEncoding.RAW,
+                domain = casHost,
+                path = "/",
+                secure = cas.startsWith("https://", ignoreCase = true),
+            ),
         )
     }
 
@@ -747,7 +894,7 @@ class GzusCasClient(
     }
 
     private suspend fun hallGetOnce(path: String, extra: Map<String, String>, csrf: Boolean): JsonObject {
-        val text = client.get("$ehall/$path") {
+        val resp = client.get("$ehall/$path") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$ehall/")
             header("X-Requested-With", "XMLHttpRequest")
@@ -757,13 +904,21 @@ class GzusCasClient(
                 parameter("csrfToken", token)
             }
             extra.forEach { (key, value) -> parameter(key, value) }
-        }.bodyAsText()
-        return parseHallJson(text)
+        }
+        val status = resp.status.value
+        if (status in 500..599) {
+            throw ServerUnavailableException("办事大厅暂时不可用（HTTP $status），请稍后再试")
+        }
+        val url = resp.request.url.toString()
+        if (status in 300..399 || status == 401 || status == 403 || status == 901 || url.contains("lyuapServer/login")) {
+            return JsonObject(mapOf("denied" to JsonPrimitive(true)))
+        }
+        return parseHallJson(resp.bodyAsText())
     }
 
     private suspend fun hallPost(path: String, body: String): JsonObject {
         val (ts, token) = ehallCsrf()
-        val text = client.post("$ehall/$path") {
+        val resp = client.post("$ehall/$path") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$ehall/")
             header("X-Requested-With", "XMLHttpRequest")
@@ -771,8 +926,16 @@ class GzusCasClient(
             parameter("csrfTimestamp", ts)
             parameter("csrfToken", token)
             setBody(body)
-        }.bodyAsText()
-        return parseHallJson(text)
+        }
+        val status = resp.status.value
+        if (status in 500..599) {
+            throw ServerUnavailableException("办事大厅暂时不可用（HTTP $status），请稍后再试")
+        }
+        val url = resp.request.url.toString()
+        if (status in 300..399 || status == 401 || status == 403 || status == 901 || url.contains("lyuapServer/login")) {
+            return JsonObject(mapOf("denied" to JsonPrimitive(true)))
+        }
+        return parseHallJson(resp.bodyAsText())
     }
 
     private fun parseHallJson(text: String): JsonObject {
@@ -792,21 +955,35 @@ class GzusCasClient(
     }
 
     private fun ehallCsrf(): Pair<String, String> {
-        val ts = Clock.System.now().toEpochMilliseconds().toString()
+        val ts = nowProvider().toString()
         return ts to md5Hex("timestamp=$ts,key=lianyi2019")
     }
 
     /** 只给 waterfee/memberInfo 用：这个接口要门户会话，所以走带 cookie 的 client。 */
     private suspend fun ecardPost(path: String, fields: Map<String, String> = emptyMap()): JsonObject {
-        val text = client.submitForm(
-            url = "$GZUS_ECARD_ORIGIN/$path",
+        val resp = client.submitForm(
+            url = "$ecardBase/$path",
             formParameters = Parameters.build {
                 fields.forEach { (key, value) -> if (value.isNotBlank()) append(key, value) }
             },
         ) {
             ecardHeaders()
-        }.bodyAsText()
-        return parseEcardJson(text)
+        }
+        val status = resp.status.value
+        if (status in 500..599) {
+            throw ServerUnavailableException("校园卡服务暂时不可用（HTTP $status），请稍后再试")
+        }
+        val url = resp.request.url.toString()
+        if (status in 300..399 ||
+            status == 401 ||
+            status == 403 ||
+            status == 901 ||
+            url.contains("sso.gzus.edu.cn", ignoreCase = true) ||
+            url.contains("lyuapServer/login", ignoreCase = true)
+        ) {
+            return JsonObject(mapOf("denied" to JsonPrimitive(true)))
+        }
+        return parseEcardJson(resp.bodyAsText())
     }
 
     private fun hallAbs(url: String): String {
@@ -879,6 +1056,9 @@ private fun JsonObject.hallObjects(): List<JsonObject> {
     }
     return arrays.flatMap { arr -> arr.mapNotNull { it as? JsonObject } }.distinct()
 }
+
+private fun extractTgtFromLocation(location: String): String =
+    Regex("""TGT-[A-Za-z0-9._-]+""").find(location)?.value.orEmpty()
 
 internal fun resolveRedirect(from: String, location: String): String {
     val loc = location.trim()

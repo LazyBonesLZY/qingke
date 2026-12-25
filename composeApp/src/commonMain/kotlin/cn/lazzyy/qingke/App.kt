@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -45,7 +44,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.data.AppRepository
 import cn.lazzyy.qingke.data.LatestRequests
 import cn.lazzyy.qingke.data.requestResult
@@ -95,7 +93,9 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.nav.Transition
 import cn.lazzyy.qingke.nav.resolvedDefaultTab
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
-import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
+import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.QingkeTopBar
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.LocalQingkeCardBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
@@ -135,7 +135,6 @@ import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import cn.lazzyy.qingke.ui.timetable.CourseSearchScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.TodayScreen
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -144,11 +143,6 @@ import kotlinx.datetime.Clock
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
-import top.yukonga.miuix.kmp.basic.Text
-import cn.lazzyy.qingke.ui.adaptive.QingkeTopBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun App() {
@@ -191,10 +185,18 @@ fun App() {
             }
         }
         // 日期没变也要重启提醒计时：后台可能已经跨过一节课或用户修改了系统时间。
+        // 从后台回到前台时也即时触发一次保活（Android 后台冻结期间定时循环不会推进）。
         var liveResumeTick by remember { mutableIntStateOf(0) }
+        var sessionResumeTick by remember { mutableIntStateOf(0) }
+        var seenFirstResume by remember { mutableStateOf(false) }
         QingkeOnResume {
             calendarDay = nowDateTime().date
             liveResumeTick++
+            if (seenFirstResume) {
+                sessionResumeTick++
+            } else {
+                seenFirstResume = true
+            }
         }
         val captcha by repo.captcha.collectAsState()
         val captchaError by repo.captchaError.collectAsState()
@@ -321,6 +323,11 @@ fun App() {
             if (snapshot.session.loggedIn) {
                 activeRequest { repo.checkSession() }
                     .onFailure { failed ->
+                        if (failed is JwxtNeedFirstLogin) {
+                            firstLogin = true
+                            loginError = failed.message
+                            return@onFailure
+                        }
                         val message = failed.friendlyNetworkMessage()
                         if (isSessionLost(message)) {
                             loginError = message
@@ -328,12 +335,29 @@ fun App() {
                         }
                     }
                 if (repo.state.value.session.loggedIn) {
-                    if (repo.state.value.settings.needsKeepAlive()) {
+                    if (repo.state.value.settings.needsKeepAlive() && repo.state.value.settings.school() != School.Gzus) {
                         activeRequest { repo.keepAlive() }
+                            .onFailure { failed ->
+                                if (failed is JwxtNeedFirstLogin) {
+                                    firstLogin = true
+                                    loginError = failed.message
+                                    return@onFailure
+                                }
+                                val message = failed.friendlyNetworkMessage()
+                                if (isSessionLost(message)) {
+                                    loginError = message
+                                    toast(message)
+                                }
+                            }
                     }
                     if (repo.state.value.settings.autoSyncOnStart) {
                         activeRequest { repo.sync() }
                             .onFailure { failed ->
+                                if (failed is JwxtNeedFirstLogin) {
+                                    firstLogin = true
+                                    loginError = failed.message
+                                    return@onFailure
+                                }
                                 val message = failed.friendlyNetworkMessage()
                                 if (isSessionLost(message)) {
                                     loginError = message
@@ -351,6 +375,23 @@ fun App() {
             }
         }
 
+        LaunchedEffect(sessionResumeTick, snapshot.session.loggedIn, snapshot.settings.schoolId, snapshot.settings.gzusLoginChannel) {
+            if (sessionResumeTick <= 0 || !snapshot.session.loggedIn || !snapshot.settings.needsKeepAlive()) return@LaunchedEffect
+            activeRequest { repo.keepAlive() }
+                .onFailure { failed ->
+                    if (failed is JwxtNeedFirstLogin) {
+                        firstLogin = true
+                        loginError = failed.message
+                        return@onFailure
+                    }
+                    val message = failed.friendlyNetworkMessage()
+                    if (isSessionLost(message)) {
+                        loginError = message
+                        toast(message)
+                    }
+                }
+        }
+
         LaunchedEffect(snapshot.session.loggedIn, snapshot.settings.schoolId, snapshot.settings.gzusLoginChannel) {
             if (!snapshot.session.loggedIn || !snapshot.settings.needsKeepAlive()) return@LaunchedEffect
             while (isActive) {
@@ -358,6 +399,11 @@ fun App() {
                 if (!repo.state.value.session.loggedIn || !repo.state.value.settings.needsKeepAlive()) break
                 activeRequest { repo.keepAlive() }
                     .onFailure { failed ->
+                        if (failed is JwxtNeedFirstLogin) {
+                            firstLogin = true
+                            loginError = failed.message
+                            return@onFailure
+                        }
                         val message = failed.friendlyNetworkMessage()
                         if (isSessionLost(message)) {
                             loginError = message
@@ -464,9 +510,12 @@ fun App() {
                     .weight(1f)
                     .fillMaxHeight(),
             ) {
-        // 仅在「悬浮底栏 + 开启模糊 + 非经典纯色」时对主内容挂载实时 pageBackdrop 采样，
-        // 经典纯色或贴底模式下完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
-        val needsLivePageBackdrop = LocalQingkeBlurEnabled.current && !wide && snapshot.settings.floatingBottomBar
+        // 仅在「悬浮底栏 + 开启模糊 + 非 Material 风格」时对主内容挂载实时 pageBackdrop 采样，
+        // Material 底栏不消费实时玻璃背景，经典纯色或贴底模式下也完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
+        val needsLivePageBackdrop = LocalQingkeBlurEnabled.current &&
+            !wide &&
+            snapshot.settings.floatingBottomBar &&
+            LocalQingkeUiMode.current != QingkeUiMode.Material
         val activeBarBackdrop = if (needsLivePageBackdrop) combinedBarBackdrop else rootSurfaceBackdrop
         OccludableMainLayer(
             nav = nav,

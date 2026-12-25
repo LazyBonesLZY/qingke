@@ -17,19 +17,66 @@ import kotlinx.serialization.json.Json
 
 internal const val STORE = "qingke-snapshot.json"
 
-class AppRepository(
-    private val gzus: JwxtClient = JwxtClient(),
+internal interface ReloginSecretStore {
+    fun save(studentId: String, password: String)
+    fun load(): Pair<String, String>?
+    fun clear()
+
+    companion object {
+        val platform: ReloginSecretStore = object : ReloginSecretStore {
+            override fun save(studentId: String, password: String) = saveReloginSecret(studentId, password)
+            override fun load(): Pair<String, String>? = loadReloginSecret()
+            override fun clear() = clearReloginSecret()
+        }
+    }
+}
+
+class AppRepository internal constructor(
+    private val gzus: JwxtClient,
     // 宿舍表有几千条，整个应用只留一份缓存，所以 ecard 要先声明再传给门户客户端。
-    private val ecard: GzusEcardClient = GzusEcardClient(),
-    private val gzusCas: GzusCasClient = GzusCasClient(ecard = ecard),
-    private val zhku: ZhkuClient = ZhkuClient(),
-    private val gzist: GzistClient = GzistClient(),
-    private val gdsty: GdstyClient = GdstyClient(),
-    private val zsc: ZscClient = ZscClient(),
-    private val holidays: HolidayClient = HolidayClient(),
-    private val updates: UpdateClient = UpdateClient(),
-    private val scheduleAdjustClient: ScheduleAdjustClient = ScheduleAdjustClient(),
+    private val ecard: GzusEcardClient,
+    private val gzusCas: GzusCasClient,
+    private val zhku: ZhkuClient,
+    private val gzist: GzistClient,
+    private val gdsty: GdstyClient,
+    private val zsc: ZscClient,
+    private val holidays: HolidayClient,
+    private val updates: UpdateClient,
+    private val scheduleAdjustClient: ScheduleAdjustClient,
+    private val secretStore: ReloginSecretStore,
+    private val wipeCookiesAction: () -> Unit,
+    private val clockMillis: () -> Long,
+    private val initialSnapshot: AppSnapshot?,
+    private val persistToDisk: Boolean,
 ) {
+    constructor(
+        gzus: JwxtClient = JwxtClient(),
+        ecard: GzusEcardClient = GzusEcardClient(),
+        gzusCas: GzusCasClient = GzusCasClient(ecard = ecard),
+        zhku: ZhkuClient = ZhkuClient(),
+        gzist: GzistClient = GzistClient(),
+        gdsty: GdstyClient = GdstyClient(),
+        zsc: ZscClient = ZscClient(),
+        holidays: HolidayClient = HolidayClient(),
+        updates: UpdateClient = UpdateClient(),
+        scheduleAdjustClient: ScheduleAdjustClient = ScheduleAdjustClient(),
+    ) : this(
+        gzus = gzus,
+        ecard = ecard,
+        gzusCas = gzusCas,
+        zhku = zhku,
+        gzist = gzist,
+        gdsty = gdsty,
+        zsc = zsc,
+        holidays = holidays,
+        updates = updates,
+        scheduleAdjustClient = scheduleAdjustClient,
+        secretStore = ReloginSecretStore.platform,
+        wipeCookiesAction = ::clearCookieStore,
+        clockMillis = ::nowMillis,
+        initialSnapshot = null,
+        persistToDisk = true,
+    )
     private fun portal(): SchoolPortal {
         val settings = _state.value.settings
         return when (settings.school()) {
@@ -78,7 +125,7 @@ class AppRepository(
     private var sessionGeneration = 0L
     private fun stamp() = _state.value.sessionStamp(sessionGeneration)
     private fun AppSnapshot.sameSync(expected: SessionStamp) = sessionStamp(sessionGeneration) == expected
-    private val _state = MutableStateFlow(load())
+    private val _state = MutableStateFlow(initialSnapshot ?: load())
     val state: StateFlow<AppSnapshot> = _state
     private val _liveTick = MutableStateFlow(0)
     val liveTick: StateFlow<Int> = _liveTick.asStateFlow()
@@ -92,6 +139,17 @@ class AppRepository(
     // 保存刚发布那一帧的绝对刷新点，避免发通知后再次判课跨过边界、跳过下一节第一帧。
     private var liveRefreshAtMillis: Long? = null
     private val pickMutex = Mutex()
+    private val sessionMutex = Mutex()
+    @Volatile
+    private var lastSessionVerifiedAt = 0L
+    @Volatile
+    private var lastSilentReloginFailedAt = 0L
+
+    private fun resetSessionTracking() {
+        lastSessionVerifiedAt = 0L
+        lastSilentReloginFailedAt = 0L
+        gzusCas.forgetTickets()
+    }
 
     init {
         // 测试窗口落盘后，进程重建（App 被划掉再重开）时把内存态接回来：
@@ -143,21 +201,23 @@ class AppRepository(
     private val pendingWrites = Channel<AppSnapshot>(Channel.CONFLATED)
 
     init {
-        committedSnapshot = _state.value
-        writeLiveMasterEnabled(_state.value.settings.liveCountdownEnabled)
-        writeTomorrowReminderEnabled(_state.value.settings.tomorrowReminderEnabled)
-        scheduleTomorrowReminder(_state.value.settings.tomorrowReminderEnabled)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            for (snapshot in pendingWrites) {
-                ignoreRequestFailure { writeStore(STORE, json.encodeToString(AppSnapshot.serializer(), snapshot)) }
-                // 一次同步会 commit 四五回，但小组件只看课表那几样。
-                // 没变就别重画，不然每次都是几张整屏位图。
-                val signature = snapshot.widgetSignature()
-                if (signature != widgetSignature) {
-                    widgetSignature = signature
-                    ignoreRequestFailure { refreshHomeWidgets() }
-                    if (snapshot.settings.tomorrowReminderEnabled) {
-                        ignoreRequestFailure { scheduleTomorrowReminder(true) }
+        if (persistToDisk) {
+            committedSnapshot = _state.value
+            writeLiveMasterEnabled(_state.value.settings.liveCountdownEnabled)
+            writeTomorrowReminderEnabled(_state.value.settings.tomorrowReminderEnabled)
+            scheduleTomorrowReminder(_state.value.settings.tomorrowReminderEnabled)
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                for (snapshot in pendingWrites) {
+                    ignoreRequestFailure { writeStore(STORE, json.encodeToString(AppSnapshot.serializer(), snapshot)) }
+                    // 一次同步会 commit 四五回，但小组件只看课表那几样。
+                    // 没变就别重画，不然每次都是几张整屏位图。
+                    val signature = snapshot.widgetSignature()
+                    if (signature != widgetSignature) {
+                        widgetSignature = signature
+                        ignoreRequestFailure { refreshHomeWidgets() }
+                        if (snapshot.settings.tomorrowReminderEnabled) {
+                            ignoreRequestFailure { scheduleTomorrowReminder(true) }
+                        }
                     }
                 }
             }
@@ -165,6 +225,7 @@ class AppRepository(
     }
 
     private fun persist(snapshot: AppSnapshot) {
+        if (!persistToDisk) return
         // 先放进内存：同进程里的前台服务、闹钟和小组件直接读这一份，不用等文件写完。
         val masterChanged = committedSnapshot?.settings?.liveCountdownEnabled != snapshot.settings.liveCountdownEnabled
         val tomorrowChanged = committedSnapshot?.settings?.tomorrowReminderEnabled != snapshot.settings.tomorrowReminderEnabled
@@ -198,8 +259,9 @@ class AppRepository(
         val switchingSchool = nextSchool != null && nextSchool.id != current.settings.schoolId
         if (switchingSchool) {
             ++sessionGeneration
-            clearReloginSecret()
-            clearCookieStore()
+            resetSessionTracking()
+            secretStore.clear()
+            wipeCookiesAction()
             _captcha.value = null
             _captchaError.value = null
             cancelLiveClass()
@@ -242,8 +304,9 @@ class AppRepository(
     fun setSchool(school: School) {
         if (school.id == _state.value.settings.schoolId) return
         ++sessionGeneration
-        clearReloginSecret()
-        clearCookieStore()
+        resetSessionTracking()
+        secretStore.clear()
+        wipeCookiesAction()
         _captcha.value = null
         _captchaError.value = null
         cancelLiveClass()
@@ -302,8 +365,9 @@ class AppRepository(
         )
         if (changesActivePortal) {
             ++sessionGeneration
-            clearReloginSecret()
-            clearCookieStore()
+            resetSessionTracking()
+            secretStore.clear()
+            wipeCookiesAction()
             _captcha.value = null
             _captchaError.value = null
             cancelLiveClass()
@@ -324,8 +388,9 @@ class AppRepository(
         val snap = _state.value
         if (snap.settings.school() == School.Gzus && snap.settings.gzusLoginChannel == next) return
         ++sessionGeneration
-        clearReloginSecret()
-        clearCookieStore()
+        resetSessionTracking()
+        secretStore.clear()
+        wipeCookiesAction()
         _captcha.value = null
         _captchaError.value = null
         cancelLiveClass()
@@ -374,25 +439,34 @@ class AppRepository(
         if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
         _captcha.value = null
         markLoggedIn(studentId)
-        val canSaveSecret = _state.value.settings.school() == School.Gzus && _state.value.settings.gzusUsesCas()
-        if (!canSaveSecret) clearReloginSecret()
+        val activeStamp = stamp()
+        lastSessionVerifiedAt = clockMillis()
+        lastSilentReloginFailedAt = 0L
+        val canSaveSecret = _state.value.settings.school() == School.Gzus
+        if (!canSaveSecret) secretStore.clear()
         activeRequest { pullRemote(studentId = studentId, keepGradesIfFail = false) }
             .onFailure { error ->
                 val message = error.message.orEmpty()
                 if (error is JwxtNeedFirstLogin || isFirstLoginSignal(message)) {
                     // 首次登录需改密时立即回滚登录态与会话，绝不落盘密码或留下假登录态。
-                    clearReloginSecret()
-                    clearCookieStore()
+                    resetSessionTracking()
+                    secretStore.clear()
+                    wipeCookiesAction()
                     commit { it.copy(session = SessionState(studentId = studentId.trim())) }
                     throw if (error is JwxtNeedFirstLogin) error else JwxtNeedFirstLogin()
+                }
+                // 登录本身已成功且非首登改密：即便首次同步因空学期或网络抖动失败，
+                // 也要保存本机加密凭据，保证后续保活与静默续登可用。
+                if (canSaveSecret && _state.value.session.loggedIn && _state.value.sameSync(activeStamp)) {
+                    secretStore.save(studentId, password)
                 }
                 if (isCaptchaTip(message)) {
                     activeRequest { refreshCaptcha() }
                 }
                 throw error
             }
-        if (canSaveSecret && _state.value.session.loggedIn) {
-            saveReloginSecret(studentId, password)
+        if (canSaveSecret && _state.value.session.loggedIn && _state.value.sameSync(activeStamp)) {
+            secretStore.save(studentId, password)
         }
         activeRequest { syncHolidays(force = true) }
         resetLiveDismiss()
@@ -433,17 +507,33 @@ class AppRepository(
     suspend fun checkSession() {
         if (!_state.value.session.loggedIn) return
         val snap = _state.value
-        if (snap.settings.school() == School.Gzus && snap.settings.gzusUsesCas()) {
-            if (!ensureCasTickets(force = true) && shouldExpireWholeSession()) {
-                markSessionExpired()
-                error(SESSION_LOST_HINT)
+        if (snap.settings.school() == School.Gzus) {
+            val ok = activeRequest { ensureGzusSession(force = true) }.getOrElse { failed ->
+                if (failed is JwxtNeedFirstLogin) throw failed
+                if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
+                throw failed
+            }
+            if (!ok) {
+                val shouldExpire = if (snap.settings.gzusUsesCas()) {
+                    activeRequest { shouldExpireWholeSession() }.getOrElse { failed ->
+                        if (failed is JwxtNeedFirstLogin) throw failed
+                        if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
+                        throw failed
+                    }
+                } else {
+                    true
+                }
+                if (shouldExpire) {
+                    markSessionExpired()
+                    error(SESSION_LOST_HINT)
+                }
             }
             return
         }
         if (usesZhkuSession()) {
             activeRequest { portal().ensureSession() }.getOrElse { failed ->
                 if (failed is JwxtNeedFirstLogin) throw failed
-                if (isTransientNetwork(failed)) return
+                if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                 if (isSessionLost(failed.message.orEmpty())) {
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
@@ -458,17 +548,33 @@ class AppRepository(
     suspend fun keepAlive() {
         if (!_state.value.session.loggedIn) return
         val snap = _state.value
-        if (snap.settings.gzusUsesCas()) {
-            if (!ensureCasTickets(force = false) && shouldExpireWholeSession()) {
-                markSessionExpired()
-                error(SESSION_LOST_HINT)
+        if (snap.settings.school() == School.Gzus) {
+            val ok = activeRequest { ensureGzusSession(force = false) }.getOrElse { failed ->
+                if (failed is JwxtNeedFirstLogin) throw failed
+                if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
+                throw failed
+            }
+            if (!ok) {
+                val shouldExpire = if (snap.settings.gzusUsesCas()) {
+                    activeRequest { shouldExpireWholeSession() }.getOrElse { failed ->
+                        if (failed is JwxtNeedFirstLogin) throw failed
+                        if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
+                        throw failed
+                    }
+                } else {
+                    true
+                }
+                if (shouldExpire) {
+                    markSessionExpired()
+                    error(SESSION_LOST_HINT)
+                }
             }
             return
         }
         if (snap.settings.school() == School.Gdsty || snap.settings.school() == School.Zsc) {
             activeRequest { portal().keepAlive() }.onFailure { failed ->
                 if (failed is JwxtNeedFirstLogin) throw failed
-                if (isTransientNetwork(failed)) return
+                if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                 if (isSessionLost(failed.message.orEmpty())) {
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
@@ -776,29 +882,90 @@ class AppRepository(
         }
     }
 
-    private suspend fun ensureCasTickets(force: Boolean): Boolean {
-        if (gzusCas.refreshTickets(force = force)) return true
-        return trySilentRelogin()
+    private suspend fun ensureGzusSession(
+        force: Boolean,
+        failedAt: Long = 0L,
+        minIntervalMs: Long = 60_000L,
+    ): Boolean {
+        val expected = stamp()
+        if (!_state.value.session.loggedIn || _state.value.settings.school() != School.Gzus) return false
+        return sessionMutex.withLock {
+            if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+            val snap = _state.value
+            if (!snap.session.loggedIn || snap.settings.school() != School.Gzus) return@withLock false
+            val cas = snap.settings.gzusUsesCas()
+            val now = clockMillis()
+            // 并发合并：已有其他协程在本次失败之后完成了续期，直接复用新会话，防止惊群重登。
+            if (failedAt > 0L && lastSessionVerifiedAt > failedAt && (!cas || gzusCas.hasTgt())) {
+                return@withLock true
+            }
+            if (!force && lastSessionVerifiedAt > 0L && now - lastSessionVerifiedAt < minIntervalMs && (!cas || gzusCas.hasTgt())) {
+                return@withLock true
+            }
+            val refreshed = if (cas) {
+                activeRequest { gzusCas.refreshTickets(force = force) }.getOrElse { failed ->
+                    if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed) || isServerUnavailable(failed)) {
+                        throw failed
+                    }
+                    false
+                }
+            } else {
+                activeRequest { gzus.probeSession() }.getOrElse { failed ->
+                    if (failed is JwxtNeedFirstLogin || isTransientNetwork(failed) || isServerUnavailable(failed)) {
+                        throw failed
+                    }
+                    false
+                }
+            }
+            if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+            if (refreshed) {
+                lastSessionVerifiedAt = clockMillis()
+                lastSilentReloginFailedAt = 0L
+                return@withLock true
+            }
+            val relogged = trySilentReloginLocked(expected = expected, cas = cas, force = force)
+            if (relogged) {
+                lastSessionVerifiedAt = clockMillis()
+                lastSilentReloginFailedAt = 0L
+                return@withLock true
+            }
+            false
+        }
     }
 
-    private suspend fun trySilentRelogin(): Boolean {
+    private suspend fun trySilentReloginLocked(
+        expected: SessionStamp,
+        cas: Boolean,
+        force: Boolean,
+    ): Boolean {
         val snap = _state.value
-        if (snap.settings.school() != School.Gzus || !snap.settings.gzusUsesCas()) return false
-        val secret = loadReloginSecret() ?: return false
-        val expected = stamp()
+        if (!snap.sameSync(expected) || snap.settings.school() != School.Gzus) return false
+        val secret = secretStore.load() ?: return false
+        val currentId = snap.session.studentId.trim()
+        if (currentId.isNotBlank() && secret.first.trim() != currentId) return false
+        val now = clockMillis()
+        if (!force && lastSilentReloginFailedAt > 0L && now - lastSilentReloginFailedAt < 30_000L) {
+            return false
+        }
         return activeRequest {
-            gzusCas.loginSilent(secret.first, secret.second).getOrThrow()
+            if (cas) {
+                gzusCas.loginSilent(secret.first, secret.second).getOrThrow()
+            } else {
+                gzus.loginSilent(secret.first, secret.second).getOrThrow()
+            }
             if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
             markLoggedIn(secret.first)
             true
         }.getOrElse { failed ->
             if (failed is JwxtNeedFirstLogin) {
-                clearReloginSecret()
+                secretStore.clear()
                 throw failed
             }
-            if (isTransientNetwork(failed)) throw failed
+            if (isTransientNetwork(failed) || isServerUnavailable(failed)) throw failed
             if (isReloginCredentialBad(failed.message.orEmpty())) {
-                clearReloginSecret()
+                secretStore.clear()
+            } else {
+                lastSilentReloginFailedAt = clockMillis()
             }
             false
         }
@@ -815,8 +982,12 @@ class AppRepository(
     private suspend fun shouldExpireWholeSession(): Boolean {
         val expected = stamp()
         if (gzusCas.hasTgt()) return false
-        if (activeRequest { gzusCas.probeEcard() }.getOrDefault(false)) return false
-        if (activeRequest { gzusCas.probeJwxt() }.getOrDefault(false)) return false
+        val jwxtAlive = activeRequest { gzusCas.probeJwxtOrThrow() }.getOrElse { failed ->
+            if (failed is JwxtNeedFirstLogin) throw failed
+            if (isTransientNetwork(failed) || isServerUnavailable(failed)) throw failed
+            false
+        }
+        if (jwxtAlive) return false
         if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
         return true
     }
@@ -824,7 +995,9 @@ class AppRepository(
     private fun isReloginCredentialBad(message: String): Boolean {
         val text = message
         return text.contains("学号或密码") ||
+            text.contains("用户名或密码") ||
             text.contains("密码不正确") ||
+            text.contains("密码错误") ||
             text.contains("账号不存在") ||
             text.contains("已停用") ||
             text.contains("已锁定") ||
@@ -841,10 +1014,13 @@ class AppRepository(
             requestContext.ensureActive()
             if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
         }
+        val attemptStartedAt = clockMillis()
         try {
             val snap = _state.value
             if (probe && snap.session.loggedIn && snap.settings.school() == School.Gzus && snap.settings.gzusUsesCas()) {
-                activeRequest { ensureCasTickets(force = false) }
+                activeRequest { ensureGzusSession(force = false) }.onFailure { failed ->
+                    if (failed is JwxtNeedFirstLogin) throw failed
+                }
             }
             checkCurrent()
             val result = block()
@@ -854,12 +1030,20 @@ class AppRepository(
             if (failed is kotlinx.coroutines.CancellationException) throw failed
             checkCurrent()
             if (failed is JwxtNeedFirstLogin) throw failed
-            if (isTransientNetwork(failed)) throw failed
+            if (isTransientNetwork(failed) || isServerUnavailable(failed)) throw failed
             val message = failed.message.orEmpty()
             if (isHallSessionHint(message) || isEcardSessionHint(message)) throw failed
-            val cas = _state.value.settings.school() == School.Gzus && _state.value.settings.gzusUsesCas()
-            if (cas && isSessionLost(message)) {
-                val revived = activeRequest { ensureCasTickets(force = true) }.getOrDefault(false)
+            val isGzus = _state.value.settings.school() == School.Gzus
+            val isCas = isGzus && _state.value.settings.gzusUsesCas()
+            if (isGzus && isSessionLost(message)) {
+                val revived = activeRequest {
+                    ensureGzusSession(force = true, failedAt = attemptStartedAt)
+                }.getOrElse { err ->
+                    if (err is JwxtNeedFirstLogin || isTransientNetwork(err) || isServerUnavailable(err)) {
+                        throw err
+                    }
+                    false
+                }
                 checkCurrent()
                 if (revived) {
                     return try {
@@ -869,18 +1053,24 @@ class AppRepository(
                     } catch (again: Throwable) {
                         if (again is kotlinx.coroutines.CancellationException) throw again
                         checkCurrent()
-                        if (again is JwxtNeedFirstLogin || isTransientNetwork(again)) throw again
+                        if (again is JwxtNeedFirstLogin || isTransientNetwork(again) || isServerUnavailable(again)) {
+                            throw again
+                        }
                         if (isHallSessionHint(again.message.orEmpty()) || isEcardSessionHint(again.message.orEmpty())) {
                             throw again
                         }
-                        if (isSessionLost(again.message.orEmpty()) && shouldExpireWholeSession()) {
-                            markSessionExpired()
-                            error(SESSION_LOST_HINT)
+                        if (isSessionLost(again.message.orEmpty())) {
+                            val expire = if (isCas) shouldExpireWholeSession() else true
+                            if (expire) {
+                                markSessionExpired()
+                                error(SESSION_LOST_HINT)
+                            }
                         }
                         throw again
                     }
                 }
-                if (shouldExpireWholeSession()) {
+                val expire = if (isCas) shouldExpireWholeSession() else true
+                if (expire) {
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
                 }
@@ -893,7 +1083,7 @@ class AppRepository(
                 }
                 throw failed
             }
-            // 非广软 CAS 渠道（如正方直登、广理工、自定义教务）不得探测广软 CAS 票据，
+            // 非广软学校（如广理工、自定义教务）不得探测广软 CAS 票据，
             // 直接按当前学校会话失效处理，避免跨校探测误判。
             if (isSessionLost(message)) {
                 markSessionExpired()
@@ -905,8 +1095,8 @@ class AppRepository(
 
     private fun markSessionExpired() {
         ++sessionGeneration
-        gzusCas.forgetTickets()
-        clearCookieStore()
+        resetSessionTracking()
+        wipeCookiesAction()
         cancelLiveClass()
         commit {
             it.copy(
@@ -920,9 +1110,10 @@ class AppRepository(
     suspend fun logout() {
         val source = portal()
         ++sessionGeneration
+        resetSessionTracking()
         activeRequest { source.logout() }
-        clearReloginSecret()
-        clearCookieStore()
+        secretStore.clear()
+        wipeCookiesAction()
         commit {
             it.copy(
                 session = SessionState(studentId = it.session.studentId),

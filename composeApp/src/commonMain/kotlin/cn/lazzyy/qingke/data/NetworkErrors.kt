@@ -2,6 +2,12 @@ package cn.lazzyy.qingke.data
 
 const val NETWORK_HINT = "网络连不上，过一会儿再试。"
 
+/** 服务端返回非会话失效类的 5xx 临时不可用：保活/检查会话时不得误踢登录态或清除本地凭据。 */
+class ServerUnavailableException(message: String) : RuntimeException(message)
+
+fun isServerUnavailable(error: Throwable): Boolean =
+    error is ServerUnavailableException || error.cause is ServerUnavailableException
+
 fun Throwable.friendlyNetworkMessage(): String {
     val text = listOfNotNull(message, cause?.message, this::class.simpleName)
         .filter { it.isNotBlank() }

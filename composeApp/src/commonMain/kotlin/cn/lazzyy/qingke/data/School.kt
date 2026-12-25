@@ -135,11 +135,11 @@ fun AppSnapshot.school(): School = settings.school()
 fun AppSettings.gzusUsesCas(): Boolean = school() == School.Gzus && gzusLoginChannel == GZUS_LOGIN_CAS
 
 /**
- * 会话会自己过期的门户，前台要隔几分钟打一下。
- * 广软是 CAS 票，广生态和中山学院是强智 jsxsd 的 JSESSIONID。
+ * 会话会自己过期的门户，前台要隔几分钟打一下并在回前台时即时续活。
+ * 广软（统一身份认证 CAS 与正方教务直连）、广生态和中山学院均需保活。
  */
 fun AppSettings.needsKeepAlive(): Boolean =
-    gzusUsesCas() || school() == School.Gdsty || school() == School.Zsc
+    school() == School.Gzus || school() == School.Gdsty || school() == School.Zsc
 
 fun AppSnapshot.showsGzusHall(): Boolean = settings.school() == School.Gzus
 

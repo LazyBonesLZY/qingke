@@ -1,11 +1,13 @@
 package cn.lazzyy.qingke.data
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.client.statement.request
@@ -29,9 +31,34 @@ class JwxtClient(
     override val supportsFreeRooms: Boolean = true,
     override val supportsCoursePick: Boolean = true,
     private val paths: Map<String, String> = emptyMap(),
+    private val cookieStorage: PersistCookieStorage = PersistCookieStorage.shared,
 ) : SchoolPortal {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val BASE = "$origin/jwglxt"
+    private val cookieHost = origin.substringAfter("://").substringBefore("/").substringBefore(":").lowercase()
+
+    private suspend fun getPage(url: String, block: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
+        var currentUrl = url
+        var first = true
+        var hops = 0
+        while (true) {
+            val resp = client.get(currentUrl) {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                if (first) block()
+            }
+            first = false
+            val loc = resp.headers[HttpHeaders.Location].orEmpty()
+            if (resp.status.value in 300..399 && loc.isNotBlank() && hops < 6) {
+                if (isPasswordChangeUrl(loc) || isJwxtAuthRedirect(loc)) return resp
+                val upgraded = upgradeHttpsRedirect(resp.request.url.toString(), loc) ?: return resp
+                if (upgraded == currentUrl) return resp
+                currentUrl = upgraded
+                hops++
+                continue
+            }
+            return resp
+        }
+    }
 
     private fun api(key: String, defaultPath: String): String {
         val raw = paths[key]?.trim().orEmpty().ifBlank { defaultPath }
@@ -43,9 +70,7 @@ class JwxtClient(
     }
 
     override suspend fun fetchCaptcha(): LoginCaptcha? {
-        client.get(api("loginPage", "xtgl/login_slogin.html")) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
-        }
+        getPage(api("loginPage", "xtgl/login_slogin.html"))
         val bytes = client.get(api("captcha", "kaptcha")) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/xtgl/login_slogin.html")
@@ -60,25 +85,55 @@ class JwxtClient(
         password: String,
         captcha: String,
         captchaId: String,
-    ): Result<Unit> = runCatching {
-        val loginPage = client.get(api("loginPage", "xtgl/login_slogin.html")) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
-        }.bodyAsText()
+    ): Result<Unit> = requestResult {
+        val loginResp = getPage(api("loginPage", "xtgl/login_slogin.html"))
+        if (loginResp.status.value in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP ${loginResp.status.value}），请稍后再试")
+        }
+        loginWithPage(loginResp.bodyAsText(), studentId, password, captcha)
+    }
+
+    suspend fun loginSilent(studentId: String, password: String): Result<Unit> = requestResult {
+        val loginResp = getPage(api("loginPage", "xtgl/login_slogin.html"))
+        if (loginResp.status.value in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP ${loginResp.status.value}），请稍后再试")
+        }
+        val loginPage = loginResp.bodyAsText()
+        if (jwxtLoginRequiresCaptcha(loginPage)) {
+            error("教务登录当前需要验证码")
+        }
+        loginWithPage(loginPage, studentId, password, captcha = "")
+    }
+
+    private suspend fun loginWithPage(
+        loginPage: String,
+        studentId: String,
+        password: String,
+        captcha: String,
+    ) {
         val csrf = Regex("""id="csrftoken"[^>]*value="([^"]+)"""").find(loginPage)?.groupValues?.get(1)
             ?: error("登录页没有 csrftoken，教务可能在维护")
-        val pkText = client.get(api("publicKey", "xtgl/login_getPublicKey.html")) {
+        val pkResp = client.get(api("publicKey", "xtgl/login_getPublicKey.html")) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, api("loginPage", "xtgl/login_slogin.html"))
             parameter("time", nowMillis())
-        }.bodyAsText()
+        }
+        if (pkResp.status.value in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP ${pkResp.status.value}），请稍后再试")
+        }
+        val pkText = pkResp.bodyAsText()
         val pk = json.parseToJsonElement(pkText).jsonObject
         val modulus = pk["modulus"]?.jsonPrimitive?.content ?: error("公钥失败")
         val exponent = pk["exponent"]?.jsonPrimitive?.content ?: "AQAB"
         val encrypted = rsaEncrypt(password, modulus, exponent)
-        client.submitForm(
-            url = "$BASE/xtgl/login_logoutAccount.html",
-            formParameters = Parameters.build { append("csrfTokenLogout", "") },
-        )
+        ignoreRequestFailure {
+            client.submitForm(
+                url = "$BASE/xtgl/login_logoutAccount.html",
+                formParameters = Parameters.build { append("csrfTokenLogout", "") },
+            ) {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+            }
+        }
         val result = client.submitForm(
             url = "${api("login", "xtgl/login_slogin.html")}?time=${nowMillis()}",
             formParameters = Parameters.build {
@@ -94,9 +149,13 @@ class JwxtClient(
             header(HttpHeaders.Referrer, "$BASE/xtgl/login_slogin.html")
             header(HttpHeaders.Origin, origin)
         }
+        if (result.status.value in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP ${result.status.value}），请稍后再试")
+        }
         val body = result.bodyAsText()
         val finalUrl = result.request.url.toString()
-        if (isPasswordChangePage(body, finalUrl)) throw JwxtNeedFirstLogin()
+        val resultLoc = result.headers[HttpHeaders.Location].orEmpty()
+        if (isPasswordChangeUrl(resultLoc) || isPasswordChangePage(body, finalUrl)) throw JwxtNeedFirstLogin()
         if (isLoginForm(body)) {
             val tip = loginFormTip(body)
             when {
@@ -105,27 +164,70 @@ class JwxtClient(
                 else -> error("学号或密码不正确")
             }
         }
-        val home = client.get("$BASE/xtgl/index_initMenu.html") {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        val home = getPage("$BASE/xtgl/index_initMenu.html") {
             parameter("jsdm", "xs")
         }
         val homeBody = home.bodyAsText()
         val homeUrl = home.request.url.toString()
-        if (isPasswordChangePage(homeBody, homeUrl)) throw JwxtNeedFirstLogin()
-        if (isLoginForm(homeBody)) {
+        val homeLoc = home.headers[HttpHeaders.Location].orEmpty()
+        if (isPasswordChangeUrl(homeLoc) || isPasswordChangePage(homeBody, homeUrl)) throw JwxtNeedFirstLogin()
+        if (home.status.value in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP ${home.status.value}），请稍后再试")
+        }
+        if (home.status.value !in 200..299 ||
+            isJwxtAuthRedirect(homeLoc) ||
+            isJwxtAuthRedirect(homeUrl) ||
+            isLoginForm(homeBody) ||
+            homeBody.isBlank()
+        ) {
             if (isFirstLoginSignal(homeBody)) throw JwxtNeedFirstLogin()
             error("登录没有成功，请重试")
         }
+        if (cookieHost.isNotBlank()) {
+            cookieStorage.retainLatest(cookieHost, "JSESSIONID")
+            cookieStorage.retainLatest(cookieHost, "route")
+        }
+    }
+
+    suspend fun probeSession(): Boolean {
+        val home = getPage("$BASE/xtgl/index_initMenu.html") {
+            parameter("jsdm", "xs")
+        }
+        val status = home.status.value
+        val loc = home.headers[HttpHeaders.Location].orEmpty()
+        val url = home.request.url.toString()
+        val body = home.bodyAsText()
+        if (isPasswordChangeUrl(loc) || isPasswordChangePage(body, url)) {
+            throw JwxtNeedFirstLogin()
+        }
+        if (status == 901 || status == 401) return false
+        if (status in 500..599) {
+            throw ServerUnavailableException("教务服务器暂时不可用（HTTP $status），请稍后再试")
+        }
+        if (status !in 200..299) return false
+        if (isJwxtAuthRedirect(loc) || isJwxtAuthRedirect(url)) return false
+        if (body.isBlank() || isLoginForm(body)) return false
+        if (body.trimStart().startsWith("{") && (isSessionLost(body) || isJwxtJsonSessionLost(body))) return false
+        return true
+    }
+
+    override suspend fun ensureSession() {
+        if (!probeSession()) error(SESSION_LOST_HINT)
+    }
+
+    override suspend fun keepAlive(): Boolean {
+        if (!probeSession()) error(SESSION_LOST_HINT)
+        return true
     }
 
     override suspend fun fetchTermCalendar(): TermCalendar {
-        val page = client.get(api("calendar", "kbcx/xskbcxZccx_cxXskbcxIndex.html")) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        val pageResp = getPage(api("calendar", "kbcx/xskbcxZccx_cxXskbcxIndex.html")) {
             header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
             parameter("gnmkdm", "N2154")
             parameter("layout", "default")
-        }.bodyAsText()
-        requireSession(page)
+        }
+        val page = pageResp.bodyAsText()
+        requireSession(pageResp, page)
         val year = htmlInputValue(page, "xnm_hide").ifBlank { htmlSelectedValue(page, "xnm") }
         val term = htmlInputValue(page, "xqm_hide").ifBlank { htmlSelectedValue(page, "xqm") }
         var current = htmlInputValue(page, "dqzc_hide").toIntOrNull()
@@ -144,10 +246,11 @@ class JwxtClient(
             termStart = known.start.minus(DatePeriod(days = (known.week - 1) * 7)).toString()
         }
         if (year.isBlank() || term.isBlank() || current <= 0) {
-            val home = client.get("$BASE/xtgl/index_cxAreaOne.html") {
-                header(HttpHeaders.UserAgent, QINGKE_UA)
+            val homeResp = getPage("$BASE/xtgl/index_cxAreaOne.html") {
                 header("X-Requested-With", "XMLHttpRequest")
-            }.bodyAsText()
+            }
+            val home = homeResp.bodyAsText()
+            requireSession(homeResp, home)
             if (current <= 0) current = htmlInputValue(home, "dqzc").toIntOrNull() ?: 0
         }
         if (termStart.isBlank() && current > 0) {
@@ -171,7 +274,7 @@ class JwxtClient(
 
         // 1. 正方 V9 周课表切换学年学期时调用的周次查询接口（JSON 或 HTML 选项）
         val ajaxBody = requestResult {
-            client.submitForm(
+            val resp = client.submitForm(
                 url = api("calendarWeeks", "kbcx/xskbcxZccx_cxZcByXnxq.html?gnmkdm=N2154"),
                 formParameters = Parameters.build {
                     append("xnm", targetYear)
@@ -181,19 +284,21 @@ class JwxtClient(
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 header(HttpHeaders.Referrer, "$BASE/kbcx/xskbcxZccx_cxXskbcxIndex.html?gnmkdm=N2154")
                 header("X-Requested-With", "XMLHttpRequest")
-            }.bodyAsText()
+            }
+            val body = resp.bodyAsText()
+            requireSession(resp, body)
+            body
         }.onFailure { err ->
-            if (isSessionLost(err.message.orEmpty())) throw err
+            if (err is JwxtNeedFirstLogin || isSessionLost(err.message.orEmpty())) throw err
         }.getOrNull()
         if (!ajaxBody.isNullOrBlank()) {
-            requireSession(ajaxBody)
             val ajaxWeeks = parseWeekSpansJson(ajaxBody).ifEmpty { parseWeekSpans(ajaxBody) }
             buildTermCalendarFromWeeks(targetYear, targetTerm, ajaxWeeks, today)?.let { return it }
         }
 
         // 2. 部分正方版本支持直接在周课表页携带 xnm / xqm 返回对应学期周次表
         val pageBody = requestResult {
-            client.submitForm(
+            val resp = client.submitForm(
                 url = api("calendar", "kbcx/xskbcxZccx_cxXskbcxIndex.html"),
                 formParameters = Parameters.build {
                     append("gnmkdm", "N2154")
@@ -204,24 +309,28 @@ class JwxtClient(
             ) {
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
-            }.bodyAsText()
+            }
+            val body = resp.bodyAsText()
+            requireSession(resp, body)
+            body
         }.onFailure { err ->
-            if (isSessionLost(err.message.orEmpty())) throw err
+            if (err is JwxtNeedFirstLogin || isSessionLost(err.message.orEmpty())) throw err
         }.getOrNull()
         if (!pageBody.isNullOrBlank()) {
-            requireSession(pageBody)
             val pageWeeks = parseWeekSpans(pageBody)
             buildTermCalendarFromWeeks(targetYear, targetTerm, pageWeeks, today)?.let { return it }
         }
 
         // 3. 兜底：若目标正是当前在读学期，读取正方首页实时当前教学周（dqzc）反推精确的第 1 周周一
         val homeBody = requestResult {
-            client.get("$BASE/xtgl/index_cxAreaOne.html") {
-                header(HttpHeaders.UserAgent, QINGKE_UA)
+            val resp = getPage("$BASE/xtgl/index_cxAreaOne.html") {
                 header("X-Requested-With", "XMLHttpRequest")
-            }.bodyAsText()
+            }
+            val body = resp.bodyAsText()
+            requireSession(resp, body)
+            body
         }.onFailure { err ->
-            if (isSessionLost(err.message.orEmpty())) throw err
+            if (err is JwxtNeedFirstLogin || isSessionLost(err.message.orEmpty())) throw err
         }.getOrNull()
         if (!homeBody.isNullOrBlank()) {
             val liveWeek = htmlInputValue(homeBody, "dqzc").toIntOrNull()
@@ -243,7 +352,7 @@ class JwxtClient(
     }
 
     override suspend fun fetchTimetable(year: String, term: String): Triple<StudentProfile, List<LessonSlot>, List<PracticeCourse>> {
-        val text = client.submitForm(
+        val resp = client.submitForm(
             url = api("timetable", "kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151"),
             formParameters = Parameters.build {
                 append("xnm", year)
@@ -254,7 +363,9 @@ class JwxtClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151")
             header("X-Requested-With", "XMLHttpRequest")
-        }.bodyAsText()
+        }
+        val text = resp.bodyAsText()
+        requireSession(resp, text)
         val root = requireJsonObject(text, emptyHint = "这一学期还没有课表")
         val xs = root["xsxx"]?.jsonObject ?: JsonObject(emptyMap())
         val slots = (root["kbList"] as? JsonArray)?.map { el ->
@@ -393,20 +504,26 @@ class JwxtClient(
 
     override suspend fun fetchNotices(): List<NoticeItem> {
         val widget = fetchNewsWidget()
-        val morePage = runCatching { fetchNewsMorePage() }.getOrDefault(emptyList())
-        val moreQuery = runCatching { fetchNewsQuery() }.getOrDefault(emptyList())
-        val todos = runCatching { fetchTodoMessages() }.getOrDefault(emptyList())
+        val morePage = requestResult { fetchNewsMorePage() }
+            .onFailure { if (it is JwxtNeedFirstLogin || isSessionLost(it.message.orEmpty())) throw it }
+            .getOrDefault(emptyList())
+        val moreQuery = requestResult { fetchNewsQuery() }
+            .onFailure { if (it is JwxtNeedFirstLogin || isSessionLost(it.message.orEmpty())) throw it }
+            .getOrDefault(emptyList())
+        val todos = requestResult { fetchTodoMessages() }
+            .onFailure { if (it is JwxtNeedFirstLogin || isSessionLost(it.message.orEmpty())) throw it }
+            .getOrDefault(emptyList())
         return mergeNoticeLists(widget, morePage, moreQuery, todos)
     }
 
     override suspend fun fetchNoticeDetail(id: String): NoticeItem {
-        val page = client.get(api("noticeDetail", "xtgl/xwck_ckXw.html")) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        val resp = getPage(api("noticeDetail", "xtgl/xwck_ckXw.html")) {
             header(HttpHeaders.Referrer, "$BASE/xtgl/index_cxNews.html")
             parameter("xwbh", id)
             parameter("doType", "save")
-        }.bodyAsText()
-        requireSession(page)
+        }
+        val page = resp.bodyAsText()
+        requireSession(resp, page)
         return parseNoticeDetail(id, page)
     }
 
@@ -421,13 +538,13 @@ class JwxtClient(
     override suspend fun fetchCoursePickScopes(): List<CoursePickScope> {
         val gnmkdm = xsxkGnmkdm()
         val indexUrl = api("courseIndex", "xsxk/zzxkyzb_cxZzxkYzbIndex.html")
-        val index = client.get(indexUrl) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        val indexResp = getPage(indexUrl) {
             header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
             parameter("gnmkdm", gnmkdm)
             parameter("layout", "default")
-        }.bodyAsText()
-        requireSession(index)
+        }
+        val index = indexResp.bodyAsText()
+        requireSession(indexResp, index)
         if (looksLikeCoursePickClosed(index)) error("现在不是选课时间")
         val indexFields = htmlHiddenFields(index)
         val categories = QueryCourse4.findAll(index).map { it.groupValues }.toList()
@@ -571,7 +688,7 @@ class JwxtClient(
 
     private suspend fun postXsxk(url: String, fields: Map<String, String>): String {
         val gnmkdm = xsxkGnmkdm()
-        return client.submitForm(
+        val resp = client.submitForm(
             url,
             Parameters.build { fields.forEach { (k, v) -> append(k, v) } },
         ) {
@@ -580,7 +697,10 @@ class JwxtClient(
             header(HttpHeaders.Accept, "application/json, text/javascript, */*; q=0.01")
             header(HttpHeaders.Referrer, "$BASE/xsxk/zzxkyzb_cxZzxkYzbIndex.html?gnmkdm=$gnmkdm&layout=default")
             header(HttpHeaders.Origin, origin)
-        }.bodyAsText()
+        }
+        val body = resp.bodyAsText()
+        requireSession(resp, body)
+        return body
     }
 
     private fun zzxkRequestParams(
@@ -717,8 +837,8 @@ class JwxtClient(
     }
 
     private suspend fun fetchNewsWidget(): List<NoticeItem> {
-        val posted = runCatching {
-            val page = client.submitForm(
+        val posted = requestResult {
+            val resp = client.submitForm(
                 api("news", "xtgl/index_cxNews.html"),
                 Parameters.build {
                     append("localeKey", "zh_CN")
@@ -729,30 +849,32 @@ class JwxtClient(
                 header(HttpHeaders.UserAgent, QINGKE_UA)
                 header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
                 header("X-Requested-With", "XMLHttpRequest")
-            }.bodyAsText()
-            requireSession(page)
+            }
+            val page = resp.bodyAsText()
+            requireSession(resp, page)
             parseNewsList(page)
-        }.getOrDefault(emptyList())
-        val page = client.get(api("news", "xtgl/index_cxNews.html")) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        }.onFailure { if (it is JwxtNeedFirstLogin || isSessionLost(it.message.orEmpty())) throw it }
+            .getOrDefault(emptyList())
+        val resp = getPage(api("news", "xtgl/index_cxNews.html")) {
             header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
             header("X-Requested-With", "XMLHttpRequest")
             parameter("localeKey", "zh_CN")
             parameter("gnmkdm", "index")
             parameter("limit", "200")
-        }.bodyAsText()
-        requireSession(page)
+        }
+        val page = resp.bodyAsText()
+        requireSession(resp, page)
         return mergeNoticeLists(posted, parseNewsList(page))
     }
 
     private suspend fun fetchNewsMorePage(): List<NoticeItem> {
-        val page = client.get(api("newsMore", "xtgl/xwck_cxMoreXwList.html")) {
-            header(HttpHeaders.UserAgent, QINGKE_UA)
+        val resp = getPage(api("newsMore", "xtgl/xwck_cxMoreXwList.html")) {
             header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html?jsdm=xs")
             parameter("localeKey", "zh_CN")
             parameter("gnmkdm", "index")
-        }.bodyAsText()
-        requireSession(page)
+        }
+        val page = resp.bodyAsText()
+        requireSession(resp, page)
         return parseNewsList(page)
     }
 
@@ -765,7 +887,7 @@ class JwxtClient(
             "$BASE/xwck/xwck_cxMoreXwList.html?doType=query",
         ).distinct()
         for (path in candidates) {
-            val text = runCatching {
+            val text = requestResult {
                 postQuery(
                     path,
                     mapOf(
@@ -774,6 +896,8 @@ class JwxtClient(
                         "queryModel.showCount" to "200",
                     ),
                 )
+            }.onFailure { err ->
+                if (err is JwxtNeedFirstLogin || isSessionLost(err.message.orEmpty())) throw err
             }.getOrNull() ?: continue
             val items = parseNewsJson(text)
             if (items.isNotEmpty()) return items
@@ -812,11 +936,14 @@ class JwxtClient(
             append("queryModel.sortOrder", sortOrder)
             append("time", "0")
         }
-        return client.submitForm(url, params) {
+        val resp = client.submitForm(url, params) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header("X-Requested-With", "XMLHttpRequest")
             header(HttpHeaders.Referrer, "$BASE/xtgl/index_initMenu.html")
-        }.bodyAsText()
+        }
+        val body = resp.bodyAsText()
+        requireSession(resp, body)
+        return body
     }
 
     private fun requireJsonObject(text: String, emptyHint: String): JsonObject {
@@ -909,6 +1036,29 @@ private fun teacherFromJsxx(raw: String): String {
     }
 }
 
+private fun requireSession(resp: HttpResponse, text: String) {
+    val status = resp.status.value
+    val loc = resp.headers[HttpHeaders.Location].orEmpty()
+    val url = resp.request.url.toString()
+    if (isPasswordChangeUrl(loc) || isPasswordChangePage(text, url)) {
+        throw JwxtNeedFirstLogin()
+    }
+    // 正方 V9 Ajax 会话超时固定返回 HTTP 901 + 空正文；必须先于 5xx 检查拦截。
+    if (status == 901 || status == 401) {
+        error(SESSION_LOST_HINT)
+    }
+    if (status in 500..599) {
+        throw ServerUnavailableException("教务服务器暂时不可用（HTTP $status），请稍后再试")
+    }
+    if (status in 300..399 && (loc.isBlank() || isJwxtAuthRedirect(loc))) {
+        error(SESSION_LOST_HINT)
+    }
+    if (isJwxtAuthRedirect(url)) {
+        error(SESSION_LOST_HINT)
+    }
+    requireSession(text)
+}
+
 private fun requireSession(text: String) {
     val body = text.trim()
     if (body.contains("用户登录") && (body.contains("name=\"yhm\"") || body.contains("name='yhm'"))) {
@@ -917,7 +1067,36 @@ private fun requireSession(text: String) {
     // 正方 ajax 会话失效回 JSON，不含登录表单，之前会当空列表吞掉。
     // 只看 JSON 体：正常 HTML 页自带超时跳转脚本也含登录字样，不能碰。
     // 关键词走统一的 isSessionLost，和各端重登判断保持一致。
-    if (body.startsWith("{") && isSessionLost(body)) error(SESSION_LOST_HINT)
+    if (body.startsWith("{") && (isSessionLost(body) || isJwxtJsonSessionLost(body))) error(SESSION_LOST_HINT)
+}
+
+internal fun isJwxtJsonSessionLost(body: String): Boolean {
+    val compact = body.replace(" ", "").lowercase()
+    return compact.contains("\"status\":\"timeout\"") ||
+        compact.contains("\"code\":901") ||
+        compact.contains("\"code\":\"901\"") ||
+        body.contains("未登录") ||
+        body.contains("尚未登录") ||
+        body.contains("请先登录")
+}
+
+internal fun jwxtLoginRequiresCaptcha(html: String): Boolean {
+    val flag = htmlInputValueFlexible(html, "dlsfbxyzm")
+    if (flag == "1" || flag.equals("true", ignoreCase = true)) return true
+    val yzmTag = Regex("""<input\b[^>]*\b(?:name|id)\s*=\s*["']?yzm["']?[^>]*>""", RegexOption.IGNORE_CASE)
+        .find(html)?.value ?: return false
+    return !yzmTag.contains("type=\"hidden\"", ignoreCase = true) &&
+        !yzmTag.contains("type='hidden'", ignoreCase = true)
+}
+
+private fun htmlInputValueFlexible(html: String, id: String): String {
+    val tag = Regex(
+        """<input\b[^>]*\b(?:id|name)\s*=\s*["']?${Regex.escape(id)}["']?[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    ).find(html)?.value ?: return ""
+    val m = Regex("""\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+))""", RegexOption.IGNORE_CASE)
+        .find(tag) ?: return ""
+    return (m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }).trim()
 }
 
 private fun htmlInputValue(html: String, id: String): String {

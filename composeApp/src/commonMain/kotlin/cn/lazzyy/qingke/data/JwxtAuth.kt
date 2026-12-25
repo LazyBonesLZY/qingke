@@ -1,5 +1,7 @@
 package cn.lazzyy.qingke.data
 
+import io.ktor.http.Url
+
 /** 所有教务/门户请求统一用这个 UA。一卡通那边另有微信 UA。 */
 const val QINGKE_UA =
     "Mozilla/5.0 (Linux; Android 15; Qingke) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
@@ -129,3 +131,32 @@ internal fun loginFormTip(body: String): String =
 
 internal fun isLoginForm(body: String): Boolean =
     body.contains("用户登录") && (body.contains("name=\"yhm\"") || body.contains("name='yhm'"))
+
+internal fun isJwxtAuthRedirect(url: String): Boolean {
+    val u = url.trim().lowercase()
+    if (u.isEmpty()) return false
+    return u.contains("login_slogin") ||
+        u.contains("lyuapserver/login") ||
+        u.contains("/cas/login") ||
+        u.contains("/sso/lyiotlogin") ||
+        u.contains("sso.gzus.edu.cn")
+}
+
+/**
+ * 反代 TLS 终止（如广软 Tengine/nginx -> 后端 80 Tomcat）常对 HTTPS 请求返回同域 `http://` 302。
+ * Ktor 默认 `allowHttpsDowngrade = false` 不会跟随，而 Android 禁止明文流量也会拦截；
+ * 对同域或 `*.gzus.edu.cn` 的默认 80 端口降级跳转升级为 HTTPS（绝不影响需要明文跳转的 `jw.gzist.edu.cn`）。
+ */
+internal fun upgradeHttpsRedirect(from: String, location: String): String? {
+    val fromUrl = runCatching { Url(from) }.getOrNull() ?: return null
+    if (!fromUrl.protocol.name.equals("https", ignoreCase = true)) return null
+    val resolved = resolveRedirect(from, location)
+    val target = runCatching { Url(resolved) }.getOrNull() ?: return null
+    if (!target.protocol.name.equals("http", ignoreCase = true)) return null
+    val targetHost = target.host.lowercase()
+    val sameHost = targetHost == fromUrl.host.lowercase()
+    val isGzusHost = targetHost == "gzus.edu.cn" || targetHost.endsWith(".gzus.edu.cn")
+    if (!sameHost && !isGzusHost) return null
+    if (target.specifiedPort != 0 && target.specifiedPort != 80) return null
+    return resolved.replaceFirst("http://", "https://", ignoreCase = true)
+}

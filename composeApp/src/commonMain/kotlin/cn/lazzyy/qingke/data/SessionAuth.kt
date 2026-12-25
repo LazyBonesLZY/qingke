@@ -38,3 +38,18 @@ fun isSessionLost(message: String): Boolean {
         "重新登录",
     ).any { message.contains(it) }
 }
+
+/** 联奕 CAS 在 TGT 过期/不存在时常返回 HTTP 500 + 正文 `TGT :TGT-xxx已失效`。 */
+internal fun isCasTgtInvalidText(body: String): Boolean {
+    val text = body.trim()
+    if (text.isEmpty()) return false
+    if (isSessionLost(text)) return true
+    val upper = text.uppercase()
+    if (upper.contains("TGT") && listOf("已失效", "失效", "过期", "不存在", "无效", "EXPIRED", "INVALID", "NOT FOUND").any { upper.contains(it) }) {
+        return true
+    }
+    if (text.contains("票据") && listOf("已失效", "失效", "过期", "无效").any { text.contains(it) }) {
+        return true
+    }
+    return false
+}

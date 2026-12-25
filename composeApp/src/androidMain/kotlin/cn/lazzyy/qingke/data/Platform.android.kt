@@ -169,10 +169,16 @@ internal actual fun decodePngGray(bytes: ByteArray): GrayPng? {
 
 private const val RELOGIN_FILE = "qingke-relogin.bin"
 private const val RELOGIN_ALIAS = "qingke_relogin"
+private val reloginLock = Any()
 
-private fun reloginKey(): SecretKey? = runCatching {
+private fun reloginKey(recreate: Boolean = false): SecretKey? = runCatching {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getEntry(RELOGIN_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return it }
+    if (recreate && store.containsAlias(RELOGIN_ALIAS)) {
+        store.deleteEntry(RELOGIN_ALIAS)
+    }
+    if (!recreate) {
+        (store.getEntry(RELOGIN_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return it }
+    }
     val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
     generator.init(
         KeyGenParameterSpec.Builder(
@@ -190,22 +196,36 @@ private fun reloginKey(): SecretKey? = runCatching {
 internal actual fun saveReloginSecret(studentId: String, password: String) {
     val id = studentId.trim()
     if (id.isBlank() || password.isEmpty()) return
-    val key = reloginKey() ?: return
-    ignoreRequestFailure {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
-        File(QingkeApp.app.filesDir, RELOGIN_FILE).writeBytes(packed)
+    synchronized(reloginLock) {
+        val payload = "$id\n$password".toByteArray(Charsets.UTF_8)
+        for (recreate in listOf(false, true)) {
+            val key = reloginKey(recreate = recreate) ?: continue
+            val saved = runCatching {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key)
+                val packed = cipher.iv + cipher.doFinal(payload)
+                val atomic = AtomicFile(File(QingkeApp.app.filesDir, RELOGIN_FILE))
+                val output = atomic.startWrite()
+                try {
+                    output.write(packed)
+                    atomic.finishWrite(output)
+                } catch (error: Throwable) {
+                    atomic.failWrite(output)
+                    throw error
+                }
+            }.isSuccess
+            if (saved) return
+        }
     }
 }
 
-internal actual fun loadReloginSecret(): Pair<String, String>? {
+internal actual fun loadReloginSecret(): Pair<String, String>? = synchronized(reloginLock) {
     val file = File(QingkeApp.app.filesDir, RELOGIN_FILE)
-    if (!file.exists()) return null
-    val key = reloginKey() ?: return null
-    val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
-    if (raw.size <= 12) return null
-    return runCatching {
+    if (!file.exists()) return@synchronized null
+    val key = reloginKey() ?: return@synchronized null
+    val raw = runCatching { AtomicFile(file).readFully() }.getOrNull() ?: return@synchronized null
+    if (raw.size <= 28) return@synchronized null
+    runCatching {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw.copyOfRange(0, 12)))
         val text = cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8)
@@ -215,10 +235,12 @@ internal actual fun loadReloginSecret(): Pair<String, String>? {
 }
 
 internal actual fun clearReloginSecret() {
-    File(QingkeApp.app.filesDir, RELOGIN_FILE).delete()
-    ignoreRequestFailure {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (store.containsAlias(RELOGIN_ALIAS)) store.deleteEntry(RELOGIN_ALIAS)
+    synchronized(reloginLock) {
+        AtomicFile(File(QingkeApp.app.filesDir, RELOGIN_FILE)).delete()
+        ignoreRequestFailure {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (store.containsAlias(RELOGIN_ALIAS)) store.deleteEntry(RELOGIN_ALIAS)
+        }
     }
 }
 

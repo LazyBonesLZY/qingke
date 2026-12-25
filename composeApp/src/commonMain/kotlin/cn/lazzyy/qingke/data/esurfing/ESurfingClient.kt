@@ -594,7 +594,7 @@ class ESurfingClient(
         val errCode = resp.firstHeader("Error-Code").orEmpty().trim()
         val subError = resp.firstHeader("Sub-Error").orEmpty().trim()
         if (subError in transientHeartbeatErrorCodes) return true
-        if (subError.isEmpty() && errCode in transientHeartbeatErrorCodes) return true
+        if ((subError.isEmpty() || subError == "0") && errCode in transientHeartbeatErrorCodes) return true
         if (resp.statusCode == 200 && resp.body.isEmpty() && !hasServerError(resp)) return true
         return false
     }

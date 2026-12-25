@@ -345,9 +345,10 @@ class ESurfingTest {
             ESurfingHttpResponse(statusCode = 429),
             ESurfingHttpResponse(statusCode = 200, body = ByteArray(0)),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("101")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("105"), "Sub-Error" to listOf("0")), body = "x".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("109")), body = "x".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("301")), body = "x".encodeToByteArray()),
-            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("302")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("302"), "Sub-Error" to listOf("0")), body = "x".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("303")), body = "x".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Sub-Error" to listOf("13003000")), body = "x".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Sub-Error" to listOf("13005000")), body = "x".encodeToByteArray()),
@@ -359,6 +360,7 @@ class ESurfingTest {
 
         val rejectionResponses = listOf(
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("401")), body = "kicked".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("105"), "Sub-Error" to listOf("13012000")), body = "badpwd".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("315")), body = "kicked".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("140200")), body = "expired".encodeToByteArray()),
             ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("20010009")), body = "offline".encodeToByteArray()),

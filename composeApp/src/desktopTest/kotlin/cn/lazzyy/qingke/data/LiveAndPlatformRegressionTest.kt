@@ -121,6 +121,21 @@ class LiveAndPlatformRegressionTest {
         assertNotNull(unscaled)
         assertEquals(320, unscaled.width)
         assertEquals(240, unscaled.height)
+
+        // 边界回归：2049×1500 与 2050×1500（常见 4098/4100 相册图降采样 2× 后）不得因 0.999 浮点容差跳过缩放。
+        for (edgeW in listOf(2049, 2050)) {
+            val edgePng = encodeSolidPng(edgeW, 1500)
+            val scaledEdge = decodeDownsampledDesktopImage(edgePng, maxSide = 2048, maxPixels = 4_194_304L)
+            assertNotNull(scaledEdge)
+            assertEquals(2048, scaledEdge.width, "Expected $edgeW×1500 scaled to width 2048")
+            assertTrue(scaledEdge.height <= 1500)
+            assertTrue(scaledEdge.width.toLong() * scaledEdge.height.toLong() <= 4_194_304L)
+        }
+
+        // 核验 Android 端同样采用精确阈值判定，不再使用 0.999 容差误拒 2049..2050px 合法图。
+        val androidUiSrc = File(repoRoot(), "composeApp/src/androidMain/kotlin/cn/lazzyy/qingke/PlatformUi.android.kt").readText()
+        assertTrue(androidUiSrc.contains("val needsScale = maxOf(w, h) > maxSide || pixels > maxPixels"))
+        assertFalse(androidUiSrc.contains("0.999"))
     }
 
     @Test

@@ -41,6 +41,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -272,11 +273,8 @@ private fun finalizeBoundedBitmap(
         decoded.recycle()
         return null
     }
-    val scaleBySide = if (maxOf(w, h) > maxSide) maxSide.toFloat() / maxOf(w, h).toFloat() else 1f
     val pixels = w.toLong() * h.toLong()
-    val scaleByPixels = if (pixels > maxPixels) sqrt(maxPixels.toDouble() / pixels.toDouble()).toFloat() else 1f
-    val scale = minOf(scaleBySide, scaleByPixels, 1f)
-    val needsScale = scale < 0.999f
+    val needsScale = maxOf(w, h) > maxSide || pixels > maxPixels
     val needsTransform = orientation != ExifInterface.ORIENTATION_NORMAL &&
         orientation != ExifInterface.ORIENTATION_UNDEFINED
     if (!needsScale && !needsTransform) {
@@ -284,8 +282,28 @@ private fun finalizeBoundedBitmap(
         decoded.recycle()
         return null
     }
+    var working = decoded
+    if (needsScale) {
+        val scaleBySide = if (maxOf(w, h) > maxSide) maxSide.toDouble() / maxOf(w, h).toDouble() else 1.0
+        val scaleByPixels = if (pixels > maxPixels) sqrt(maxPixels.toDouble() / pixels.toDouble()) else 1.0
+        val scale = minOf(scaleBySide, scaleByPixels, 1.0)
+        val targetW = floor(w * scale).toInt().coerceIn(1, maxSide)
+        val targetH = floor(h * scale).toInt().coerceIn(1, maxSide)
+        val scaled = try {
+            Bitmap.createScaledBitmap(working, targetW, targetH, true)
+        } catch (_: Throwable) {
+            working.recycle()
+            return null
+        }
+        if (scaled !== working) working.recycle()
+        working = scaled
+    }
+    if (!needsTransform) {
+        if (isSafeHardwareBitmap(working)) return working
+        working.recycle()
+        return null
+    }
     val matrix = Matrix().apply {
-        if (needsScale) postScale(scale, scale)
         when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
             ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
@@ -297,8 +315,8 @@ private fun finalizeBoundedBitmap(
         }
     }
     return try {
-        val transformed = Bitmap.createBitmap(decoded, 0, 0, w, h, matrix, true)
-        if (transformed !== decoded) decoded.recycle()
+        val transformed = Bitmap.createBitmap(working, 0, 0, working.width, working.height, matrix, true)
+        if (transformed !== working) working.recycle()
         if (isSafeHardwareBitmap(transformed)) {
             transformed
         } else {
@@ -306,10 +324,10 @@ private fun finalizeBoundedBitmap(
             null
         }
     } catch (_: Throwable) {
-        if (isSafeHardwareBitmap(decoded)) {
-            decoded
+        if (isSafeHardwareBitmap(working)) {
+            working
         } else {
-            decoded.recycle()
+            working.recycle()
             null
         }
     }
@@ -423,14 +441,13 @@ private fun wallpaperBitmap(context: android.content.Context): Bitmap? {
         WallpaperManager::class.java.getMethod("getBitmap").invoke(manager) as? Bitmap
     }.getOrNull() ?: return null
     if (isSafeHardwareBitmap(raw)) return raw
-    val max = MAX_BITMAP_SIDE.toFloat()
     val scale = minOf(
-        max / maxOf(raw.width, raw.height).coerceAtLeast(1),
-        sqrt(MAX_BITMAP_PIXELS.toDouble() / (raw.width.toLong() * raw.height.toLong()).coerceAtLeast(1L)).toFloat(),
-        1f,
+        MAX_BITMAP_SIDE.toDouble() / maxOf(raw.width, raw.height).coerceAtLeast(1).toDouble(),
+        sqrt(MAX_BITMAP_PIXELS.toDouble() / (raw.width.toLong() * raw.height.toLong()).coerceAtLeast(1L).toDouble()),
+        1.0,
     )
-    val dw = (raw.width * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
-    val dh = (raw.height * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
+    val dw = floor(raw.width * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
+    val dh = floor(raw.height * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
     return runCatching { Bitmap.createScaledBitmap(raw, dw, dh, true) }.getOrNull()
 }
 
@@ -438,13 +455,12 @@ private fun drawableToBitmap(drawable: android.graphics.drawable.Drawable): Bitm
     val w = drawable.intrinsicWidth.coerceAtLeast(1)
     val h = drawable.intrinsicHeight.coerceAtLeast(1)
     if (w <= 1 && h <= 1) return null
-    val max = MAX_BITMAP_SIDE.toFloat()
-    val scaleBySide = if (w > max || h > max) (max / maxOf(w, h)) else 1f
+    val scaleBySide = if (maxOf(w, h) > MAX_BITMAP_SIDE) MAX_BITMAP_SIDE.toDouble() / maxOf(w, h).toDouble() else 1.0
     val pixels = w.toLong() * h.toLong()
-    val scaleByPixels = if (pixels > MAX_BITMAP_PIXELS) sqrt(MAX_BITMAP_PIXELS.toDouble() / pixels.toDouble()).toFloat() else 1f
-    val scale = minOf(scaleBySide, scaleByPixels, 1f)
-    val dw = (w * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
-    val dh = (h * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
+    val scaleByPixels = if (pixels > MAX_BITMAP_PIXELS) sqrt(MAX_BITMAP_PIXELS.toDouble() / pixels.toDouble()) else 1.0
+    val scale = minOf(scaleBySide, scaleByPixels, 1.0)
+    val dw = floor(w * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
+    val dh = floor(h * scale).toInt().coerceIn(1, MAX_BITMAP_SIDE)
     val bitmap = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     drawable.setBounds(0, 0, dw, dh)

@@ -14,6 +14,7 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
+import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,15 +72,16 @@ internal fun decodeDownsampledDesktopImage(
         if (w <= 0 || h <= 0) return null
         val limitSide = maxSide.coerceAtLeast(1)
         val limitPixels = maxPixels.coerceAtLeast(1L)
-        val scaleBySide = if (maxOf(w, h) > limitSide) limitSide.toDouble() / maxOf(w, h).toDouble() else 1.0
         val pixels = w.toLong() * h.toLong()
-        val scaleByPixels = if (pixels > limitPixels) sqrt(limitPixels.toDouble() / pixels.toDouble()) else 1.0
-        val scale = minOf(scaleBySide, scaleByPixels, 1.0)
-        if (scale >= 0.999) {
+        val needsScale = maxOf(w, h) > limitSide || pixels > limitPixels
+        if (!needsScale) {
             return src.toComposeImageBitmap()
         }
-        val targetW = (w * scale).toInt().coerceIn(1, limitSide)
-        val targetH = (h * scale).toInt().coerceIn(1, limitSide)
+        val scaleBySide = if (maxOf(w, h) > limitSide) limitSide.toDouble() / maxOf(w, h).toDouble() else 1.0
+        val scaleByPixels = if (pixels > limitPixels) sqrt(limitPixels.toDouble() / pixels.toDouble()) else 1.0
+        val scale = minOf(scaleBySide, scaleByPixels, 1.0)
+        val targetW = floor(w * scale).toInt().coerceIn(1, limitSide)
+        val targetH = floor(h * scale).toInt().coerceIn(1, limitSide)
         return Surface.makeRasterN32Premul(targetW, targetH).use { surface ->
             surface.canvas.drawImageRect(
                 src,

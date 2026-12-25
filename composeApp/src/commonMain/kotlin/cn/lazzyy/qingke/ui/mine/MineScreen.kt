@@ -104,6 +104,7 @@ import cn.lazzyy.qingke.ui.components.InfoCard
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
@@ -686,13 +687,20 @@ private fun LoggedOutMine(
     onOpenChangePassword: () -> Unit,
     onLogin: (String, String, String) -> Unit,
 ) {
-    val studentIdState = remember(school.id) { TextFieldState(snapshot.session.studentId) }
-    val passwordState = remember(school.id) { TextFieldState("") }
-    val captchaState = remember(school.id, captcha?.id) { TextFieldState("") }
+    val loginContextKey = remember(
+        school.id,
+        snapshot.settings.gzusLoginChannel,
+        snapshot.settings.customJwxt.origin,
+    ) {
+        "${school.id}|${snapshot.settings.gzusLoginChannel}|${snapshot.settings.customJwxt.origin.trim()}"
+    }
+    val studentIdState = remember(loginContextKey) { TextFieldState(snapshot.session.studentId) }
+    val passwordState = remember(loginContextKey) { TextFieldState("") }
+    val captchaState = remember(loginContextKey, captcha?.id) { TextFieldState("") }
     val studentId = studentIdState.text.toString().trim()
     val password = passwordState.text.toString()
     val captchaCode = captchaState.text.toString().trim()
-    var visible by remember { mutableStateOf(false) }
+    var visible by remember(loginContextKey) { mutableStateOf(false) }
     val captchaBitmap = remember(captcha?.id, captcha?.bytes?.size) {
         captcha?.bytes?.let { runCatching { decodeImageBytes(it) }.getOrNull() }
     }
@@ -834,6 +842,7 @@ private fun LoggedOutMine(
             modifier = Modifier.padding(FieldNotePadding),
         )
     }
+    val tabActive = LocalQingkeTabActive.current
     Spacer(Modifier.height(Space.l))
     QingkeButton(
         onClick = { onLogin(studentId, password, captchaCode) },
@@ -842,7 +851,7 @@ private fun LoggedOutMine(
         modifier = fieldModifier,
         minHeight = PrimaryButtonHeight,
     ) {
-        if (busy) {
+        if (busy && tabActive) {
             QingkeLoadingIndicator(color = LocalContentColor.current)
             Spacer(Modifier.width(Space.s))
         }
@@ -1411,7 +1420,9 @@ private fun DeveloperBlock(
     onSave: (CustomJwxt, Boolean) -> Unit,
 ) {
     val saved = snapshot.settings.customJwxt
-    var expanded by remember { mutableStateOf(snapshot.settings.schoolId == School.Custom.id) }
+    var expanded by remember(snapshot.settings.schoolId) {
+        mutableStateOf(snapshot.settings.schoolId == School.Custom.id)
+    }
     val nameState = remember(saved) { TextFieldState(saved.name) }
     var kind by remember(saved) { mutableStateOf(saved.normalizedKind()) }
     val originState = remember(saved) { TextFieldState(saved.origin) }
@@ -1839,6 +1850,7 @@ private fun AccountHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val tabActive = LocalQingkeTabActive.current
                 QingkeButton(
                     onClick = onSync,
                     enabled = !busy,
@@ -1848,7 +1860,7 @@ private fun AccountHeader(
                     cornerRadius = 16.dp,
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    if (busy) {
+                    if (busy && tabActive) {
                         QingkeLoadingIndicator(size = 13.dp, color = LocalContentColor.current)
                     } else {
                         Icon(

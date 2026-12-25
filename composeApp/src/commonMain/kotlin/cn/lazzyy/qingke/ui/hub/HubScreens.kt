@@ -7,16 +7,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -470,19 +470,23 @@ private fun NoticeTableView(table: NoticePart.Table) {
     val line = Tone.divider()
     val tableShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     val cellWidth = if (columns <= 3) null else 104.dp
-    // 外框圆角裁切放在横向滚动之外，滚动时边框不跟着跑。
-    Column(
+    // 外框圆角裁切放在横向滚动之外，滚动时边框不跟着跑；≥4 列统一固定等宽列，确保表头与各行竖线对齐。
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(tableShape)
             .border(0.5.dp, line, tableShape)
             .then(if (cellWidth != null) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
     ) {
-        if (header != null) {
-            NoticeTableRow(header, columns, cellWidth, header = true, line = line)
-        }
-        table.rows.forEach { row ->
-            NoticeTableRow(row, columns, cellWidth, header = false, line = line)
+        Column(
+            modifier = if (cellWidth != null) Modifier.width(cellWidth * columns) else Modifier.fillMaxWidth(),
+        ) {
+            if (header != null) {
+                NoticeTableRow(header, columns, cellWidth, header = true, line = line)
+            }
+            table.rows.forEach { row ->
+                NoticeTableRow(row, columns, cellWidth, header = false, line = line)
+            }
         }
     }
 }
@@ -498,19 +502,24 @@ private fun NoticeTableRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .then(if (header) Modifier.background(line.copy(alpha = 0.18f)) else Modifier),
     ) {
         repeat(columns) { index ->
-            Text(
-                text = cells.getOrElse(index) { "" },
+            Box(
                 modifier = Modifier
-                    .then(if (cellWidth != null) Modifier.widthIn(min = cellWidth) else Modifier.weight(1f))
+                    .then(if (cellWidth != null) Modifier.width(cellWidth) else Modifier.weight(1f))
+                    .fillMaxHeight()
                     .border(0.5.dp, line)
                     .padding(Space.s),
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (header) FontWeight.Medium else FontWeight.Normal,
-                color = MiuixTheme.colorScheme.onBackground,
-            )
+            ) {
+                Text(
+                    text = cells.getOrElse(index) { "" },
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = if (header) FontWeight.Medium else FontWeight.Normal,
+                    color = MiuixTheme.colorScheme.onBackground,
+                )
+            }
         }
     }
 }

@@ -14,17 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,8 +65,16 @@ fun CourseSearchScreen(
     nav: QingkeNavigator,
     contentPadding: PaddingValues,
 ) {
-    val queryState = rememberTextFieldState()
+    val queryState = rememberSaveable(saver = TextFieldState.Saver) { TextFieldState() }
     val query = queryState.text.toString().trim()
+    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    var lastQuery by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query != lastQuery) {
+            lastQuery = query
+            listState.scrollToItem(0)
+        }
+    }
     val settings = snapshot.settings
     val index = remember(snapshot.slots, settings.customSlots, settings.courseAliases, settings.roomAliases, settings.courseNotes) {
         CourseSearchIndex(snapshot)
@@ -105,8 +117,7 @@ fun CourseSearchScreen(
             )
         } else {
             QingkeSectionTitle(text = if (query.isEmpty()) "全部课程 · ${hits.size} 门" else "匹配结果 · ${hits.size} 门")
-            // 换关键词从首项开始，打开详情返回时保留原来的滚动位置。
-            val listState = key(query) { rememberLazyListState() }
+            // 换关键词从首项开始，打开详情返回时由 SaveableStateHolder 恢复原来的滚动位置。
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = Inset.page, end = Inset.page, bottom = Space.xl),

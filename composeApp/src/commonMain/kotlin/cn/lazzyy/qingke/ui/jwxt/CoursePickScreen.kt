@@ -1,9 +1,7 @@
 package cn.lazzyy.qingke.ui.jwxt
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,24 +11,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.QingkeBackHandler
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.CoursePickOffer
 import cn.lazzyy.qingke.data.CoursePickScope
@@ -56,12 +58,16 @@ import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.adaptive.QingkeButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeTabRow
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import cn.lazzyy.qingke.ui.components.QingkeCard
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.datetime.Clock
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -69,6 +75,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 整宽表单按钮的高度；卡片内并排的小按钮用 [CompactButtonHeight]。 */
 private val FormButtonHeight = 44.dp
 private val CompactButtonHeight = 40.dp
+private const val OfferChunkSize = 6
 
 @Composable
 fun CoursePickScreen(
@@ -105,6 +112,7 @@ fun CoursePickScreen(
     var scopeIndex by remember(scopes.joinToString { it.id }) { mutableIntStateOf(0) }
     var openedId by remember { mutableStateOf("") }
     var clockTaskId by remember { mutableStateOf<String?>(null) }
+    var pendingSchedule by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val dateState = remember(now.date) { TextFieldState(now.date.toString()) }
     val timeState = remember {
         TextFieldState(
@@ -115,229 +123,319 @@ fun CoursePickScreen(
     var confirmPick by remember { mutableStateOf<Pair<CoursePickOffer, CoursePickSection>?>(null) }
     var confirmRun by remember { mutableStateOf<CoursePickTask?>(null) }
     val scope = scopes.getOrNull(scopeIndex.coerceIn(0, (scopes.size - 1).coerceAtLeast(0)))
-    LaunchedEffect(snapshot.session.loggedIn, school.supportsCoursePick) {
-        if (snapshot.session.loggedIn && school.supportsCoursePick) onLoadScopes()
+
+    val pickIdentity = remember(
+        snapshot.session.loggedIn,
+        school.supportsCoursePick,
+        snapshot.settings.schoolId,
+        snapshot.session.studentId,
+    ) {
+        "${snapshot.session.loggedIn}|${school.supportsCoursePick}|${snapshot.settings.schoolId}|${snapshot.session.studentId}"
     }
-    LaunchedEffect(scope?.id) {
-        val current = scope ?: return@LaunchedEffect
-        appliedQuery = query.trim()
-        onSearch(current, appliedQuery)
-        openedId = ""
+    // 先完成轮次拉取（scopesBusy 结束且轮次稳定）再触发 onSearch，避免并发时 onLoadScopes 晚到清空刚拉回的「已选」。
+    var scopesSyncPending by remember(pickIdentity) {
+        mutableStateOf(snapshot.session.loggedIn && school.supportsCoursePick)
+    }
+    var sawScopesBusy by remember(pickIdentity) { mutableStateOf(false) }
+    var scopesEpoch by remember(pickIdentity) { mutableIntStateOf(0) }
+    var lastAutoSearchKey by remember(pickIdentity) { mutableStateOf<Pair<Int, CoursePickScope>?>(null) }
+    val currentError by rememberUpdatedState(error)
+    val requestLoadScopes = {
+        scopesSyncPending = true
+        sawScopesBusy = scopesBusy
+        onLoadScopes()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(bottom = Space.xl),
+    LaunchedEffect(pickIdentity) {
+        if (snapshot.session.loggedIn && school.supportsCoursePick) {
+            requestLoadScopes()
+        }
+    }
+    LaunchedEffect(scopesSyncPending, scopesBusy) {
+        if (!scopesSyncPending) return@LaunchedEffect
+        if (scopesBusy) {
+            sawScopesBusy = true
+            return@LaunchedEffect
+        }
+        if (sawScopesBusy) {
+            scopesSyncPending = false
+            sawScopesBusy = false
+            if (currentError.isNullOrBlank()) scopesEpoch++
+            return@LaunchedEffect
+        }
+        delay(150L)
+        scopesSyncPending = false
+        if (currentError.isNullOrBlank()) scopesEpoch++
+    }
+    LaunchedEffect(scope, scopesBusy, scopesSyncPending, scopesEpoch) {
+        if (scopesBusy || scopesSyncPending || scopesEpoch == 0) return@LaunchedEffect
+        val current = scope ?: return@LaunchedEffect
+        val searchKey = scopesEpoch to current
+        if (lastAutoSearchKey == searchKey) return@LaunchedEffect
+        lastAutoSearchKey = searchKey
+        appliedQuery = query.trim()
+        openedId = ""
+        onSearch(current, appliedQuery)
+    }
+    LaunchedEffect(queue, pendingSchedule) {
+        val (taskId, expectedFireAt) = pendingSchedule ?: return@LaunchedEffect
+        val matched = queue.any { it.id == taskId && it.fireAt == expectedFireAt && it.status == "waiting" }
+        val missing = queue.none { it.id == taskId }
+        if (matched || missing) {
+            if (clockTaskId == taskId) clockTaskId = null
+            pendingSchedule = null
+        }
+    }
+    LaunchedEffect(dateState.text, timeState.text) {
+        pendingSchedule = null
+    }
+    QingkeBackHandler(enabled = clockTaskId != null || openedId.isNotBlank()) {
+        when {
+            clockTaskId != null -> {
+                clockTaskId = null
+                pendingSchedule = null
+            }
+            openedId.isNotBlank() -> openedId = ""
+        }
+    }
+
+    val toOfferRow = remember(onOpenSections) {
+        { offer: CoursePickOffer ->
+            val key = offerKey(offer)
+            ListRow(
+                title = offer.name,
+                summary = offer.brief(),
+                badge = if (offer.selected) "已选" else "",
+                tone = BadgeTone.Good,
+                onClick = {
+                    openedId = key
+                    onOpenSections(offer)
+                },
+            )
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
     ) {
-        Spacer(Modifier.height(Space.s))
-        Text(
-            "定时选课需保持应用在前台",
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.footnote1,
-        )
+        item(key = "lead", contentType = "lead") {
+            Spacer(Modifier.height(Space.s))
+            Text(
+                "定时选课需保持应用在前台",
+                modifier = Modifier.padding(horizontal = Inset.page),
+                color = Tone.muted(),
+                style = MiuixTheme.textStyles.footnote1,
+            )
+        }
         if (!school.supportsCoursePick) {
-            Spacer(Modifier.height(Space.m))
-            EmptyState(
-                title = "暂不支持选课",
-                detail = "${school.jwxtName}没有自主选课。",
-            )
+            item(key = "unsupported", contentType = "empty") {
+                Spacer(Modifier.height(Space.m))
+                EmptyState(
+                    title = "暂不支持选课",
+                    detail = "${school.jwxtName}没有自主选课。",
+                )
+            }
         } else if (!snapshot.session.loggedIn) {
-            Spacer(Modifier.height(Space.m))
-            EmptyState(
-                title = "还不能选课",
-                detail = "选课要先登录教务。",
-                actionText = "去登录",
-                onAction = { nav.goTab(TabDest.Mine) },
-            )
+            item(key = "logged-out", contentType = "empty") {
+                Spacer(Modifier.height(Space.m))
+                EmptyState(
+                    title = "还不能选课",
+                    detail = "选课要先登录教务。",
+                    actionText = "去登录",
+                    onAction = { nav.goTab(TabDest.Mine) },
+                )
+            }
         } else {
             if (!error.isNullOrBlank()) {
-                Spacer(Modifier.height(Space.m))
-                ErrorLine(error, Modifier.padding(horizontal = Inset.page))
+                item(key = "error", contentType = "error") {
+                    Spacer(Modifier.height(Space.m))
+                    ErrorLine(error, Modifier.padding(horizontal = Inset.page))
+                }
             }
             if (queue.isNotEmpty()) {
-                QingkeSectionTitle(text = "队列 ${queue.size}")
+                item(key = "queue-title", contentType = "section") {
+                    QingkeSectionTitle(text = "队列 ${queue.size}")
+                }
+                itemsIndexed(
+                    items = queue,
+                    key = { _, task -> "queue-${task.id}" },
+                    contentType = { _, _ -> "queue" },
+                ) { index, task ->
+                    if (index > 0) Spacer(Modifier.height(Space.s))
+                    QueueCard(
+                        task = task,
+                        busy = busy,
+                        editing = clockTaskId == task.id,
+                        dateState = dateState,
+                        timeState = timeState,
+                        modifier = Modifier.padding(horizontal = Inset.page),
+                        onToggleClock = {
+                            val opening = clockTaskId != task.id
+                            pendingSchedule = null
+                            clockTaskId = if (opening) task.id else null
+                            if (opening) {
+                                if (task.fireAt > 0L) {
+                                    val stamp = formatCoursePickWhen(task.fireAt)
+                                    if (stamp.contains(' ')) {
+                                        dateState.setTextAndPlaceCursorAtEnd(stamp.substringBefore(' '))
+                                        timeState.setTextAndPlaceCursorAtEnd(stamp.substringAfter(' '))
+                                    }
+                                } else {
+                                    val fresh = nowDateTime()
+                                    dateState.setTextAndPlaceCursorAtEnd(fresh.date.toString())
+                                    timeState.setTextAndPlaceCursorAtEnd(
+                                        listOf(fresh.hour, fresh.minute, fresh.second)
+                                            .joinToString(":") { it.toString().padStart(2, '0') },
+                                    )
+                                }
+                            }
+                        },
+                        onConfirmClock = { fireAt ->
+                            pendingSchedule = task.id to fireAt
+                            onSchedule(task.id, fireAt)
+                        },
+                        onRun = { confirmRun = task },
+                        onRemove = {
+                            if (clockTaskId == task.id) {
+                                clockTaskId = null
+                                pendingSchedule = null
+                            }
+                            onRemove(task.id)
+                        },
+                    )
+                }
+            }
+            if (picked.isNotEmpty()) {
+                lazyListGroup("picked", "已选 ${picked.size}", picked) { item ->
+                    ListRow(title = item.name, summary = item.brief())
+                }
+            }
+            item(key = "scopes", contentType = "scopes") {
+                QingkeSectionTitle(text = "选课轮次")
+                if (scopesBusy && scopes.isEmpty()) {
+                    LoadingCard("正在打开选课页")
+                } else if (scopes.isEmpty()) {
+                    // 错误原文已经在顶部红字里，这里只给出路，别把同一句话说两遍
+                    EmptyState(
+                        title = if (error.isNullOrBlank()) "教务没有打开自主选课" else "选课页没打开",
+                        detail = if (error.isNullOrBlank()) "等选课开放后再来看看。" else "网络或登录状态可能有问题，可以再试一次。",
+                        actionText = "重新打开选课页",
+                        onAction = requestLoadScopes,
+                    )
+                } else {
+                    QingkeTabRow(
+                        tabs = scopes.map { it.name.ifBlank { it.id } },
+                        selectedIndex = scopeIndex.coerceIn(0, scopes.lastIndex),
+                        onSelect = { scopeIndex = it },
+                        backdrop = LocalQingkeSurfaceBackdrop.current,
+                        modifier = Modifier.padding(horizontal = Inset.page),
+                    )
+                }
+            }
+            item(key = "search", contentType = "search") {
+                QingkeSectionTitle(text = "搜索")
                 Column(
                     modifier = Modifier.padding(horizontal = Inset.page),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
-                    queue.forEach { task ->
-                        QueueCard(
-                            task = task,
-                            busy = busy,
-                            editing = clockTaskId == task.id,
-                            dateState = dateState,
-                            timeState = timeState,
-                            onToggleClock = {
-                                val opening = clockTaskId != task.id
-                                clockTaskId = if (opening) task.id else null
-                                if (opening) {
-                                    if (task.fireAt > 0L) {
-                                        val stamp = formatCoursePickWhen(task.fireAt)
-                                        if (stamp.contains(' ')) {
-                                            dateState.setTextAndPlaceCursorAtEnd(stamp.substringBefore(' '))
-                                            timeState.setTextAndPlaceCursorAtEnd(stamp.substringAfter(' '))
-                                        }
-                                    } else {
-                                        val fresh = nowDateTime()
-                                        dateState.setTextAndPlaceCursorAtEnd(fresh.date.toString())
-                                        timeState.setTextAndPlaceCursorAtEnd(
-                                            listOf(fresh.hour, fresh.minute, fresh.second)
-                                                .joinToString(":") { it.toString().padStart(2, '0') },
-                                        )
-                                    }
-                                }
-                            },
-                            onConfirmClock = { fireAt ->
-                                onSchedule(task.id, fireAt)
-                                clockTaskId = null
-                            },
-                            onRun = { confirmRun = task },
-                            onRemove = {
-                                if (clockTaskId == task.id) clockTaskId = null
-                                onRemove(task.id)
-                            },
-                        )
-                    }
-                }
-            }
-            if (picked.isNotEmpty()) {
-                QingkeSectionTitle(text = "已选 ${picked.size}")
-                ListGroup(
-                    picked.map { item ->
-                        ListRow(title = item.name, summary = item.brief())
-                    },
-                )
-            }
-            QingkeSectionTitle(text = "选课轮次")
-            if (scopesBusy && scopes.isEmpty()) {
-                LoadingCard("正在打开选课页")
-            } else if (scopes.isEmpty()) {
-                // 错误原文已经在顶部红字里，这里只给出路，别把同一句话说两遍
-                EmptyState(
-                    title = if (error.isNullOrBlank()) "教务没有打开自主选课" else "选课页没打开",
-                    detail = if (error.isNullOrBlank()) "等选课开放后再来看看。" else "网络或登录状态可能有问题，可以再试一次。",
-                    actionText = "重新打开选课页",
-                    onAction = onLoadScopes,
-                )
-            } else {
-                QingkeTabRow(
-                    tabs = scopes.map { it.name.ifBlank { it.id } },
-                    selectedIndex = scopeIndex.coerceIn(0, scopes.lastIndex),
-                    onSelect = { scopeIndex = it },
-                    backdrop = LocalQingkeSurfaceBackdrop.current,
-                    modifier = Modifier.padding(horizontal = Inset.page),
-                )
-            }
-            QingkeSectionTitle(text = "搜索")
-            Column(
-                modifier = Modifier.padding(horizontal = Inset.page),
-                verticalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                QingkeTextField(
-                    state = queryState,
-                    label = "课程名或课号（留空查全部）",
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                QingkeButton(
-                    onClick = {
-                        scope?.let {
-                            openedId = ""
-                            appliedQuery = query.trim()
-                            onSearch(it, appliedQuery)
-                        }
-                    },
-                    enabled = !searchBusy && !scopesBusy && scope != null,
-                    primary = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    minHeight = FormButtonHeight,
-                ) {
-                    if (searchBusy) {
-                        QingkeLoadingIndicator(color = LocalContentColor.current)
-                        Spacer(Modifier.width(Space.s))
-                    }
-                    Text(if (searchBusy) "查询中" else "查询", color = LocalContentColor.current)
-                }
-            }
-            QingkeSectionTitle(text = if (offers.isEmpty()) "可选课程" else "可选 ${offers.size} 门")
-            if (searchBusy && offers.isEmpty()) {
-                LoadingCard("正在查询")
-            } else if (offers.isEmpty()) {
-                EmptyState(
-                    title = "没有找到课程",
-                    detail = "换个关键词，或等选课开放后再查。",
-                )
-            } else {
-                // 课程用分组列表；点开的那门拆出来单独一张卡，下面挂教学班和按钮
-                val shown = offers
-                val openedIndex = shown.indexOfFirst { offerKey(it) == openedId }
-                val toRow: (CoursePickOffer) -> ListRow = { offer ->
-                    val key = offerKey(offer)
-                    ListRow(
-                        title = offer.name,
-                        summary = offer.brief(),
-                        badge = if (offer.selected) "已选" else "",
-                        tone = BadgeTone.Good,
-                        onClick = {
-                            openedId = key
-                            onOpenSections(offer)
-                        },
+                    QingkeTextField(
+                        state = queryState,
+                        label = "课程名或课号（留空查全部）",
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                }
-                if (openedIndex < 0) {
-                    ListGroup(shown.map(toRow))
-                } else {
-                    val opened = shown[openedIndex]
-                    val before = shown.subList(0, openedIndex)
-                    val after = shown.subList(openedIndex + 1, shown.size)
-                    if (before.isNotEmpty()) {
-                        ListGroup(before.map(toRow))
-                        Spacer(Modifier.height(Space.s))
-                    }
-                    OfferPanel(
-                        offer = opened,
-                        sections = sections,
-                        sectionsBusy = sectionsBusy,
-                        error = error,
-                        busy = busy,
-                        queue = queue,
-                        onCollapse = { openedId = "" },
-                        onRetry = { onOpenSections(opened) },
-                        onSelectNow = { section -> confirmPick = opened to section },
-                        onQueue = { section -> onQueue(opened, section) },
-                    )
-                    if (after.isNotEmpty()) {
-                        Spacer(Modifier.height(Space.s))
-                        ListGroup(after.map(toRow))
-                    }
-                }
-                if (hasMore && scope != null) {
-                    Spacer(Modifier.height(Space.m))
                     QingkeButton(
-                        onClick = { onLoadMore(scope, appliedQuery) },
-                        enabled = !moreBusy && !searchBusy && query.trim() == appliedQuery,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                        minHeight = CompactButtonHeight,
+                        onClick = {
+                            scope?.let {
+                                openedId = ""
+                                appliedQuery = query.trim()
+                                lastAutoSearchKey = scopesEpoch to it
+                                onSearch(it, appliedQuery)
+                            }
+                        },
+                        enabled = !searchBusy && !scopesBusy && !scopesSyncPending && scope != null,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = FormButtonHeight,
                     ) {
-                        if (moreBusy) {
-                            QingkeLoadingIndicator()
+                        if (searchBusy) {
+                            QingkeLoadingIndicator(color = LocalContentColor.current)
                             Spacer(Modifier.width(Space.s))
                         }
-                        Text(
-                            when {
-                                moreBusy -> "正在加载"
-                                query.trim() != appliedQuery -> "先点击查询以更新结果"
-                                else -> "加载更多课程"
-                            },
-                            color = LocalContentColor.current,
-                        )
+                        Text(if (searchBusy) "查询中" else "查询", color = LocalContentColor.current)
                     }
                 }
             }
+            item(key = "offers-title", contentType = "section") {
+                QingkeSectionTitle(text = if (offers.isEmpty()) "可选课程" else "可选 ${offers.size} 门")
+            }
+            if ((searchBusy || scopesBusy || scopesSyncPending) && offers.isEmpty()) {
+                item(key = "offers-loading", contentType = "loading") {
+                    LoadingCard("正在查询")
+                }
+            } else if (offers.isEmpty()) {
+                item(key = "offers-empty", contentType = "empty") {
+                    EmptyState(
+                        title = "没有找到课程",
+                        detail = "换个关键词，或等选课开放后再查。",
+                    )
+                }
+            } else {
+                // 课程按分组懒加载；点开的那门拆出来单独一张卡，下面挂教学班和按钮
+                val openedIndex = offers.indexOfFirst { offerKey(it) == openedId }
+                if (openedIndex < 0) {
+                    lazyOfferChunks("offers", offers, leadingSpacer = false, toRow = toOfferRow)
+                } else {
+                    val opened = offers[openedIndex]
+                    val before = offers.subList(0, openedIndex)
+                    val after = offers.subList(openedIndex + 1, offers.size)
+                    lazyOfferChunks("offers-before", before, leadingSpacer = false, toRow = toOfferRow)
+                    item(key = "offer-opened", contentType = "offer-panel") {
+                        if (before.isNotEmpty()) Spacer(Modifier.height(Space.s))
+                        OfferPanel(
+                            offer = opened,
+                            sections = sections,
+                            sectionsBusy = sectionsBusy,
+                            error = error,
+                            busy = busy,
+                            queue = queue,
+                            onCollapse = { openedId = "" },
+                            onRetry = { onOpenSections(opened) },
+                            onSelectNow = { section -> confirmPick = opened to section },
+                            onQueue = { section -> onQueue(opened, section) },
+                        )
+                    }
+                    lazyOfferChunks("offers-after", after, leadingSpacer = true, toRow = toOfferRow)
+                }
+                if (hasMore && scope != null) {
+                    item(key = "load-more", contentType = "load-more") {
+                        Spacer(Modifier.height(Space.m))
+                        QingkeButton(
+                            onClick = { onLoadMore(scope, appliedQuery) },
+                            enabled = !moreBusy && !searchBusy && query.trim() == appliedQuery,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                            minHeight = CompactButtonHeight,
+                        ) {
+                            if (moreBusy) {
+                                QingkeLoadingIndicator()
+                                Spacer(Modifier.width(Space.s))
+                            }
+                            Text(
+                                when {
+                                    moreBusy -> "正在加载"
+                                    query.trim() != appliedQuery -> "先点击查询以更新结果"
+                                    else -> "加载更多课程"
+                                },
+                                color = LocalContentColor.current,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "bottom", contentType = "spacer") {
+            Spacer(Modifier.height(Space.xl))
         }
     }
 
@@ -531,6 +629,7 @@ private fun QueueCard(
     editing: Boolean,
     dateState: TextFieldState,
     timeState: TextFieldState,
+    modifier: Modifier = Modifier,
     onToggleClock: () -> Unit,
     onConfirmClock: (Long) -> Unit,
     onRun: () -> Unit,
@@ -547,7 +646,7 @@ private fun QueueCard(
         else -> muted
     }
     QingkeCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         insideMargin = Inset.card,
     ) {
         // Long course titles get full width; the status goes below rather than shrinking the title.
@@ -628,8 +727,15 @@ private fun QueueCard(
         }
         ExpandPanel(visible = editing) {
             Column(Modifier.fillMaxWidth()) {
+                var nowMillis by remember(editing) { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+                LaunchedEffect(editing) {
+                    if (!editing) return@LaunchedEffect
+                    while (isActive) {
+                        nowMillis = Clock.System.now().toEpochMilliseconds()
+                        delay(1_000L)
+                    }
+                }
                 val fireAt = parseCoursePickWhen(dateState.text.toString(), timeState.text.toString())
-                val nowMillis = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
                 val hint = when {
                     fireAt <= 0L -> "格式：2026-09-01 和 12:30:00"
                     fireAt <= nowMillis -> "时间已过"
@@ -663,7 +769,13 @@ private fun QueueCard(
                 )
                 Spacer(Modifier.height(Space.m))
                 QingkeButton(
-                    onClick = { onConfirmClock(fireAt) },
+                    onClick = {
+                        val freshNow = Clock.System.now().toEpochMilliseconds()
+                        nowMillis = freshNow
+                        if (fireAt > freshNow) {
+                            onConfirmClock(fireAt)
+                        }
+                    },
                     enabled = !busy && valid,
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -671,6 +783,28 @@ private fun QueueCard(
                 ) { Text("确认定时", color = LocalContentColor.current) }
             }
         }
+    }
+}
+
+private fun LazyListScope.lazyOfferChunks(
+    keyPrefix: String,
+    list: List<CoursePickOffer>,
+    leadingSpacer: Boolean,
+    toRow: (CoursePickOffer) -> ListRow,
+) {
+    if (list.isEmpty()) return
+    val count = (list.size + OfferChunkSize - 1) / OfferChunkSize
+    items(
+        count = count,
+        key = { index -> "$keyPrefix-$index" },
+        contentType = { "offer-chunk" },
+    ) { index ->
+        if (index > 0 || leadingSpacer) Spacer(Modifier.height(Space.s))
+        val start = index * OfferChunkSize
+        val visible = remember(list, start, toRow) {
+            list.subList(start, minOf(start + OfferChunkSize, list.size)).map(toRow)
+        }
+        ListGroup(visible)
     }
 }
 

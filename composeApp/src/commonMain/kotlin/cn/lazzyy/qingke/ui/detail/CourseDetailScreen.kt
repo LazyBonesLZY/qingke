@@ -234,14 +234,28 @@ fun CourseDetailScreen(
                 CourseColorPickerCard(
                     selectedHex = savedColor,
                     globalOverrideActive = settings.courseTintHex.isNotBlank(),
-                    onPick = { hex -> onSaveColor(courseKey, hex) },
+                    onPick = { hex ->
+                        if (hex.isBlank()) {
+                            clearKeysFor(courseKey, detail.courseName, settings.courseColors)
+                                .forEach { key -> onSaveColor(key, "") }
+                        } else {
+                            onSaveColor(courseKey, hex)
+                        }
+                    },
                 )
             }
         }
         if (onSaveNote != null && courseKey.isNotBlank()) {
             item(key = "note") {
                 QingkeSectionTitle(text = "课程备注")
-                CourseNoteCard(noteState, savedNote) { next -> onSaveNote(courseKey, next) }
+                CourseNoteCard(noteState, savedNote) { next ->
+                    if (next.isBlank()) {
+                        clearKeysFor(courseKey, detail.courseName, settings.courseNotes)
+                            .forEach { key -> onSaveNote(key, "") }
+                    } else {
+                        onSaveNote(courseKey, next)
+                    }
+                }
             }
         }
         item(key = "end") { Spacer(Modifier.height(Space.xl)) }
@@ -552,6 +566,16 @@ private fun CourseHeader(
         }
     }
 }
+
+/** 清除课程备注/配色时同时清理新键（courseKey）与历史按 courseName 存的旧键。 */
+private fun clearKeysFor(
+    courseKey: String,
+    courseName: String,
+    stored: Map<String, String>,
+): List<String> = buildList {
+    if (courseKey.isNotBlank() && courseKey in stored) add(courseKey)
+    if (courseName.isNotBlank() && courseName != courseKey && courseName in stored) add(courseName)
+}.ifEmpty { listOfNotNull(courseKey.takeIf { it.isNotBlank() }) }
 
 /** 分数着色和成绩页一致：90 以上 / 优秀标绿，不及格标红，其余正常色。 */
 @Composable

@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,11 +129,26 @@ fun GradesScreen(
     val loggedIn = snapshot.session.loggedIn
     val goLogin: () -> Unit = { nav.goTab(TabDest.Mine) }
 
-    val queryState = rememberTextFieldState()
-    var searching by remember(scored.isEmpty()) { mutableStateOf(false) }
+    val identityKey = remember(
+        snapshot.settings.schoolId,
+        snapshot.settings.gzusLoginChannel,
+        snapshot.settings.customJwxt.origin,
+        snapshot.session.studentId,
+        snapshot.session.loggedIn,
+    ) {
+        listOf(
+            snapshot.settings.schoolId,
+            snapshot.settings.gzusLoginChannel,
+            snapshot.settings.customJwxt.origin.trim(),
+            snapshot.session.studentId.trim(),
+            snapshot.session.loggedIn.toString(),
+        ).joinToString("|")
+    }
+    val queryState = rememberSaveable(identityKey, saver = TextFieldState.Saver) { TextFieldState() }
+    var searching by remember(identityKey, scored.isEmpty()) { mutableStateOf(false) }
     val active = LocalQingkeTabActive.current
     QingkeBackHandler(enabled = active && searching) { searching = false }
-    var termFilter by remember { mutableStateOf<GradeTermFilter>(GradeTermFilter.All) }
+    var termFilter by remember(identityKey) { mutableStateOf<GradeTermFilter>(GradeTermFilter.All) }
 
     val gradeWarning = snapshot.syncWarnings.firstOrNull { it.startsWith("成绩未更新") }
     val termRows = remember(courses, termGrades) {

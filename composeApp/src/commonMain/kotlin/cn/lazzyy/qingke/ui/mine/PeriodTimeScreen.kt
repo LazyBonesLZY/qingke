@@ -72,35 +72,51 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 打字中途的半截值不算完整：带冒号时分钟必须两位（"08:3" 会被 normalizeClock 读成 08:03，
- * 一提交就把输入框改写成 08:03，用户再也打不出 08:30）；不带冒号要 3～4 位数字。
+ * 一提交就把输入框改写成 08:03，用户再也打不出 08:30）；不带冒号必须满 4 位数字（如 0830、1030），
+ * 避免逐字键入 1030 到第 3 位 103 时提前误存成 01:03。
  */
 private fun looksComplete(raw: String): Boolean {
     val text = raw.trim().replace('：', ':').replace(" ", "")
-    return if (text.contains(':')) text.substringAfter(':').length == 2 else text.length in 3..4
+    return if (text.contains(':')) {
+        val parts = text.split(':')
+        parts.size == 2 &&
+            parts[0].length in 1..2 && parts[0].all(Char::isDigit) &&
+            parts[1].length == 2 && parts[1].all(Char::isDigit)
+    } else {
+        text.length == 4 && text.all(Char::isDigit)
+    }
 }
 
 /**
- * 两格都合法才写回；两格都清空则撤掉这一节的手动覆盖（回落到教务/内置值）。
- * 只有一边合法时什么都不做——打字中途的半截值不能写进去。
+ * 两格都合法才写回；当 [allowClear] 为 true（内置/教务基础节次）且两格都清空时，
+ * 撤掉这一节的手动覆盖（回落到教务/内置值）；自定义新增节次块清空仅作编辑草稿，
+ * 不直接删除持久化键以免整行在指下消失（需移除时使用「移除」按钮）。
  */
-private fun commitOrClear(start: String, end: String, onChange: (String?, String?) -> Unit) {
+private fun commitOrClear(
+    start: String,
+    end: String,
+    allowClear: Boolean,
+    onChange: (String?, String?) -> Unit,
+) {
     val s = if (looksComplete(start)) normalizeClock(start) else null
     val e = if (looksComplete(end)) normalizeClock(end) else null
     when {
         // 起止反了（"10:00-09:00"）不当成有效输入，否则会原样上屏、
         // 让进度条和提醒拿到一个负长度区间。
         s != null && e != null -> if (s < e) onChange(s, e) else Unit
-        start.isBlank() && end.isBlank() -> onChange(null, null)
+        allowClear && start.isBlank() && end.isBlank() -> onChange(null, null)
     }
 }
 
 /** 给这一行的输入状态出一句提示；null 表示没问题或还没动过。 */
-private fun rowProblem(start: String, end: String): String? {
+private fun rowProblem(start: String, end: String, allowClear: Boolean): String? {
     if (start.isBlank() && end.isBlank()) return null
-    if (start.isBlank() || end.isBlank()) return "两格都填才生效；都清空就恢复默认"
+    if (start.isBlank() || end.isBlank()) {
+        return if (allowClear) "两格都填才生效；都清空就恢复默认" else "请同时填写开始与结束时间"
+    }
     val s = if (looksComplete(start)) normalizeClock(start) else null
     val e = if (looksComplete(end)) normalizeClock(end) else null
-    if (s == null || e == null) return "格式不对，填 24 小时制，例如 08:00"
+    if (s == null || e == null) return "格式不对，填 24 小时制，例如 08:00 或 0830"
     if (s >= e) return "结束要晚于开始，这次修改没生效"
     return null
 }
@@ -152,6 +168,9 @@ fun PeriodTimeScreen(
     val newEndClockState = remember { TextFieldState("23:10") }
 
     var expanded by rememberSaveable(resetToken) { mutableStateOf<String?>(null) }
+    LaunchedEffect(blocks) {
+        if (expanded != null && blocks.none { it.label == expanded }) expanded = null
+    }
     val uiMode = QingkeAdaptiveTheme.mode
     val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
@@ -219,12 +238,14 @@ fun PeriodTimeScreen(
                                 resetToken = resetToken,
                                 customized = customized,
                                 removable = removable,
+                                allowBlankClear = block.label in baseLabels,
                                 defaultRange = defaults[block.label].orEmpty(),
                                 initialStart = rawOverride?.substringBefore("-")?.trim()
                                     ?: block.start,
                                 initialEnd = rawOverride?.substringAfter("-", "")?.trim()
                                     ?: block.end,
                                 onRemove = {
+                                    expanded = null
                                     onUpdate { settings ->
                                         settings.copy(periodTimeOverrides = removeOverrideKeys(settings.periodTimeOverrides, block.label))
                                     }
@@ -437,6 +458,7 @@ private fun PeriodTimeRow(
     resetToken: Int,
     customized: Boolean,
     removable: Boolean,
+    allowBlankClear: Boolean,
     defaultRange: String,
     initialStart: String,
     initialEnd: String,
@@ -446,6 +468,7 @@ private fun PeriodTimeRow(
     val startState = rememberSaveable(label, resetToken, saver = TextFieldState.Saver) { TextFieldState(initialStart) }
     val endState = rememberSaveable(label, resetToken, saver = TextFieldState.Saver) { TextFieldState(initialEnd) }
     val currentOnChange by rememberUpdatedState(onChange)
+    val currentAllowClear by rememberUpdatedState(allowBlankClear)
     // 本次进页后动过这一行，才给「已保存」回执；没动过只显示默认值说明。
     var touched by rememberSaveable(label, resetToken) { mutableStateOf(false) }
     LaunchedEffect(startState, endState) {
@@ -456,12 +479,12 @@ private fun PeriodTimeRow(
                 return@collect
             }
             touched = true
-            commitOrClear(start, end, currentOnChange)
+            commitOrClear(start, end, currentAllowClear, currentOnChange)
         }
     }
     val startText = startState.text.toString()
     val endText = endState.text.toString()
-    val problem = rowProblem(startText, endText)
+    val problem = rowProblem(startText, endText, allowBlankClear)
 
     Column(Modifier.fillMaxWidth()) {
         if (customized) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -514,9 +537,12 @@ private fun PeriodTimeRow(
         val muted = Tone.muted()
         val (hint, hintColor) = when {
             problem != null -> problem to danger
-            // 仅在用户主动清空时提示「已恢复默认」，避免初始未设时间的行误显示「已恢复默认」。
-            touched && startText.isBlank() && endText.isBlank() ->
-                (if (defaultRange.isNotBlank()) "已恢复默认 $defaultRange" else "已清除自定义时间") to muted
+            // 自定义新增节次清空两格仅作改写草稿，不直接删除；基础节次清空后才提示「已恢复默认」。
+            touched && startText.isBlank() && endText.isBlank() -> when {
+                !allowBlankClear -> "请输入新时间，或点上方「移除」删除该节次" to muted
+                defaultRange.isNotBlank() -> "已恢复默认 $defaultRange" to muted
+                else -> "已清除自定义时间" to muted
+            }
             touched && customized ->
                 (if (defaultRange.isNotBlank()) "已保存 · 默认 $defaultRange" else "已保存") to success
             customized && defaultRange.isNotBlank() -> "默认 $defaultRange · 两格都清空即恢复" to muted

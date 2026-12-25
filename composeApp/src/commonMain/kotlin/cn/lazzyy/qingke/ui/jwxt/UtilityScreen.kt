@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.QingkeBackHandler
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.GZUS_ECARD_ORIGIN
 import cn.lazzyy.qingke.data.JIANGMEN_ELECTRIC_PRICE
@@ -77,6 +78,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 页面里按钮统一 44dp 高，主次只靠颜色区分。 */
 private val ButtonHeight = 44.dp
+private const val DormChunkSize = 8
 
 @Composable
 fun UtilityScreen(
@@ -94,23 +96,35 @@ fun UtilityScreen(
     onPeekBind: () -> Unit = {},
 ) {
     val bind = snapshot.settings.resolvedUtilityBind()
+    val savedWater = snapshot.settings.utilityWaterPrice.takeIf { it.isFinite() && it > 0 } ?: JIANGMEN_WATER_PRICE
+    val savedElectric = snapshot.settings.utilityElectricPrice.takeIf { it.isFinite() && it > 0 } ?: JIANGMEN_ELECTRIC_PRICE
     var custom by remember(snapshot.settings.utilityUseCustomPrice) { mutableStateOf(snapshot.settings.utilityUseCustomPrice) }
-    val waterState = remember(snapshot.settings.utilityWaterPrice) {
-        TextFieldState(snapshot.settings.utilityWaterPrice.toString())
-    }
-    val electricState = remember(snapshot.settings.utilityElectricPrice) {
-        TextFieldState(snapshot.settings.utilityElectricPrice.toString())
-    }
+    val waterState = remember(savedWater) { TextFieldState(savedWater.toString()) }
+    val electricState = remember(savedElectric) { TextFieldState(savedElectric.toString()) }
     val queryState = rememberTextFieldState()
     val query = queryState.text.toString()
     var searching by remember { mutableStateOf(false) }
+    var pendingBindRefresh by remember { mutableStateOf(false) }
     val bound = snapshot.settings.hasUtilityBind()
-    val shown = options.take(100)
+    val syncing = busy || pendingBindRefresh
+    val shown = remember(options) { options.take(100) }
     val waterPrice = waterState.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val electricPrice = electricState.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
     val priceChanged = waterPrice != snapshot.settings.utilityWaterPrice ||
         electricPrice != snapshot.settings.utilityElectricPrice ||
         !snapshot.settings.utilityUseCustomPrice
+
+    QingkeBackHandler(enabled = bound && searching) {
+        searching = false
+        queryState.clearText()
+        onLoadOptions("clear", "")
+    }
+    LaunchedEffect(busy, pendingBindRefresh, bound) {
+        if (!busy && pendingBindRefresh && bound) {
+            pendingBindRefresh = false
+            onRefresh()
+        }
+    }
     LaunchedEffect(snapshot.session.loggedIn, bound) {
         if (snapshot.session.loggedIn && snapshot.settings.gzusUsesCas() && !bound) {
             onPeekBind()
@@ -126,115 +140,136 @@ fun UtilityScreen(
         delay(400)
         onLoadOptions("search", q)
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(bottom = Space.xl),
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
     ) {
-        Spacer(Modifier.height(Space.s))
-        when {
-            // 没绑宿舍：一张空状态把「手动搜」和「登录自动认」两条路说清楚；已经绑好了就别再劝人去登录
-            !bound -> {
-                val suggestLogin = !snapshot.session.loggedIn || !snapshot.settings.gzusUsesCas()
-                EmptyState(
-                    title = "还没绑定宿舍",
-                    detail = if (suggestLogin) {
-                        "在下面搜楼栋或房间号直接选；也可以用统一身份认证登录，自动认出你的宿舍。"
-                    } else {
-                        "在下面搜楼栋或房间号，点一下就绑定。"
-                    },
-                    actionText = if (suggestLogin) "去登录" else "",
-                    onAction = if (suggestLogin) ({ nav.goTab(TabDest.Mine) }) else null,
-                )
-            }
-            snapshot.utility.ready -> BalanceCard(snapshot, bind)
-            else -> {
-                val error = snapshot.utility.error.trim()
-                EmptyState(
-                    title = if (error.isBlank()) "还没有余额数据" else "这次没查到余额",
-                    detail = error.ifBlank { "同步一次就能看到电和水还剩多少。" }.take(120),
-                    actionText = if (busy) "" else "重新同步",
-                    onAction = if (busy) null else onRefresh,
-                )
-            }
-        }
-        // 同步和充值是看完余额最常做的两件事，紧跟在余额下面；同步是主操作
-        Spacer(Modifier.height(Space.m))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            horizontalArrangement = Arrangement.spacedBy(Space.m),
-        ) {
-            QingkeButton(
-                onClick = { openUrl(GZUS_ECARD_ORIGIN) },
-                modifier = Modifier.weight(1f),
-                minHeight = ButtonHeight,
-            ) { Text("打开一卡通", color = LocalContentColor.current) }
-            QingkeButton(
-                onClick = onRefresh,
-                enabled = !busy && bound,
-                primary = true,
-                modifier = Modifier.weight(1f),
-                minHeight = ButtonHeight,
-            ) {
-                if (busy) {
-                    QingkeLoadingIndicator(color = LocalContentColor.current)
-                    Spacer(Modifier.width(Space.s))
-                }
-                Text(if (busy) "正在同步" else "同步水电", color = LocalContentColor.current)
-            }
-        }
-        QingkeSectionTitle(text = "宿舍")
-        if (bound && !searching) {
-            QingkeSettingsCard(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            ) {
-                QingkeArrowPreference(
-                    title = bind.label,
-                    summary = "更换宿舍",
-                    onClick = { searching = true },
-                )
-            }
-        } else {
-            QingkeTextField(
-                state = queryState,
-                label = "输入楼栋或房间号搜索",
-                lineLimits = TextFieldLineLimits.SingleLine,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            )
+        item(key = "balance", contentType = "balance") {
             Spacer(Modifier.height(Space.s))
-            QingkeSettingsCard(
+            when {
+                // 没绑宿舍：一张空状态把「手动搜」和「登录自动认」两条路说清楚；已经绑好了就别再劝人去登录
+                !bound -> {
+                    val suggestLogin = !snapshot.session.loggedIn || !snapshot.settings.gzusUsesCas()
+                    EmptyState(
+                        title = "还没绑定宿舍",
+                        detail = if (suggestLogin) {
+                            "在下面搜楼栋或房间号直接选；也可以用统一身份认证登录，自动认出你的宿舍。"
+                        } else {
+                            "在下面搜楼栋或房间号，点一下就绑定。"
+                        },
+                        actionText = if (suggestLogin) "去登录" else "",
+                        onAction = if (suggestLogin) ({ nav.goTab(TabDest.Mine) }) else null,
+                    )
+                }
+                snapshot.utility.ready -> BalanceCard(snapshot, bind)
+                else -> {
+                    val error = snapshot.utility.error.trim()
+                    EmptyState(
+                        title = if (error.isBlank()) "还没有余额数据" else "这次没查到余额",
+                        detail = error.ifBlank { "同步一次就能看到电和水还剩多少。" }.take(120),
+                        actionText = if (syncing) "" else "重新同步",
+                        onAction = if (syncing) null else onRefresh,
+                    )
+                }
+            }
+            // 同步和充值是看完余额最常做的两件事，紧跟在余额下面；同步是主操作
+            Spacer(Modifier.height(Space.m))
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
             ) {
-                when {
-                    optionsBusy -> QingkeSettingsBlock(insideMargin = Inset.card) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.m),
-                        ) {
-                            QingkeLoadingIndicator()
-                            Text(
-                                "正在搜索 ${query.trim()}",
-                                style = MiuixTheme.textStyles.body2,
-                                color = Tone.muted(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                QingkeButton(
+                    onClick = { openUrl(GZUS_ECARD_ORIGIN) },
+                    modifier = Modifier.weight(1f),
+                    minHeight = ButtonHeight,
+                ) { Text("打开一卡通", color = LocalContentColor.current) }
+                QingkeButton(
+                    onClick = onRefresh,
+                    enabled = !syncing && bound,
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                    minHeight = ButtonHeight,
+                ) {
+                    if (syncing) {
+                        QingkeLoadingIndicator(color = LocalContentColor.current)
+                        Spacer(Modifier.width(Space.s))
+                    }
+                    Text(if (syncing) "正在同步" else "同步水电", color = LocalContentColor.current)
+                }
+            }
+        }
+        item(key = "dorm-header", contentType = "dorm-header") {
+            QingkeSectionTitle(text = "宿舍")
+            if (bound && !searching) {
+                QingkeSettingsCard(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                ) {
+                    QingkeArrowPreference(
+                        title = bind.label,
+                        summary = "更换宿舍",
+                        onClick = { searching = true },
+                    )
+                }
+            } else {
+                QingkeTextField(
+                    state = queryState,
+                    label = "输入楼栋或房间号搜索",
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                )
+            }
+        }
+        if (!bound || searching) {
+            if (optionsBusy || !optionsError.isNullOrBlank() || query.isBlank() || shown.isEmpty()) {
+                item(key = "dorm-status", contentType = "dorm-status") {
+                    Spacer(Modifier.height(Space.s))
+                    QingkeSettingsCard(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    ) {
+                        when {
+                            optionsBusy -> QingkeSettingsBlock(insideMargin = Inset.card) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Space.m),
+                                ) {
+                                    QingkeLoadingIndicator()
+                                    Text(
+                                        "正在搜索 ${query.trim()}",
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = Tone.muted(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            !optionsError.isNullOrBlank() -> QingkeBasicRow(
+                                title = "没搜到宿舍",
+                                summary = "${optionsError.trim().trimEnd('。')}。换个楼栋或房间号再搜。",
                             )
+                            query.isBlank() -> QingkeBasicRow(
+                                title = "输入关键词搜索宿舍",
+                                summary = "例如楼栋号或房间号，选中即绑定",
+                            )
+                            else -> QingkeBasicRow(title = "未找到宿舍", summary = "换个楼栋或房间号再搜")
                         }
                     }
-                    !optionsError.isNullOrBlank() -> QingkeBasicRow(
-                        title = "没搜到宿舍",
-                        summary = "${optionsError.trim().trimEnd('。')}。换个楼栋或房间号再搜。",
-                    )
-                    query.isBlank() -> QingkeBasicRow(
-                        title = "输入关键词搜索宿舍",
-                        summary = "例如楼栋号或房间号，选中即绑定",
-                    )
-                    shown.isEmpty() -> QingkeBasicRow(title = "未找到宿舍", summary = "换个楼栋或房间号再搜")
-                    else -> {
-                        shown.forEach { item ->
+                }
+            } else {
+                val chunkCount = (shown.size + DormChunkSize - 1) / DormChunkSize
+                items(
+                    count = chunkCount,
+                    key = { index -> "dorm-chunk-$index" },
+                    contentType = { "dorm-chunk" },
+                ) { index ->
+                    val start = index * DormChunkSize
+                    val chunk = shown.subList(start, minOf(start + DormChunkSize, shown.size))
+                    Spacer(Modifier.height(Space.s))
+                    QingkeSettingsCard(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    ) {
+                        chunk.forEach { item ->
                             QingkeArrowPreference(
                                 title = item.name,
                                 summary = listOf(item.areaName, item.buildingName, item.roomName)
@@ -254,11 +289,22 @@ fun UtilityScreen(
                                     )
                                     searching = false
                                     queryState.clearText()
-                                    onRefresh()
+                                    if (busy) {
+                                        pendingBindRefresh = true
+                                    } else {
+                                        onRefresh()
+                                    }
                                 },
                             )
                         }
-                        if (options.size > shown.size) {
+                    }
+                }
+                if (options.size > shown.size) {
+                    item(key = "dorm-limit", contentType = "dorm-limit") {
+                        Spacer(Modifier.height(Space.s))
+                        QingkeSettingsCard(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                        ) {
                             QingkeSettingsBlock(insideMargin = Inset.card) {
                                 Text(
                                     "只显示前 ${shown.size} 个，房间号写全一点能更快找到。",
@@ -271,74 +317,86 @@ fun UtilityScreen(
                 }
             }
             if (bound) {
-                Spacer(Modifier.height(Space.s))
-                QingkeButton(
-                    onClick = {
-                        searching = false
-                        queryState.clearText()
-                        onLoadOptions("clear", "")
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    minHeight = ButtonHeight,
-                ) { Text("不换了", color = LocalContentColor.current) }
+                item(key = "dorm-cancel", contentType = "dorm-cancel") {
+                    Spacer(Modifier.height(Space.s))
+                    QingkeButton(
+                        onClick = {
+                            searching = false
+                            queryState.clearText()
+                            onLoadOptions("clear", "")
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                        minHeight = ButtonHeight,
+                    ) { Text("不换了", color = LocalContentColor.current) }
+                }
             }
         }
-        QingkeSectionTitle(text = "单价")
-        QingkeSettingsCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        ) {
-            QingkeSwitchPreference(
-                title = "自定义单价",
-                summary = snapshot.settings.utilityPriceLabel(bind),
-                checked = custom,
-                onCheckedChange = { on ->
-                    custom = on
-                    onSavePrice(on, waterPrice ?: JIANGMEN_WATER_PRICE, electricPrice ?: JIANGMEN_ELECTRIC_PRICE)
-                },
-            )
-        }
-        ExpandPanel(visible = custom) {
-            Column(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.height(Space.s))
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    verticalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    QingkeTextField(
-                        state = waterState,
-                        label = "水单价，元/吨",
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    QingkeTextField(
-                        state = electricState,
-                        label = "电单价，元/度",
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (waterPrice == null || electricPrice == null) {
-                    Spacer(Modifier.height(Space.xs))
-                    Text(
-                        "水、电单价都需填写大于 0 的数字",
-                        modifier = Modifier.padding(horizontal = Inset.page + Space.l),
-                        color = Tone.danger(),
-                        style = MiuixTheme.textStyles.footnote1,
-                    )
-                }
-                Spacer(Modifier.height(Space.m))
-                QingkeButton(
-                    onClick = {
-                        if (waterPrice != null && electricPrice != null) onSavePrice(true, waterPrice, electricPrice)
+        item(key = "price", contentType = "price") {
+            QingkeSectionTitle(text = "单价")
+            QingkeSettingsCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            ) {
+                QingkeSwitchPreference(
+                    title = "自定义单价",
+                    summary = snapshot.settings.utilityPriceLabel(bind),
+                    checked = custom,
+                    onCheckedChange = { on ->
+                        custom = on
+                        if (!on) {
+                            // 关闭开关时保留已保存的自定义单价，不以草稿或江门默认价覆盖。
+                            waterState.setTextAndPlaceCursorAtEnd(savedWater.toString())
+                            electricState.setTextAndPlaceCursorAtEnd(savedElectric.toString())
+                        }
+                        onSavePrice(on, savedWater, savedElectric)
                     },
-                    enabled = waterPrice != null && electricPrice != null && priceChanged,
-                    primary = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                    minHeight = ButtonHeight,
-                ) { Text(if (priceChanged) "保存单价" else "单价已保存", color = LocalContentColor.current) }
+                )
             }
+            ExpandPanel(visible = custom) {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(Space.s))
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                        verticalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        QingkeTextField(
+                            state = waterState,
+                            label = "水单价，元/吨",
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        QingkeTextField(
+                            state = electricState,
+                            label = "电单价，元/度",
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (waterPrice == null || electricPrice == null) {
+                        Spacer(Modifier.height(Space.xs))
+                        Text(
+                            "水、电单价都需填写大于 0 的数字",
+                            modifier = Modifier.padding(horizontal = Inset.page + Space.l),
+                            color = Tone.danger(),
+                            style = MiuixTheme.textStyles.footnote1,
+                        )
+                    }
+                    Spacer(Modifier.height(Space.m))
+                    QingkeButton(
+                        onClick = {
+                            if (waterPrice != null && electricPrice != null) onSavePrice(true, waterPrice, electricPrice)
+                        },
+                        enabled = waterPrice != null && electricPrice != null && priceChanged,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                        minHeight = ButtonHeight,
+                    ) { Text(if (priceChanged) "保存单价" else "单价已保存", color = LocalContentColor.current) }
+                }
+            }
+        }
+        item(key = "bottom", contentType = "spacer") {
+            Spacer(Modifier.height(Space.xl))
         }
     }
 }

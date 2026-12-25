@@ -29,9 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,8 +62,10 @@ import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.tabPagePadding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeButton
@@ -99,9 +103,14 @@ fun CampusNetScreen(
     val passwordState = remember(manager) { TextFieldState(state.savedPassword) }
     var showPassword by remember(manager) { mutableStateOf(false) }
 
-    // 首次进入及从系统 Wi-Fi 设置切回前台时刷新链路状态；不覆盖用户正在编辑的输入内容
-    LaunchedEffect(manager) {
-        manager.refreshWifi()
+    val tabActive = LocalQingkeTabActive.current
+    val activeRef by rememberUpdatedState(tabActive)
+    var resumeRefreshTick by remember(manager) { mutableIntStateOf(0) }
+
+    // 首次进入、切回当前 Tab 或前台激活时在后台线程刷新 Wi-Fi 状态，隐藏 Tab 不抢主线程刷新。
+    LaunchedEffect(manager, tabActive, resumeRefreshTick) {
+        if (!tabActive) return@LaunchedEffect
+        withContext(Dispatchers.IO) { manager.refreshWifi() }
         if (accountState.text.isEmpty() && state.config.account.isNotBlank()) {
             accountState.setTextAndPlaceCursorAtEnd(state.config.account)
         }
@@ -109,16 +118,69 @@ fun CampusNetScreen(
             passwordState.setTextAndPlaceCursorAtEnd(state.savedPassword)
         }
     }
-    QingkeOnResume { manager.refreshWifi() }
+    QingkeOnResume {
+        if (activeRef) resumeRefreshTick++
+    }
 
-    val busy = state.phase == CampusNetPhase.Probing ||
+    var manualHeartbeatPending by remember(manager) { mutableStateOf(false) }
+    var heartbeatBaseCount by remember(manager) { mutableIntStateOf(0) }
+    var heartbeatBaseTime by remember(manager) { mutableLongStateOf(0L) }
+    var heartbeatBaseDetail by remember(manager) { mutableStateOf("") }
+    var heartbeatBaseLogs by remember(manager) { mutableIntStateOf(0) }
+    var heartbeatError by remember(manager) { mutableStateOf<String?>(null) }
+
+    val phaseBusy = state.phase == CampusNetPhase.Probing ||
         state.phase == CampusNetPhase.Authenticating ||
         state.phase == CampusNetPhase.Disconnecting
+    val busy = phaseBusy || manualHeartbeatPending
     val online = state.phase == CampusNetPhase.Online && state.session != null
     val restored = state.phase == CampusNetPhase.Restored && state.session != null
     val channels = ESurfingChannel.entries
     val selectedChannelIdx = channels.indexOfFirst { it.id == state.config.channelId }.coerceAtLeast(0)
     val glassBackdrop = LocalQingkeGlassBackdrop.current
+    val currentOnToast by rememberUpdatedState(onToast)
+
+    LaunchedEffect(state, manualHeartbeatPending) {
+        if (!manualHeartbeatPending) return@LaunchedEffect
+        when {
+            phaseBusy -> {
+                manualHeartbeatPending = false
+            }
+            state.phase == CampusNetPhase.Error || state.session == null -> {
+                manualHeartbeatPending = false
+                heartbeatError = null
+            }
+            state.heartbeatCount > heartbeatBaseCount || state.lastHeartbeatMillis != heartbeatBaseTime -> {
+                manualHeartbeatPending = false
+                heartbeatError = null
+                currentOnToast("心跳正常，会话已续期")
+            }
+            state.logs.size > heartbeatBaseLogs && state.logs.lastOrNull()?.isError == true -> {
+                val msg = state.logs.last().text
+                manualHeartbeatPending = false
+                heartbeatError = msg
+                currentOnToast(msg)
+            }
+            state.statusDetail != heartbeatBaseDetail &&
+                !state.statusDetail.contains("正在") &&
+                (state.statusDetail.contains("异常") || state.statusDetail.contains("失败") ||
+                    state.statusDetail.contains("未连接") || state.statusDetail.contains("超时")) -> {
+                manualHeartbeatPending = false
+                heartbeatError = state.statusDetail
+                currentOnToast(state.statusDetail)
+            }
+        }
+    }
+    LaunchedEffect(manualHeartbeatPending) {
+        if (!manualHeartbeatPending) return@LaunchedEffect
+        delay(10_000L)
+        if (manualHeartbeatPending) {
+            val msg = "心跳请求超时或网络异常，请检查校园 Wi-Fi 连接"
+            manualHeartbeatPending = false
+            heartbeatError = msg
+            currentOnToast(msg)
+        }
+    }
 
     val submitConnect = {
         val acc = accountState.text.toString().trim()
@@ -126,19 +188,32 @@ fun CampusNetScreen(
         if (acc.isBlank() || pwd.isEmpty()) {
             onToast("请先输入天翼校园网账号和密码")
         } else {
+            heartbeatError = null
             manager.connect(acc, pwd)
         }
     }
+    val triggerHeartbeat = {
+        if (!busy && state.session != null) {
+            heartbeatBaseCount = state.heartbeatCount
+            heartbeatBaseTime = state.lastHeartbeatMillis
+            heartbeatBaseDetail = state.statusDetail
+            heartbeatBaseLogs = state.logs.size
+            heartbeatError = null
+            manualHeartbeatPending = true
+            manager.sendManualHeartbeat()
+        }
+    }
 
-    val (tagText, tagColor) = when (state.phase) {
-        CampusNetPhase.Online -> (if (state.heartbeatActive) "在线保活" else "已认证") to Tone.success()
-        CampusNetPhase.AlreadyOnline -> "已联网" to Tone.success()
-        CampusNetPhase.Restored -> "上次会话" to MiuixTheme.colorScheme.primary
-        CampusNetPhase.Authenticating -> "认证中" to MiuixTheme.colorScheme.primary
-        CampusNetPhase.Probing -> "探测中" to MiuixTheme.colorScheme.primary
-        CampusNetPhase.Disconnecting -> "下线中" to Tone.warning()
-        CampusNetPhase.Error -> "需处理" to Tone.danger()
-        CampusNetPhase.Idle -> "待认证" to Tone.muted()
+    val (tagText, tagColor) = when {
+        manualHeartbeatPending -> "心跳中" to MiuixTheme.colorScheme.primary
+        state.phase == CampusNetPhase.Online -> (if (state.heartbeatActive) "在线保活" else "已认证") to Tone.success()
+        state.phase == CampusNetPhase.AlreadyOnline -> "已联网" to Tone.success()
+        state.phase == CampusNetPhase.Restored -> "上次会话" to MiuixTheme.colorScheme.primary
+        state.phase == CampusNetPhase.Authenticating -> "认证中" to MiuixTheme.colorScheme.primary
+        state.phase == CampusNetPhase.Probing -> "探测中" to MiuixTheme.colorScheme.primary
+        state.phase == CampusNetPhase.Disconnecting -> "下线中" to Tone.warning()
+        state.phase == CampusNetPhase.Error -> "需处理" to Tone.danger()
+        else -> "待认证" to Tone.muted()
     }
 
     val channelLabels = remember(channels) { channels.map { it.label } }
@@ -161,12 +236,21 @@ fun CampusNetScreen(
             CampusNetHeroCard(
                 state = state,
                 busy = busy,
+                heartbeatBusy = manualHeartbeatPending,
+                heartbeatError = heartbeatError,
+                tabActive = tabActive,
                 online = online,
                 restored = restored,
                 onConnect = submitConnect,
-                onProbe = { manager.probeNetwork() },
-                onHeartbeat = { manager.sendManualHeartbeat() },
-                onDisconnect = { manager.disconnect() },
+                onProbe = {
+                    heartbeatError = null
+                    manager.probeNetwork()
+                },
+                onHeartbeat = triggerHeartbeat,
+                onDisconnect = {
+                    heartbeatError = null
+                    manager.disconnect()
+                },
             )
         }
 
@@ -381,6 +465,9 @@ fun CampusNetScreen(
 private fun CampusNetHeroCard(
     state: CampusNetUiState,
     busy: Boolean,
+    heartbeatBusy: Boolean,
+    heartbeatError: String?,
+    tabActive: Boolean,
     online: Boolean,
     restored: Boolean,
     onConnect: () -> Unit,
@@ -426,7 +513,7 @@ private fun CampusNetHeroCard(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (busy) {
+                if (busy && tabActive) {
                     QingkeLoadingIndicator(color = primary)
                 } else {
                     Icon(
@@ -455,10 +542,16 @@ private fun CampusNetHeroCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
+                val detailText = when {
+                    heartbeatBusy -> "正在发送保活心跳，请稍候…"
+                    !heartbeatError.isNullOrBlank() -> heartbeatError
+                    else -> state.statusDetail
+                }
+                val detailColor = if (!heartbeatBusy && !heartbeatError.isNullOrBlank()) Tone.danger() else subInk
                 Text(
-                    state.statusDetail,
+                    detailText,
                     style = MiuixTheme.textStyles.footnote1,
-                    color = subInk,
+                    color = detailColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -502,7 +595,7 @@ private fun CampusNetHeroCard(
                     minHeight = 44.dp,
                 ) {
                     Text(
-                        "手动心跳",
+                        if (heartbeatBusy) "心跳中…" else "手动心跳",
                         color = LocalContentColor.current,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -538,7 +631,7 @@ private fun CampusNetHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     QingkeTextButton(
-                        text = "恢复保活",
+                        text = if (heartbeatBusy) "恢复中…" else "恢复保活",
                         onClick = onHeartbeat,
                         enabled = !busy,
                         modifier = Modifier.weight(1f),

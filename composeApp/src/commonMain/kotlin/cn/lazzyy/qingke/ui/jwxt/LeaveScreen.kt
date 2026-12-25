@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.QingkeBackHandler
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.LeaveApplication
 import cn.lazzyy.qingke.data.LeaveField
@@ -88,6 +90,7 @@ fun LeaveScreen(
     traces: Map<String, List<LeaveStep>> = emptyMap(),
     traceBusy: String = "",
     onLoadTrace: (String) -> Unit = {},
+    submitSuccessTick: Int = 0,
 ) {
     val hall = snapshot.hall
     val cas = snapshot.settings.gzusUsesCas()
@@ -96,28 +99,63 @@ fun LeaveScreen(
     var values by remember(form?.affairId, fields.joinToString { it.key + it.value }) {
         mutableStateOf(fields.associate { it.key to it.value })
     }
-    var picking by remember { mutableStateOf<String?>(null) }
+    var picking by remember(form?.affairId, fields.joinToString { it.key }) { mutableStateOf<String?>(null) }
     var openedTrace by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
     // 提交和刷新共用 busy，记一下是不是自己点的提交，按钮文案才不会乱
     var submitting by remember { mutableStateOf(false) }
-    // 提交前最新一条申请的 id；提交结束后列表头变了，说明大厅收到了
-    var baselineLeave by remember { mutableStateOf<String?>(null) }
+    var sawSubmitBusy by remember { mutableStateOf(false) }
+    // 对比完整请假列表变化（不脆弱依赖首条 traceId），并兼容提交成功但后续 syncHall 瞬断时的延迟清空。
+    var baselineLeaves by remember { mutableStateOf<List<LeaveApplication>?>(null) }
+    var pendingSubmittedValues by remember { mutableStateOf<Map<String, String>?>(null) }
+    var pendingSubmittedBaseline by remember { mutableStateOf<List<LeaveApplication>?>(null) }
     var justSubmitted by remember { mutableStateOf(false) }
     val missing = fields.filter { it.required && values[it.key].isNullOrBlank() }.map { it.label }
     val timeError = leaveTimeError(fields, values)
     val canSubmit = !busy && fields.isNotEmpty() && missing.isEmpty() && timeError == null
 
+    QingkeBackHandler(enabled = picking != null) { picking = null }
+
+    LaunchedEffect(submitSuccessTick) {
+        if (submitSuccessTick <= 0) return@LaunchedEffect
+        values = fields.associate { it.key to it.value }
+        justSubmitted = true
+        pendingSubmittedValues = null
+        pendingSubmittedBaseline = null
+    }
     LaunchedEffect(busy) {
-        if (busy || !submitting) return@LaunchedEffect
+        if (!submitting) return@LaunchedEffect
+        if (busy) {
+            sawSubmitBusy = true
+            return@LaunchedEffect
+        }
+        if (!sawSubmitBusy) return@LaunchedEffect
         submitting = false
-        val latest = hall.leaves.firstOrNull()?.traceId().orEmpty()
-        if (latest.isNotBlank() && latest != baselineLeave) {
-            // 大厅已经出现新申请：清空表单，免得同一份假条再点一次
+        sawSubmitBusy = false
+        val before = baselineLeaves
+        baselineLeaves = null
+        val changed = before != null && (hall.leaves.size > before.size || hall.leaves != before)
+        if (changed) {
             values = fields.associate { it.key to it.value }
             justSubmitted = true
+            pendingSubmittedValues = null
+            pendingSubmittedBaseline = null
+        } else if (before != null) {
+            pendingSubmittedValues = values
+            pendingSubmittedBaseline = before
         }
-        baselineLeave = null
+    }
+    LaunchedEffect(hall.leaves) {
+        val expectedDraft = pendingSubmittedValues ?: return@LaunchedEffect
+        val before = pendingSubmittedBaseline ?: return@LaunchedEffect
+        if (hall.leaves.size > before.size || hall.leaves != before) {
+            if (values == expectedDraft) {
+                values = fields.associate { it.key to it.value }
+                justSubmitted = true
+            }
+            pendingSubmittedValues = null
+            pendingSubmittedBaseline = null
+        }
     }
 
     LaunchedEffect(snapshot.session.loggedIn, cas, hall.leaveAffairs().firstOrNull()?.id) {
@@ -194,18 +232,22 @@ fun LeaveScreen(
                 verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 fields.forEach { field ->
-                    LeaveFieldBlock(
-                        field = field,
-                        value = values[field.key].orEmpty(),
-                        expanded = picking == field.key,
-                        // 时间先后不对，就把错误挂在「结束时间」下面，而不是只在页底说一句
-                        error = if (field.isEndTime()) timeError else null,
-                        onToggle = { picking = if (picking == field.key) null else field.key },
-                        onChange = { next ->
-                            values = values + (field.key to next)
-                            justSubmitted = false
-                        },
-                    )
+                    key(field.key) {
+                        LeaveFieldBlock(
+                            field = field,
+                            value = values[field.key].orEmpty(),
+                            expanded = picking == field.key,
+                            // 时间先后不对，就把错误挂在「结束时间」下面，而不是只在页底说一句
+                            error = if (field.isEndTime()) timeError else null,
+                            onToggle = { picking = if (picking == field.key) null else field.key },
+                            onChange = { next ->
+                                values = values + (field.key to next)
+                                justSubmitted = false
+                                pendingSubmittedValues = null
+                                pendingSubmittedBaseline = null
+                            },
+                        )
+                    }
                 }
             }
             // 以前「任一项非空」就能点，而请假类型默认就有值，等于必填项全空也能提交
@@ -253,15 +295,18 @@ fun LeaveScreen(
                 ) {
                     hall.leaves.forEach { item ->
                         val traceId = item.traceId()
-                        val open = traceId.isNotBlank() && openedTrace == traceId
+                        val hasTrace = traceId.isNotBlank()
+                        val open = hasTrace && openedTrace == traceId
                         LeaveCard(
                             item = item,
                             open = open,
-                            onClick = {
-                                if (traceId.isBlank()) return@LeaveCard
-                                openedTrace = if (open) "" else traceId
-                                if (!open && traces[traceId] == null) onLoadTrace(traceId)
-                            },
+                            canOpenTrace = hasTrace,
+                            onClick = if (hasTrace) {
+                                {
+                                    openedTrace = if (open) "" else traceId
+                                    if (!open && traces[traceId] == null) onLoadTrace(traceId)
+                                }
+                            } else null,
                         )
                         ExpandPanel(visible = open) {
                             val steps = traces[traceId]
@@ -346,9 +391,12 @@ fun LeaveScreen(
                     affairName = "请假",
                     fields = fields,
                 )
-                baselineLeave = hall.leaves.firstOrNull()?.traceId().orEmpty()
+                baselineLeaves = hall.leaves
+                sawSubmitBusy = busy
                 submitting = true
                 justSubmitted = false
+                pendingSubmittedValues = null
+                pendingSubmittedBaseline = null
                 onSubmit(current, values)
             },
             onDismiss = { confirming = false },
@@ -361,14 +409,19 @@ fun LeaveScreen(
  * 最后一行是展开审批进度的入口。以前全塞进一段多行灰字里，状态一眼看不出来。
  */
 @Composable
-private fun LeaveCard(item: LeaveApplication, open: Boolean, onClick: () -> Unit) {
+private fun LeaveCard(
+    item: LeaveApplication,
+    open: Boolean,
+    canOpenTrace: Boolean,
+    onClick: (() -> Unit)?,
+) {
     val range = listOf(item.start, item.end).filter { it.isNotBlank() }.joinToString(" ~ ")
     val whenText = range.ifBlank { item.time }
     QingkeCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = Inset.card,
-        pressFeedbackType = PressFeedbackType.Sink,
-        onClick = onClick,
+        pressFeedbackType = if (canOpenTrace && onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
+        onClick = if (canOpenTrace) onClick else null,
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -415,18 +468,20 @@ private fun LeaveCard(item: LeaveApplication, open: Boolean, onClick: () -> Unit
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(Space.s))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.xs),
-        ) {
-            Text(
-                if (open) "收起审批进度" else "查看审批进度",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.primary,
-            )
-            if (!open) RowChevron(color = MiuixTheme.colorScheme.primary)
+        if (canOpenTrace) {
+            Spacer(Modifier.height(Space.s))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                Text(
+                    if (open) "收起审批进度" else "查看审批进度",
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+                if (!open) RowChevron(color = MiuixTheme.colorScheme.primary)
+            }
         }
     }
 }

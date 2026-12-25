@@ -34,12 +34,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.QingkeBackHandler
+import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.CloudScheduleAdjust
 import cn.lazzyy.qingke.data.CourseAdjustment
+import cn.lazzyy.qingke.data.CourseDetail
+import cn.lazzyy.qingke.data.HolidayCalendar
 import cn.lazzyy.qingke.data.HolidayDay
+import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.applicableAdjust
+import cn.lazzyy.qingke.data.canonicalPeriodLabel
 import cn.lazzyy.qingke.data.chip
+import cn.lazzyy.qingke.data.forDate
 import cn.lazzyy.qingke.data.formatLongDate
 import cn.lazzyy.qingke.data.formatMonthDay
 import cn.lazzyy.qingke.data.formatShift
@@ -47,6 +55,7 @@ import cn.lazzyy.qingke.data.formatYearMonth
 import cn.lazzyy.qingke.data.holidayShiftHints
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.parseIsoDate
+import cn.lazzyy.qingke.data.parsePeriodSpan
 import cn.lazzyy.qingke.data.periodText
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedScheduleShifts
@@ -146,7 +155,62 @@ fun ScheduleShiftsScreen(
         listOf("" to "当天该课全部节次") + uniquePeriods.map { it to periodText(it) }
     }
     var fromPeriodIdx by remember(pickedCourse?.courseId) { mutableIntStateOf(0) }
-    var singleFromDate by remember { mutableStateOf<LocalDate?>(today) }
+    val selectedFromPeriod = coursePeriodOptions.getOrNull(fromPeriodIdx)?.first.orEmpty()
+    val nearestCourseDate = remember(
+        pickedCourse?.courseId,
+        pickedCourse?.courseName,
+        allSlots,
+        snapshot.settings.termStart,
+        snapshot.settings.currentWeek,
+        snapshot.settings.weekCount,
+        snapshot.settings.scheduleShifts,
+        snapshot.settings.holidaySkipClasses,
+        snapshot.scheduleAdjust,
+        snapshot.holidays,
+        today,
+    ) {
+        val course = pickedCourse ?: return@remember null
+        findNearestCourseDate(
+            allSlots = allSlots,
+            settings = snapshot.settings,
+            adjust = snapshot.scheduleAdjust,
+            holidays = snapshot.holidays,
+            today = today,
+            course = course,
+        )
+    }
+    var singleFromDate by remember(pickedCourse?.courseId, pickedCourse?.courseName, nearestCourseDate) {
+        mutableStateOf<LocalDate?>(nearestCourseDate)
+    }
+    val singleFromHasClass = remember(
+        singleFromDate,
+        pickedCourse?.courseId,
+        pickedCourse?.courseName,
+        selectedFromPeriod,
+        allSlots,
+        snapshot.settings.termStart,
+        snapshot.settings.currentWeek,
+        snapshot.settings.weekCount,
+        snapshot.settings.scheduleShifts,
+        snapshot.settings.holidaySkipClasses,
+        snapshot.scheduleAdjust,
+        snapshot.holidays,
+        today,
+    ) {
+        val course = pickedCourse ?: return@remember false
+        val date = singleFromDate ?: return@remember false
+        hasCourseScheduledOn(
+            allSlots = allSlots,
+            settings = snapshot.settings,
+            adjust = snapshot.scheduleAdjust,
+            holidays = snapshot.holidays,
+            today = today,
+            courseId = course.courseId,
+            courseName = course.courseName,
+            date = date,
+            fromPeriod = selectedFromPeriod,
+        )
+    }
     var singleCancelled by remember { mutableStateOf(false) }
     var singleToDate by remember { mutableStateOf<LocalDate?>(null) }
     val targetPeriodOptions = remember(school.periodBlocks) {
@@ -168,6 +232,11 @@ fun ScheduleShiftsScreen(
     var singleError by remember { mutableStateOf<String?>(null) }
     var singleSuccess by remember { mutableStateOf("") }
     var removingSingle by remember { mutableStateOf<String?>(null) }
+
+    val hasOpenPicker = (tab == 0 && picking != null) || (tab == 1 && singlePicking != null)
+    QingkeBackHandler(enabled = hasOpenPicker) {
+        if (tab == 0) picking = null else singlePicking = null
+    }
 
     Column(
         modifier = Modifier
@@ -192,7 +261,11 @@ fun ScheduleShiftsScreen(
         QingkeSegmentedRow(
             tabs = listOf("整天调休", "单课调课与停课"),
             selectedIndex = tab,
-            onSelect = { tab = it },
+            onSelect = {
+                tab = it
+                picking = null
+                singlePicking = null
+            },
             backdrop = surfaceBackdrop,
             modifier = Modifier
                 .fillMaxWidth()
@@ -403,7 +476,14 @@ fun ScheduleShiftsScreen(
                     )
                     QingkeArrowPreference(
                         title = "原上课日期",
-                        summary = singleFromDate?.let { formatLongDate(it) } ?: "选择日期",
+                        summary = when (val d = singleFromDate) {
+                            null -> "选择日期"
+                            else -> if (pickedCourse != null && !singleFromHasClass) {
+                                "${formatLongDate(d)}（当天无该课）"
+                            } else {
+                                formatLongDate(d)
+                            }
+                        },
                         onClick = { singlePicking = if (singlePicking == "from") null else "from" },
                     )
                     ExpandPanel(visible = singlePicking == "from") {
@@ -425,7 +505,10 @@ fun ScheduleShiftsScreen(
                             items = coursePeriodOptions.map { it.second },
                             selectedIndex = fromPeriodIdx.coerceIn(0, coursePeriodOptions.lastIndex),
                             backdrop = glassBackdrop,
-                            onSelectedIndexChange = { fromPeriodIdx = it },
+                            onSelectedIndexChange = {
+                                fromPeriodIdx = it
+                                singleError = null
+                            },
                         )
                     }
                     QingkeSwitchPreference(
@@ -496,6 +579,23 @@ fun ScheduleShiftsScreen(
                         color = Tone.danger(),
                         style = MiuixTheme.textStyles.footnote1,
                     )
+                } else if (pickedCourse != null && singleFromDate == null) {
+                    Spacer(Modifier.height(Space.s))
+                    Text(
+                        "近期未找到「${pickedCourse.courseName}」的排课，请手动选择原上课日期",
+                        modifier = Modifier.padding(horizontal = Inset.page),
+                        color = Tone.muted(),
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
+                } else if (pickedCourse != null && singleFromDate != null && !singleFromHasClass) {
+                    Spacer(Modifier.height(Space.s))
+                    val suggest = nearestCourseDate?.let { "，最近有课日为 ${formatLongDate(it)}" }.orEmpty()
+                    Text(
+                        "所选原日期没有「${pickedCourse.courseName}」${selectedFromPeriod.takeIf { it.isNotBlank() }?.let { " ${periodText(it)}" }.orEmpty()}的课$suggest",
+                        modifier = Modifier.padding(horizontal = Inset.page),
+                        color = Tone.warning(),
+                        style = MiuixTheme.textStyles.footnote1,
+                    )
                 } else if (singleSuccess.isNotBlank()) {
                     Spacer(Modifier.height(Space.s))
                     Text(
@@ -520,9 +620,37 @@ fun ScheduleShiftsScreen(
                             singleError = "请选择改期后的目标日期，或勾选「该节临时停课」"
                             return@QingkeButton
                         }
-                        val fromPeriod = coursePeriodOptions.getOrNull(fromPeriodIdx)?.first.orEmpty()
+                        val fromPeriod = selectedFromPeriod
+                        if (!singleFromHasClass) {
+                            singleError = if (fromPeriod.isBlank()) {
+                                "${formatMonthDay(srcDate)} 没有「${course.courseName}」的课，请重新选择原上课日期"
+                            } else {
+                                "${formatMonthDay(srcDate)} 没有「${course.courseName}」${periodText(fromPeriod)}的课，请核对原上课日期或节次"
+                            }
+                            return@QingkeButton
+                        }
+                        val conflict = courseAdjustmentConflict(
+                            existing = snapshot.settings.courseAdjustments,
+                            courseId = course.courseId,
+                            courseName = course.courseName,
+                            fromDate = srcDate,
+                            fromPeriod = fromPeriod,
+                        )
+                        if (conflict != null) {
+                            singleError = conflict
+                            return@QingkeButton
+                        }
                         val toPeriod = if (singleCancelled) "" else targetPeriodOptions.getOrElse(targetPeriodIdx) { "1-2" }
                         val toRoom = if (singleCancelled) "" else roomState.text.toString().trim()
+                        if (!singleCancelled &&
+                            destDate == srcDate &&
+                            toRoom.isBlank() &&
+                            fromPeriod.isNotBlank() &&
+                            canonicalPeriodLabel(toPeriod) == canonicalPeriodLabel(fromPeriod)
+                        ) {
+                            singleError = "目标日期、节次和教室与原课一致，无需调课"
+                            return@QingkeButton
+                        }
                         val id = "adj-${course.courseId.ifBlank { course.courseName }}-$srcDate-${fromPeriod.ifBlank { "all" }}-${if (singleCancelled) "off" else "${destDate}_$toPeriod"}"
                         val err = onAddCourseAdjustment(
                             CourseAdjustment(
@@ -586,6 +714,84 @@ fun ScheduleShiftsScreen(
             destructive = true,
         )
     }
+}
+
+private fun matchesCourseTarget(
+    slot: LessonSlot,
+    courseId: String,
+    courseName: String,
+    fromPeriod: String,
+): Boolean {
+    val sameCourse = (courseId.isNotBlank() && slot.courseId == courseId) ||
+        (courseName.isNotBlank() && slot.courseName == courseName)
+    if (!sameCourse) return false
+    val targetPeriod = fromPeriod.trim()
+    return targetPeriod.isEmpty() ||
+        slot.period == targetPeriod ||
+        canonicalPeriodLabel(slot.period) == canonicalPeriodLabel(targetPeriod)
+}
+
+private fun hasCourseScheduledOn(
+    allSlots: List<LessonSlot>,
+    settings: AppSettings,
+    adjust: CloudScheduleAdjust,
+    holidays: HolidayCalendar,
+    today: LocalDate,
+    courseId: String,
+    courseName: String,
+    date: LocalDate,
+    fromPeriod: String,
+): Boolean {
+    val baseSettings = settings.copy(courseAdjustments = emptyList())
+    return allSlots.forDate(date, baseSettings, today, adjust, holidays)
+        .any { matchesCourseTarget(it, courseId, courseName, fromPeriod) }
+}
+
+private fun findNearestCourseDate(
+    allSlots: List<LessonSlot>,
+    settings: AppSettings,
+    adjust: CloudScheduleAdjust,
+    holidays: HolidayCalendar,
+    today: LocalDate,
+    course: CourseDetail,
+): LocalDate? {
+    val baseSettings = settings.copy(courseAdjustments = emptyList())
+    fun hasOn(date: LocalDate): Boolean =
+        allSlots.forDate(date, baseSettings, today, adjust, holidays)
+            .any { matchesCourseTarget(it, course.courseId, course.courseName, "") }
+    if (hasOn(today)) return today
+    for (offset in 1..140) {
+        val next = today.plus(DatePeriod(days = offset))
+        if (hasOn(next)) return next
+    }
+    for (offset in 1..140) {
+        val prev = today.minus(DatePeriod(days = offset))
+        if (hasOn(prev)) return prev
+    }
+    return null
+}
+
+internal fun courseAdjustmentConflict(
+    existing: List<CourseAdjustment>,
+    courseId: String,
+    courseName: String,
+    fromDate: LocalDate,
+    fromPeriod: String,
+): String? {
+    val srcIso = fromDate.toString()
+    val newCanon = fromPeriod.trim().takeIf { it.isNotBlank() }?.let(::canonicalPeriodLabel).orEmpty()
+    val newSpan = newCanon.takeIf { it.isNotBlank() }?.let(::parsePeriodSpan)
+    val hit = existing.firstOrNull { item ->
+        val sameCourse = (courseId.isNotBlank() && item.courseId == courseId) ||
+            (courseName.isNotBlank() && item.courseName == courseName)
+        if (!sameCourse || item.fromDate != srcIso) return@firstOrNull false
+        val oldCanon = item.fromPeriod.trim().takeIf { it.isNotBlank() }?.let(::canonicalPeriodLabel).orEmpty()
+        if (oldCanon.isEmpty() || newCanon.isEmpty() || oldCanon == newCanon) return@firstOrNull true
+        val oldSpan = parsePeriodSpan(oldCanon)
+        oldSpan != null && newSpan != null && maxOf(oldSpan.start, newSpan.start) <= minOf(oldSpan.end, newSpan.end)
+    } ?: return null
+    val action = if (hit.cancelled) "停课" else "调课"
+    return "${formatMonthDay(fromDate)} 该门课已有${action}记录，请先删除旧记录再重新设置"
 }
 
 private fun formatCourseAdjustment(item: CourseAdjustment): String {

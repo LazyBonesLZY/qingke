@@ -60,9 +60,13 @@ private fun computeWeekSet(raw: String): Set<Int> {
         val weeks = if (endpoints.isEmpty()) {
             emptyList()
         } else {
-            val lo = endpoints.min().coerceAtLeast(1L).toInt()
-            val hi = endpoints.max().coerceAtMost(40L).toInt()
-            if (lo <= hi) (lo..hi).toList() else emptyList()
+            val rawLo = endpoints.min()
+            val rawHi = endpoints.max()
+            if (rawHi < 1L || rawLo > 40L) {
+                emptyList()
+            } else {
+                (rawLo.coerceAtLeast(1L).toInt()..rawHi.coerceAtMost(40L).toInt()).toList()
+            }
         }
         out += when (parity) {
             1 -> weeks.filter { it % 2 == 1 }

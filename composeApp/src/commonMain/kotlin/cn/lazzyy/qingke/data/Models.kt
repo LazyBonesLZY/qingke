@@ -182,11 +182,15 @@ fun defaultZfYearCode(today: LocalDate = nowDateTime().date): String =
 fun defaultZfTermCode(today: LocalDate = nowDateTime().date): String =
     if (today.monthNumber >= 8 || today.monthNumber <= 1) "3" else "12"
 
-/** 将学期序号（1/2/3）转换为当前教务系统对应的学期代码（正方 3/12/16，强智 1/2）。 */
+/**
+ * 将学期序号（1/2/3）转换为当前教务系统对应的学期代码：
+ * 正方 3/12/16；强智 1/2/16（第 3 学期统一存无歧义码 "16" 避免与正方第 1 学期 "3" 冲突，
+ * 发强智网络请求时再由 [zhkuTermId] 转为 "-3"）。
+ */
 fun normalizeTermCodeForSchool(termIndex: Int, kingosoft: Boolean): String = when {
     kingosoft -> when (termIndex) {
         2 -> "2"
-        3 -> "3"
+        3 -> "16"
         else -> "1"
     }
     else -> when (termIndex) {

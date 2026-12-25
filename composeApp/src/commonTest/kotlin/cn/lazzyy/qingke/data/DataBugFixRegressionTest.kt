@@ -257,33 +257,49 @@ class DataBugFixRegressionTest {
         assertFalse(withNoon.clockKnown("1-2"))
     }
 
-    // #8 [P1] Kingosoft term 3 ("3") vs Zhengfang term 1 ("3") disambiguation
+    // #8 [P1] Kingosoft term 3 normalizes to unambiguous "16" while retaining backward-compat for legacy "3"
     @Test
     fun kingosoftTerm3DoesNotCollideWithZhengfangTerm1() {
+        // 强智第 3 学期统一规范为无歧义码 "16"，UI 不传 kingosoft 也能正确识别与展示第 3 学期
+        assertEquals("16", normalizeTermCodeForSchool(3, kingosoft = true))
+        assertEquals("2026" to "16", parseZhkuTerm("2026-2027-3"))
+        assertEquals(3, parseTermIndexOrNull("16"))
+        assertEquals("2026-2027 第3学期", formatSyncTermLabel("2026", "16"))
+        assertTrue(termStartMatchesTerm("2027-07-05", "2026", "16"))
+        assertFalse(termStartMatchesTerm("2026-09-07", "2026", "16"))
+
+        // 仍兼容历史存档里已写入的强智 termCode = "3"
         assertEquals(1, parseTermIndexOrNull("3", kingosoft = false))
         assertEquals(3, parseTermIndexOrNull("3", kingosoft = true))
         assertEquals("2026-2027 第1学期", formatSyncTermLabel("2026", "3", kingosoft = false))
         assertEquals("2026-2027 第3学期", formatSyncTermLabel("2026", "3", kingosoft = true))
 
-        assertEquals("2026-2027-3", zhkuTermId("2026", "3"))
         assertEquals("2026-2027-3", zhkuTermId("2026", "16"))
+        assertEquals("2026-2027-3", zhkuTermId("2026", "3"))
         assertEquals("2026-2027-2", zhkuTermId("2026", "2"))
         assertEquals("2026-2027-1", zhkuTermId("2026", "1"))
 
         assertTrue(termStartMatchesTerm("2027-07-05", "2026", "3", kingosoft = true))
         assertFalse(termStartMatchesTerm("2026-09-07", "2026", "3", kingosoft = true))
 
-        val zhkuTerm3Settings = AppSettings(schoolId = School.Zhku.id, yearCode = "2026", termCode = "3")
-        assertEquals(2026 to 3, zhkuTerm3Settings.currentTermKey())
+        val zhkuTerm3Normalized = AppSettings(schoolId = School.Zhku.id, yearCode = "2026", termCode = "16")
+        val zhkuTerm3Legacy = AppSettings(schoolId = School.Zhku.id, yearCode = "2026", termCode = "3")
+        assertEquals(2026 to 3, zhkuTerm3Normalized.currentTermKey())
+        assertEquals(2026 to 3, zhkuTerm3Legacy.currentTermKey())
         val term1Grade = GradeItem("C1", "一学期课", "2", "90", "4.0", term = "2026-2027-1")
         val term3Grade = GradeItem("C3", "小学期课", "2", "95", "4.5", term = "2026-2027-3")
-        assertEquals(listOf(term3Grade), listOf(term1Grade, term3Grade).inTerm(zhkuTerm3Settings.currentTermKey()))
+        assertEquals(listOf(term3Grade), listOf(term1Grade, term3Grade).inTerm(zhkuTerm3Normalized.currentTermKey()))
+        assertEquals(listOf(term3Grade), listOf(term1Grade, term3Grade).inTerm(zhkuTerm3Legacy.currentTermKey()))
 
-        assertEquals("第3学期", parseZhkuProfile("", "2026-2027-3", emptyList()).termLabel)
-        assertEquals("第3学期", parseGdstyProfile("", "2026-2027-3").termLabel)
+        val zhkuProf = parseZhkuProfile("", "2026-2027-3", emptyList())
+        assertEquals("16", zhkuProf.termCode)
+        assertEquals("第3学期", zhkuProf.termLabel)
+        val gdstyProf = parseGdstyProfile("", "2026-2027-3")
+        assertEquals("16", gdstyProf.termCode)
+        assertEquals("第3学期", gdstyProf.termLabel)
     }
 
-    // #9 [P1] parseWeekSet fullwidth tilde, "至", and single-endpoint out-of-bounds clamping
+    // #9 [P1] parseWeekSet fullwidth tilde, "至", single-endpoint clamping, and Long->Int overflow safety
     @Test
     fun parseWeekSetHandlesFullwidthDelimitersAndClampsSingleEndOutOfBounds() {
         assertEquals((1..8).toSet(), parseWeekSet("1～8周"))
@@ -295,6 +311,10 @@ class DataBugFixRegressionTest {
         assertEquals(emptySet(), parseWeekSet("0-0周"))
         assertEquals(emptySet(), parseWeekSet("41-45周"))
         assertEquals(emptySet(), parseWeekSet("-5周"))
+        // 超 Int.MAX_VALUE 数值不得截断溢出触发 OOM 或误返回全周
+        assertEquals(emptySet(), parseWeekSet("3000000000"))
+        assertEquals(emptySet(), parseWeekSet("4294967297"))
+        assertEquals((1..40).toSet(), parseWeekSet("1-3000000000周"))
     }
 
     // #10 [P1] forDate() respects source-day single adjustments on full-day shifts and chained/swapped shifts

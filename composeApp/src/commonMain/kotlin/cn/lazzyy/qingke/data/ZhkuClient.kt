@@ -743,7 +743,7 @@ internal fun parseZhkuProfile(html: String, xnxq: String, slots: List<LessonSlot
         yearCode = year,
         termLabel = when (term) {
             "2" -> "第2学期"
-            "3" -> "第3学期"
+            "3", "16" -> "第3学期"
             else -> "第1学期"
         },
     )

@@ -68,6 +68,7 @@ import cn.lazzyy.qingke.data.resolvedRemindLead
 import cn.lazzyy.qingke.data.smartTomorrowReminderScheduleLabel
 import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.ExpandPanel
+import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeCard
@@ -83,6 +84,7 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -328,17 +330,25 @@ fun LiveSettingsScreen(
                         onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietEnabled = on) } },
                     )
                     ExpandPanel(visible = settings.classQuietEnabled) {
+                        val uiMode = QingkeAdaptiveTheme.mode
+                        val palette = QingkeAdaptiveTheme.palette
                         Column(
                             Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                            verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
                         ) {
-                            QuietModes.forEach { (id, title, summary) ->
+                            QuietModes.forEachIndexed { index, (id, title, summary) ->
+                                if (index > 0 && uiMode == QingkeUiMode.Glasmio) {
+                                    HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                                }
                                 QingkeRadioPreference(
                                     title = title,
                                     summary = summary,
                                     selected = quietMode == id,
                                     onClick = { onUpdateSettings { it.copy(classQuietMode = id) } },
                                 )
+                            }
+                            if (uiMode == QingkeUiMode.Glasmio) {
+                                HairlineDivider(startIndent = Inset.page, color = palette.separator)
                             }
                             QingkeSwitchPreference(
                                 title = "同步开启勿扰模式",
@@ -355,12 +365,20 @@ fun LiveSettingsScreen(
                                 },
                             )
                             ExpandPanel(visible = settings.classQuietDnd) {
-                                QingkeSwitchPreference(
-                                    title = "完全勿扰（屏蔽闹钟与星标）",
-                                    summary = if (settings.classQuietTotalDnd) "上课期间拦截全部提示音" else "关闭则使用优先勿扰，放行闹钟与星标联系人",
-                                    checked = settings.classQuietTotalDnd,
-                                    onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietTotalDnd = on) } },
-                                )
+                                Column(Modifier.fillMaxWidth()) {
+                                    if (uiMode == QingkeUiMode.Glasmio) {
+                                        HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                                    }
+                                    QingkeSwitchPreference(
+                                        title = "完全勿扰（屏蔽闹钟与星标）",
+                                        summary = if (settings.classQuietTotalDnd) "上课期间拦截全部提示音" else "关闭则使用优先勿扰，放行闹钟与星标联系人",
+                                        checked = settings.classQuietTotalDnd,
+                                        onCheckedChange = { on -> onUpdateSettings { it.copy(classQuietTotalDnd = on) } },
+                                    )
+                                }
+                            }
+                            if (uiMode == QingkeUiMode.Glasmio) {
+                                HairlineDivider(startIndent = Inset.page, color = palette.separator)
                             }
                             QingkeSwitchPreference(
                                 title = "同时静音媒体音量",
@@ -557,7 +575,9 @@ private fun LiveHeroStatusCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                StatusTag(romLabel, color = Tone.muted())
+                if (romLabel.isNotBlank()) {
+                    StatusTag(romLabel, color = Tone.muted())
+                }
             }
             Spacer(Modifier.height(Space.xs))
             Text(

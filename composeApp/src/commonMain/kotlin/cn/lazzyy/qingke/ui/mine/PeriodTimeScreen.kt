@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -31,9 +31,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.canonicalPeriodLabel
@@ -51,10 +56,15 @@ import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeBasicRow
 import cn.lazzyy.qingke.ui.adaptive.QingkeButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -142,46 +152,68 @@ fun PeriodTimeScreen(
     val newEndClockState = remember { TextFieldState("23:10") }
 
     var expanded by rememberSaveable(resetToken) { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(bottom = Space.l)) {
-        Spacer(Modifier.height(Space.s))
-        Text(
-            if (fetched.isNotEmpty()) {
-                "已同步 ${fetched.size} 节教务作息 · 点按节次修改时间"
-            } else {
-                "点按节次修改时间，使用 24 小时制（如 08:00）"
-            },
-            modifier = Modifier.padding(horizontal = Inset.page),
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.footnote1,
+    val uiMode = QingkeAdaptiveTheme.mode
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val leadShadow = if (customBg) {
+        Shadow(
+            color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.72f),
+            offset = Offset(0f, 1f),
+            blurRadius = 5f,
         )
-        QingkeSectionTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
-        QingkeCard(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            insideMargin = PaddingValues(0.dp),
-        ) {
-            LazyColumn {
-                itemsIndexed(blocks, key = { _, block -> "period-$resetToken-${block.label}" }) { index, block ->
-                    if (index > 0) HairlineDivider(Modifier.padding(horizontal = Inset.page))
+    } else null
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+    ) {
+        item(key = "header") {
+            Spacer(Modifier.height(Space.s))
+            Text(
+                if (fetched.isNotEmpty()) {
+                    "已同步 ${fetched.size} 节教务作息 · 点按节次修改时间"
+                } else {
+                    "点按节次修改时间，使用 24 小时制（如 08:00）"
+                },
+                modifier = Modifier.padding(horizontal = Inset.page),
+                color = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.80f) else Tone.muted(),
+                style = MiuixTheme.textStyles.footnote1.copy(shadow = leadShadow),
+            )
+            QingkeSectionTitle(text = if (overrides.isEmpty()) "节次时间" else "节次时间 · 已改 ${overrides.size} 节")
+        }
+        item(key = "blocks-$resetToken") {
+            QingkeSettingsCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            ) {
+                blocks.forEachIndexed { index, block ->
+                    if (index > 0 && uiMode == QingkeUiMode.Miuix) {
+                        HairlineDivider(Modifier.padding(horizontal = Inset.page))
+                    }
                     val rawOverride = overrideFor(block.label)
                     val customized = rawOverride != null
                     val removable = block.label !in baseLabels && customized
                     val open = expanded == block.label
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clickable { expanded = if (open) null else block.label }
-                            .padding(Inset.card),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.s),
-                    ) {
-                        Text(periodText(block.label), Modifier.weight(1f), style = MiuixTheme.textStyles.main,
-                            color = MiuixTheme.colorScheme.onBackground, fontWeight = FontWeight.Medium)
-                        val clock = if (block.start.isBlank() || block.end.isBlank()) "未设置" else "${block.start}–${block.end}"
-                        Text(clock, style = MiuixTheme.textStyles.body2,
-                            color = if (customized) MiuixTheme.colorScheme.primary else Tone.muted())
-                        if (open) StatusTag("收起") else RowChevron()
-                    }
+                    val clock = if (block.start.isBlank() || block.end.isBlank()) "未设置" else "${block.start}–${block.end}"
+                    QingkeBasicRow(
+                        title = periodText(block.label),
+                        endActions = {
+                            Text(
+                                clock,
+                                style = MiuixTheme.textStyles.body2,
+                                color = if (customized) MiuixTheme.colorScheme.primary else Tone.muted(),
+                            )
+                            if (open) StatusTag("收起") else RowChevron()
+                        },
+                        onClick = { expanded = if (open) null else block.label },
+                    )
                     if (open) {
-                        Column(Modifier.padding(horizontal = Inset.page).padding(bottom = Space.m)) {
+                        QingkeSettingsBlock(
+                            insideMargin = PaddingValues(
+                                start = Inset.page,
+                                end = Inset.page,
+                                top = Space.xs,
+                                bottom = Space.m,
+                            ),
+                        ) {
                             PeriodTimeRow(
                                 label = block.label,
                                 resetToken = resetToken,
@@ -211,175 +243,175 @@ fun PeriodTimeScreen(
                         }
                     }
                 }
-                item(key = "actions") {
-                    Spacer(Modifier.height(Space.m))
+            }
+        }
+        item(key = "actions") {
+            Spacer(Modifier.height(Space.m))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                if (!hasPeriodZero) {
+                    QingkeTextButton(
+                        text = "+ 添加早读",
+                        onClick = {
+                            onUpdate { s ->
+                                val next = removeOverrideKeys(s.periodTimeOverrides, "0").toMutableMap()
+                                next["0"] = "07:30-08:15"
+                                s.copy(periodTimeOverrides = next)
+                            }
+                            resetToken++
+                        },
+                        modifier = Modifier.weight(1f),
+                        minHeight = 44.dp,
+                    )
+                }
+                QingkeTextButton(
+                    text = if (showAddBlock) "收起新增" else "+ 新增节次块",
+                    onClick = {
+                        if (!showAddBlock) {
+                            newStartSecState.setTextAndPlaceCursorAtEnd(nextStartSection.toString())
+                            newEndSecState.setTextAndPlaceCursorAtEnd(nextEndSection.toString())
+                        }
+                        showAddBlock = !showAddBlock
+                    },
+                    modifier = Modifier.weight(1f),
+                    minHeight = 44.dp,
+                )
+            }
+        }
+        if (showAddBlock) {
+            item(key = "add") {
+                Spacer(Modifier.height(Space.s))
+                val addStartSec = newStartSecState.text.toString().trim().toIntOrNull()?.takeIf { it in 0..99 }
+                val addEndSec = (newEndSecState.text.toString().trim().ifBlank { newStartSecState.text.toString().trim() })
+                    .toIntOrNull()?.takeIf { it in 0..99 }
+                val rawAddStartClk = newStartClockState.text.toString()
+                val rawAddEndClk = newEndClockState.text.toString()
+                val addStartClk = if (looksComplete(rawAddStartClk)) normalizeClock(rawAddStartClk) else null
+                val addEndClk = if (looksComplete(rawAddEndClk)) normalizeClock(rawAddEndClk) else null
+                val candidateKey = if (addStartSec != null && addEndSec != null && addEndSec >= addStartSec) {
+                    canonicalPeriodLabel(if (addStartSec == addEndSec) "$addStartSec" else "$addStartSec-$addEndSec")
+                } else null
+                val overlapConflict = if (candidateKey != null && addStartSec != null && addEndSec != null) {
+                    blocks.any { b ->
+                        canonicalPeriodLabel(b.label) != candidateKey &&
+                            parsePeriodSpan(b.label)?.let { s -> maxOf(s.start, addStartSec) <= minOf(s.end, addEndSec) } == true
+                    }
+                } else false
+                val addError = when {
+                    addStartSec == null || addEndSec == null || addEndSec < addStartSec ->
+                        "节次须满足 0 ≤ 开始 ≤ 结束 ≤ 99"
+                    overlapConflict ->
+                        "与现有节次块部分重叠，请直接修改已有块或填写不重叠的起止节次"
+                    addStartClk == null || addEndClk == null ->
+                        "请输入完整的 24 小时制时间（如 22:00）"
+                    addEndClk <= addStartClk ->
+                        "结束时间要晚于开始时间"
+                    else -> null
+                }
+                val canAddBlock = addError == null && candidateKey != null
+                QingkeCard(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                    insideMargin = Inset.card,
+                ) {
+                    Text(
+                        "新增自定义节次块（支持第 0 节早读与任意扩展节次）",
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(Space.s))
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
-                        if (!hasPeriodZero) {
-                            QingkeTextButton(
-                                text = "+ 添加早读",
-                                onClick = {
-                                    onUpdate { s ->
-                                        val next = removeOverrideKeys(s.periodTimeOverrides, "0").toMutableMap()
-                                        next["0"] = "07:30-08:15"
-                                        s.copy(periodTimeOverrides = next)
-                                    }
-                                    resetToken++
-                                },
-                                modifier = Modifier.weight(1f),
-                                minHeight = 44.dp,
-                            )
-                        }
-                        QingkeTextButton(
-                            text = if (showAddBlock) "收起新增" else "+ 新增节次块",
-                            onClick = {
-                                if (!showAddBlock) {
-                                    newStartSecState.setTextAndPlaceCursorAtEnd(nextStartSection.toString())
-                                    newEndSecState.setTextAndPlaceCursorAtEnd(nextEndSection.toString())
-                                }
-                                showAddBlock = !showAddBlock
-                            },
+                        QingkeTextField(
+                            state = newStartSecState,
+                            label = "开始节",
+                            inputTransformation = InputTransformation.maxLengthTrim(2),
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
-                            minHeight = 44.dp,
+                        )
+                        Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
+                        QingkeTextField(
+                            state = newEndSecState,
+                            label = "结束节",
+                            inputTransformation = InputTransformation.maxLengthTrim(2),
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                }
-                item(key = "add") {
-                    if (showAddBlock) {
-                        Spacer(Modifier.height(Space.s))
-                        val addStartSec = newStartSecState.text.toString().trim().toIntOrNull()?.takeIf { it in 0..99 }
-                        val addEndSec = (newEndSecState.text.toString().trim().ifBlank { newStartSecState.text.toString().trim() })
-                            .toIntOrNull()?.takeIf { it in 0..99 }
-                        val rawAddStartClk = newStartClockState.text.toString()
-                        val rawAddEndClk = newEndClockState.text.toString()
-                        val addStartClk = if (looksComplete(rawAddStartClk)) normalizeClock(rawAddStartClk) else null
-                        val addEndClk = if (looksComplete(rawAddEndClk)) normalizeClock(rawAddEndClk) else null
-                        val candidateKey = if (addStartSec != null && addEndSec != null && addEndSec >= addStartSec) {
-                            canonicalPeriodLabel(if (addStartSec == addEndSec) "$addStartSec" else "$addStartSec-$addEndSec")
-                        } else null
-                        val overlapConflict = if (candidateKey != null && addStartSec != null && addEndSec != null) {
-                            blocks.any { b ->
-                                canonicalPeriodLabel(b.label) != candidateKey &&
-                                    parsePeriodSpan(b.label)?.let { s -> maxOf(s.start, addStartSec) <= minOf(s.end, addEndSec) } == true
-                            }
-                        } else false
-                        val addError = when {
-                            addStartSec == null || addEndSec == null || addEndSec < addStartSec ->
-                                "节次须满足 0 ≤ 开始 ≤ 结束 ≤ 99"
-                            overlapConflict ->
-                                "与现有节次块部分重叠，请直接修改已有块或填写不重叠的起止节次"
-                            addStartClk == null || addEndClk == null ->
-                                "请输入完整的 24 小时制时间（如 22:00）"
-                            addEndClk <= addStartClk ->
-                                "结束时间要晚于开始时间"
-                            else -> null
-                        }
-                        val canAddBlock = addError == null && candidateKey != null
-                        QingkeCard(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-                            insideMargin = Inset.card,
-                        ) {
-                            Text(
-                                "新增自定义节次块（支持第 0 节早读与任意扩展节次）",
-                                style = MiuixTheme.textStyles.body2,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onBackground,
-                            )
-                            Spacer(Modifier.height(Space.s))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Space.s),
-                            ) {
-                                QingkeTextField(
-                                    state = newStartSecState,
-                                    label = "开始节",
-                                    inputTransformation = InputTransformation.maxLengthTrim(2),
-                                    lineLimits = TextFieldLineLimits.SingleLine,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                                QingkeTextField(
-                                    state = newEndSecState,
-                                    label = "结束节",
-                                    inputTransformation = InputTransformation.maxLengthTrim(2),
-                                    lineLimits = TextFieldLineLimits.SingleLine,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            Spacer(Modifier.height(Space.s))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Space.s),
-                            ) {
-                                QingkeTextField(
-                                    state = newStartClockState,
-                                    label = "开始时间",
-                                    inputTransformation = InputTransformation.maxLengthTrim(5),
-                                    lineLimits = TextFieldLineLimits.SingleLine,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
-                                QingkeTextField(
-                                    state = newEndClockState,
-                                    label = "结束时间",
-                                    inputTransformation = InputTransformation.maxLengthTrim(5),
-                                    lineLimits = TextFieldLineLimits.SingleLine,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (addError != null) {
-                                Spacer(Modifier.height(Space.xs))
-                                Text(addError, style = MiuixTheme.textStyles.footnote1, color = Tone.danger())
-                            }
-                            Spacer(Modifier.height(Space.m))
-                            QingkeButton(
-                                onClick = {
-                                    if (!canAddBlock) return@QingkeButton
-                                    val key = candidateKey
-                                    onUpdate { s ->
-                                        val next = removeOverrideKeys(s.periodTimeOverrides, key).toMutableMap()
-                                        next[key] = "$addStartClk-$addEndClk"
-                                        s.copy(periodTimeOverrides = next)
-                                    }
-                                    resetToken++
-                                    showAddBlock = false
-                                },
-                                enabled = canAddBlock,
-                                primary = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                minHeight = 44.dp,
-                            ) {
-                                Text("添加该节次", color = LocalContentColor.current)
-                            }
-                        }
+                    Spacer(Modifier.height(Space.s))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        QingkeTextField(
+                            state = newStartClockState,
+                            label = "开始时间",
+                            inputTransformation = InputTransformation.maxLengthTrim(5),
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("—", style = MiuixTheme.textStyles.body2, color = Tone.muted())
+                        QingkeTextField(
+                            state = newEndClockState,
+                            label = "结束时间",
+                            inputTransformation = InputTransformation.maxLengthTrim(5),
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                }
-                item(key = "reset") {
+                    if (addError != null) {
+                        Spacer(Modifier.height(Space.xs))
+                        Text(addError, style = MiuixTheme.textStyles.footnote1, color = Tone.danger())
+                    }
                     Spacer(Modifier.height(Space.m))
                     QingkeButton(
-                        onClick = { confirmClear = true },
-                        enabled = overrides.isNotEmpty(),
-                        destructive = overrides.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                        onClick = {
+                            if (!canAddBlock) return@QingkeButton
+                            val key = candidateKey
+                            onUpdate { s ->
+                                val next = removeOverrideKeys(s.periodTimeOverrides, key).toMutableMap()
+                                next[key] = "$addStartClk-$addEndClk"
+                                s.copy(periodTimeOverrides = next)
+                            }
+                            resetToken++
+                            showAddBlock = false
+                        },
+                        enabled = canAddBlock,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth(),
                         minHeight = 44.dp,
                     ) {
-                        if (overrides.isEmpty()) {
-                            Text("还没有改过任何一节", color = LocalContentColor.current)
-                        } else {
-                            Text("清除 ${overrides.size} 节修改，回到$sourceName", color = Tone.danger())
-                        }
+                        Text("添加该节次", color = LocalContentColor.current)
                     }
-                    Spacer(Modifier.height(Space.xl))
                 }
             }
+        }
+        item(key = "reset") {
+            Spacer(Modifier.height(Space.m))
+            QingkeButton(
+                onClick = { confirmClear = true },
+                enabled = overrides.isNotEmpty(),
+                destructive = overrides.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                minHeight = 44.dp,
+            ) {
+                if (overrides.isEmpty()) {
+                    Text("还没有改过任何一节", color = LocalContentColor.current)
+                } else {
+                    Text("清除 ${overrides.size} 节修改，回到$sourceName", color = LocalContentColor.current)
+                }
+            }
+            Spacer(Modifier.height(Space.xl))
         }
     }
 
@@ -435,11 +467,12 @@ private fun PeriodTimeRow(
         if (customized) Row(verticalAlignment = Alignment.CenterVertically) {
             StatusTag("已自定义")
             if (removable) {
+                val removeShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
                 Text(
                     "移除",
                     modifier = Modifier
                         .padding(start = Space.s)
-                        .clip(Radius.small)
+                        .clip(removeShape)
                         .clickable(onClick = onRemove)
                         .padding(horizontal = Space.xs, vertical = 2.dp),
                     style = MiuixTheme.textStyles.footnote1,

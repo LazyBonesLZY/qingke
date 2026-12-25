@@ -1,6 +1,7 @@
 package cn.lazzyy.qingke.ui.campusnet
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -61,6 +63,7 @@ import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.datetime.Clock
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
@@ -70,8 +73,10 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.NoNetwork1
@@ -143,6 +148,7 @@ fun CampusNetScreen(
         contentPadding = tabPagePadding(contentPadding),
     ) {
         item(key = "header-hero", contentType = "hero") {
+            Spacer(Modifier.height(Space.l))
             ScreenHeader(
                 eyebrow = "",
                 title = "校园网",
@@ -195,10 +201,16 @@ fun CampusNetScreen(
                     ),
                     onKeyboardAction = if (online) null else KeyboardActionHandler { if (!busy) submitConnect() },
                     trailingIcon = {
-                        QingkeIconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.padding(end = Space.s)) {
+                        val isMiuix = QingkeAdaptiveTheme.mode == QingkeUiMode.Miuix
+                        QingkeIconButton(
+                            onClick = { showPassword = !showPassword },
+                            minSize = if (isMiuix) 36.dp else 26.dp,
+                            modifier = if (isMiuix) Modifier.padding(end = Space.s) else Modifier,
+                        ) {
                             Icon(
                                 painter = rememberSymbolPainter(if (showPassword) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
                                 contentDescription = if (showPassword) "隐藏密码" else "显示密码",
+                                modifier = Modifier.size(18.dp),
                                 tint = Tone.muted(),
                             )
                         }
@@ -389,12 +401,28 @@ private fun CampusNetHeroCard(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val uiMode = QingkeAdaptiveTheme.mode
+            val palette = QingkeAdaptiveTheme.palette
+            val iconBoxShape = when (uiMode) {
+                QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
+                QingkeUiMode.Material -> RoundedCornerShape(14.dp)
+                else -> Radius.medium
+            }
+            val iconBoxBg = when {
+                uiMode == QingkeUiMode.Fluent && online -> palette.successWash
+                uiMode == QingkeUiMode.Fluent && state.phase == CampusNetPhase.Error -> palette.dangerWash
+                uiMode == QingkeUiMode.Fluent -> palette.selectionContainer
+                else -> primary.copy(alpha = if (dark) 0.22f else 0.12f)
+            }
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(Radius.medium)
-                    .background(
-                        primary.copy(alpha = if (dark) 0.22f else 0.12f),
+                    .clip(iconBoxShape)
+                    .background(iconBoxBg)
+                    .then(
+                        if (uiMode == QingkeUiMode.Fluent) {
+                            Modifier.border(1.dp, primary.copy(alpha = 0.28f), iconBoxShape)
+                        } else Modifier,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -460,7 +488,7 @@ private fun CampusNetHeroCard(
                 ) {
                     Text(
                         "断开下线",
-                        color = Tone.danger(),
+                        color = LocalContentColor.current,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -475,7 +503,7 @@ private fun CampusNetHeroCard(
                 ) {
                     Text(
                         "手动心跳",
-                        color = primary,
+                        color = LocalContentColor.current,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -561,7 +589,7 @@ private fun OnlineElapsedMeta(
         Spacer(Modifier.height(Space.m))
         Text(
             metaItems.joinToString(" · "),
-            style = MiuixTheme.textStyles.footnote1,
+            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
             color = color,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -575,13 +603,13 @@ private fun SessionFactRow(label: String, value: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             label,
             style = MiuixTheme.textStyles.footnote1,
             color = Tone.muted(),
-            modifier = Modifier.widthIn(min = 88.dp).padding(end = Space.s),
+            modifier = Modifier.widthIn(min = 88.dp).padding(end = Space.s, top = 1.dp),
             maxLines = 1,
         )
         Text(
@@ -589,7 +617,7 @@ private fun SessionFactRow(label: String, value: String) {
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

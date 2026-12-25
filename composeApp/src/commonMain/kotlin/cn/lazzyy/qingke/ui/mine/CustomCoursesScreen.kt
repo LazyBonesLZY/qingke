@@ -1,8 +1,8 @@
 package cn.lazzyy.qingke.ui.mine
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -376,67 +376,109 @@ fun CustomCoursesScreen(
 
         if (customSlots.isNotEmpty()) {
             QingkeSectionTitle(text = "已添加 · ${customSlots.size} 节")
-            QingkeCard(
-                modifier = CustomGroupModifier,
-                insideMargin = PaddingValues(vertical = Space.xs),
-            ) {
-                customSlots.forEachIndexed { index, slot ->
-                    if (index > 0) HairlineDivider(startIndent = Inset.page)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { startEdit(slot) }
-                            .padding(horizontal = Inset.page, vertical = Space.m),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    slot.courseName,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    style = MiuixTheme.textStyles.main,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (editingId == slot.courseId) {
-                                    Spacer(Modifier.width(Space.xs))
-                                    StatusTag("编辑中")
-                                }
-                            }
-                            Spacer(Modifier.height(Space.xs / 2))
-                            val weeksLabel = slot.weeks.trim().let { w ->
-                                when {
-                                    w.isBlank() -> ""
-                                    w.endsWith("周") -> w
-                                    else -> "${w}周"
-                                }
-                            }
-                            val meta = listOf(
-                                "周${WeekdayNames.getOrElse(slot.weekday - 1) { "?" }} ${periodText(slot.period, slot.periodLabel)}",
-                                weeksLabel,
-                                slot.room,
-                                slot.teacher,
-                            ).filter { it.isNotBlank() }.joinToString(" · ")
+            val uiMode = QingkeAdaptiveTheme.mode
+            val palette = QingkeAdaptiveTheme.palette
+            val deleteShape = if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
+            val rowItem: @Composable (LessonSlot) -> Unit = { slot ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { startEdit(slot) }
+                        .padding(horizontal = Inset.page, vertical = Space.m),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                meta,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = Tone.muted(),
-                                maxLines = 2,
+                                slot.courseName,
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = MiuixTheme.textStyles.main,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onBackground,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (editingId == slot.courseId) {
+                                Spacer(Modifier.width(Space.xs))
+                                StatusTag("编辑中")
+                            }
                         }
+                        Spacer(Modifier.height(Space.xs / 2))
+                        val weeksLabel = slot.weeks.trim().let { w ->
+                            when {
+                                w.isBlank() -> ""
+                                w.endsWith("周") -> w
+                                else -> "${w}周"
+                            }
+                        }
+                        val meta = listOf(
+                            "周${WeekdayNames.getOrElse(slot.weekday - 1) { "?" }} ${periodText(slot.period, slot.periodLabel)}",
+                            weeksLabel,
+                            slot.room,
+                            slot.teacher,
+                        ).filter { it.isNotBlank() }.joinToString(" · ")
                         Text(
-                            "删除",
-                            modifier = Modifier
-                                .padding(start = Space.s)
-                                .clip(Radius.small)
-                                .clickable { deletingSlot = slot }
-                                .padding(horizontal = Space.s, vertical = Space.xs),
-                            style = MiuixTheme.textStyles.body2,
-                            color = Tone.danger(),
+                            meta,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = Tone.muted(),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    Text(
+                        "删除",
+                        modifier = Modifier
+                            .padding(start = Space.s)
+                            .clip(deleteShape)
+                            .clickable { deletingSlot = slot }
+                            .padding(horizontal = Space.s, vertical = Space.xs),
+                        style = MiuixTheme.textStyles.body2,
+                        color = Tone.danger(),
+                    )
+                }
+            }
+            when (uiMode) {
+                QingkeUiMode.Fluent -> Column(
+                    modifier = CustomGroupModifier,
+                    verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+                ) {
+                    customSlots.forEach { slot ->
+                        QingkeCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = palette.innerRadius,
+                            insideMargin = PaddingValues(0.dp),
+                        ) { rowItem(slot) }
+                    }
+                }
+                QingkeUiMode.Material -> Column(
+                    modifier = CustomGroupModifier.clip(RoundedCornerShape(palette.cardRadius)),
+                    verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+                ) {
+                    customSlots.forEach { slot ->
+                        QingkeCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 6.dp,
+                            insideMargin = PaddingValues(0.dp),
+                        ) { rowItem(slot) }
+                    }
+                }
+                QingkeUiMode.Glasmio -> QingkeCard(
+                    modifier = CustomGroupModifier,
+                    cornerRadius = palette.cardRadius,
+                    insideMargin = PaddingValues(vertical = 2.dp),
+                ) {
+                    customSlots.forEachIndexed { index, slot ->
+                        if (index > 0) HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                        rowItem(slot)
+                    }
+                }
+                QingkeUiMode.Miuix -> QingkeCard(
+                    modifier = CustomGroupModifier,
+                    insideMargin = PaddingValues(vertical = Space.xs),
+                ) {
+                    customSlots.forEachIndexed { index, slot ->
+                        if (index > 0) HairlineDivider(startIndent = Inset.page)
+                        rowItem(slot)
                     }
                 }
             }
@@ -467,23 +509,42 @@ private fun SelectChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
     val primary = MiuixTheme.colorScheme.primary
+    val chipShape = if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     val bg by animateColorAsState(
-        targetValue = if (selected) primary.copy(alpha = 0.14f) else Tone.muted().copy(alpha = 0.08f),
+        targetValue = when {
+            selected && uiMode == QingkeUiMode.Material -> palette.selectionContainer
+            selected -> primary.copy(alpha = 0.14f)
+            uiMode == QingkeUiMode.Fluent -> palette.cardElevatedSurface
+            else -> Tone.muted().copy(alpha = 0.08f)
+        },
         animationSpec = QingkeMotion.colorSpring(),
         label = "chip-bg",
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+        targetValue = when {
+            selected && uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
+            selected -> primary
+            else -> MiuixTheme.colorScheme.onBackground
+        },
         animationSpec = QingkeMotion.colorSpring(),
         label = "chip-text",
     )
-    val chipShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
+    val borderMod = if (uiMode == QingkeUiMode.Fluent) {
+        Modifier.border(
+            width = 1.dp,
+            color = if (selected) palette.accent.copy(alpha = 0.45f) else palette.cardBorder,
+            shape = chipShape,
+        )
+    } else Modifier
     Text(
         label,
         modifier = modifier
             .clip(chipShape)
             .background(bg)
+            .then(borderMod)
             .clickable(onClick = onClick)
             .padding(vertical = Space.s),
         textAlign = TextAlign.Center,

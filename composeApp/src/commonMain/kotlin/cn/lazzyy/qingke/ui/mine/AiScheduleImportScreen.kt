@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AI_SCHEDULE_IMPORT_PROMPT
 import cn.lazzyy.qingke.data.AppSnapshot
@@ -211,6 +212,7 @@ fun AiScheduleImportScreen(
                                 fontWeight = FontWeight.Medium,
                                 color = MiuixTheme.colorScheme.onBackground,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -223,6 +225,7 @@ fun AiScheduleImportScreen(
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = Tone.muted(),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         StatusTag("自定义", color = Tone.muted())

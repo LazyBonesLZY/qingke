@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLengthTrim
@@ -47,8 +48,10 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -81,11 +84,12 @@ fun CourseSearchScreen(
                 modifier = Modifier.weight(1f),
             )
             if (queryState.text.isNotEmpty()) {
+                val clearShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
                 Text(
                     "清空",
                     modifier = Modifier
                         .padding(start = Space.s)
-                        .clip(Radius.small)
+                        .clip(clearShape)
                         .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
                         .padding(horizontal = Space.s, vertical = Space.m),
                     style = MiuixTheme.textStyles.body2,
@@ -113,6 +117,8 @@ fun CourseSearchScreen(
                     CourseResult(
                         hit = hit,
                         isCustom = id in customKeys || id.startsWith("custom:") || id.startsWith("ai-"),
+                        customTintHex = settings.courseTintHex,
+                        courseColors = settings.courseColors,
                         onClick = { nav.open(Route.Course(id)) },
                     )
                 }
@@ -122,9 +128,20 @@ fun CourseSearchScreen(
 }
 
 @Composable
-private fun CourseResult(hit: CourseSearchHit, isCustom: Boolean, onClick: () -> Unit) {
+private fun CourseResult(
+    hit: CourseSearchHit,
+    isCustom: Boolean,
+    customTintHex: String = "",
+    courseColors: Map<String, String> = emptyMap(),
+    onClick: () -> Unit,
+) {
     val detail = hit.detail
-    val accent = resolveCourseAccent(detail.courseId, LocalQingkeDark.current)
+    val accent = resolveCourseAccent(
+        key = detail.courseId,
+        dark = LocalQingkeDark.current,
+        customTintHex = customTintHex,
+        courseColors = courseColors,
+    )
     val schedule = remember(detail) {
         detail.slots.map { slot ->
             val day = WeekdayNames.getOrNull(slot.weekday - 1)?.let { "周$it" } ?: slot.weekdayName

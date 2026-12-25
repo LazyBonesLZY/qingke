@@ -36,13 +36,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeBackHandler
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.GradeItem
@@ -206,11 +210,12 @@ fun GradesScreen(
                 modifier = Modifier.weight(1f),
             )
             if (queryState.text.isNotEmpty()) {
+                val clearShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
                 Text(
                     "清空",
                     modifier = Modifier
                         .padding(start = Space.s)
-                        .clip(Radius.small)
+                        .clip(clearShape)
                         .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
                         .padding(horizontal = Space.s, vertical = Space.xs),
                     style = MiuixTheme.textStyles.body2,
@@ -296,10 +301,19 @@ fun GradesScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val customBg = LocalQingkeCustomBackground.current
+                val dark = LocalQingkeDark.current
+                val titleShadow = if (customBg) {
+                    Shadow(
+                        color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.72f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 6f,
+                    )
+                } else null
                 Text(
                     "成绩 · ${results.sumOf { it.third.size }} 条",
                     modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.title3,
+                    style = MiuixTheme.textStyles.title3.copy(shadow = titleShadow),
                     color = MiuixTheme.colorScheme.onBackground,
                 )
                 FilterChip("返回概览", selected = true) { searching = false }
@@ -419,17 +433,24 @@ private fun FilterChip(
 ) {
     val uiMode = QingkeAdaptiveTheme.mode
     val palette = QingkeAdaptiveTheme.palette
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
     val primary = MiuixTheme.colorScheme.primary
     val chipShape = when (uiMode) {
         QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
         QingkeUiMode.Material -> RoundedCornerShape(8.dp)
         else -> Radius.pill
     }
+    val unselectedBg = if (customBg) {
+        if (dark) Color(0xFF141822).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.84f)
+    } else {
+        MiuixTheme.colorScheme.surfaceContainer
+    }
     val bg by animateColorAsState(
         targetValue = when {
             selected && uiMode == QingkeUiMode.Material -> palette.selectionContainer
             selected -> primary
-            else -> MiuixTheme.colorScheme.surfaceContainer
+            else -> unselectedBg
         },
         animationSpec = QingkeMotion.colorSpring(),
         label = "grade-chip-bg",
@@ -444,8 +465,10 @@ private fun FilterChip(
         label = "grade-chip-ink",
     )
     val borderMod = when {
-        uiMode == QingkeUiMode.Fluent && !selected -> Modifier.border(1.dp, palette.cardBorder, chipShape)
-        uiMode == QingkeUiMode.Material && !selected -> Modifier.border(1.dp, palette.separator, chipShape)
+        selected -> Modifier
+        uiMode == QingkeUiMode.Fluent -> Modifier.border(1.dp, palette.cardBorder, chipShape)
+        uiMode == QingkeUiMode.Material -> Modifier.border(1.dp, palette.separator, chipShape)
+        uiMode == QingkeUiMode.Glasmio -> Modifier.border(0.6.dp, palette.cardBorder, chipShape)
         else -> Modifier
     }
     Text(
@@ -487,22 +510,46 @@ private fun GradeAnalyticsCard(
                 Triple("60–69", distribution.pass, Tone.warning()),
                 Triple("<60", distribution.fail, Tone.danger()),
             )
+            val uiMode = QingkeAdaptiveTheme.mode
+            val palette = QingkeAdaptiveTheme.palette
+            val tierShape = if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
+            val fluentWashes = listOf(
+                palette.successWash,
+                palette.selectionContainer,
+                palette.insetSurface,
+                palette.warningWash,
+                palette.dangerWash,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                tiers.forEach { (label, count, color) ->
+                tiers.forEachIndexed { idx, (label, count, color) ->
+                    val tierBg = when {
+                        uiMode == QingkeUiMode.Fluent && count > 0 -> fluentWashes[idx]
+                        uiMode == QingkeUiMode.Fluent -> palette.insetSurface.copy(alpha = 0.55f)
+                        else -> color.copy(alpha = if (count > 0) 0.12f else 0.05f)
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(Radius.small)
-                            .background(color.copy(alpha = if (count > 0) 0.12f else 0.05f))
+                            .clip(tierShape)
+                            .background(tierBg)
+                            .then(
+                                if (uiMode == QingkeUiMode.Fluent) {
+                                    Modifier.border(
+                                        width = 0.8.dp,
+                                        color = if (count > 0) color.copy(alpha = 0.30f) else palette.cardBorder,
+                                        shape = tierShape,
+                                    )
+                                } else Modifier,
+                            )
                             .padding(vertical = Space.s),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             count.toString(),
-                            style = MiuixTheme.textStyles.main,
+                            style = MiuixTheme.textStyles.main.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
                             color = if (count > 0) color else muted.copy(alpha = 0.6f),
                             maxLines = 1,
@@ -539,7 +586,7 @@ private fun GradeAnalyticsCard(
                             Spacer(Modifier.width(Space.s))
                             Text(
                                 "${formatGpa(value)} · ${formatScore(point.credits)}学分",
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Medium,
                                 color = primary,
                                 maxLines = 1,
@@ -604,6 +651,7 @@ private fun GpaHero(
             val gpaValue: @Composable () -> Unit = {
                 Text(
                     value ?: "—",
+                    style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
                     fontSize = Type.display,
                     lineHeight = Type.displayLine,
                     fontWeight = FontWeight.SemiBold,
@@ -639,7 +687,7 @@ private fun GpaHero(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(progressLabel, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
                 Spacer(Modifier.width(Space.s))
-                Text("${kotlin.math.round(progress * 100).toInt()}%", style = MiuixTheme.textStyles.footnote1,
+                Text("${kotlin.math.round(progress * 100).toInt()}%", style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold, color = primary)
             }
             Spacer(Modifier.height(Space.s))
@@ -653,7 +701,11 @@ private fun GradeMetric(label: String, value: String, modifier: Modifier) {
     Column(modifier) {
         Text(label, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
         Spacer(Modifier.height(Space.xs))
-        Text(value, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onBackground)
+        Text(
+            value,
+            style = MiuixTheme.textStyles.title3.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onBackground,
+        )
     }
 }

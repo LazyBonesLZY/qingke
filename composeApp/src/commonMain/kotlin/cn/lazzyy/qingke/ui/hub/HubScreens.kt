@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,11 +32,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.ExamItem
 import cn.lazzyy.qingke.data.FreeRoom
@@ -52,7 +57,6 @@ import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.BadgeTone
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
-import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
@@ -70,6 +74,7 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
 import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.basic.Text
@@ -86,14 +91,23 @@ private fun HubColumn(contentPadding: PaddingValues, content: LazyListScope.() -
     }
 }
 
-/** 页首一句说明：和卡片左缘对齐，最多两行。 */
+/** 页首一句说明：和卡片左缘对齐，最多两行；壁纸模式下自动提升可读性。 */
 @Composable
 private fun PageLead(text: String) {
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val leadShadow = if (customBg) {
+        Shadow(
+            color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.72f),
+            offset = Offset(0f, 1f),
+            blurRadius = 5f,
+        )
+    } else null
     Text(
         text,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        style = MiuixTheme.textStyles.body2,
-        color = Tone.muted(),
+        style = MiuixTheme.textStyles.body2.copy(shadow = leadShadow),
+        color = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.80f) else Tone.muted(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
@@ -183,16 +197,11 @@ fun EmptyRoomScreen(
             QingkeSettingsCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
             ) {
-                val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-                val uiMode = QingkeAdaptiveTheme.mode
                 queryBlocks.forEachIndexed { index, item ->
                     val selected = index == periodIndex
                     // 查今天时，已经下课的大节淡一点，但仍可选（比如想看刚才那节）。
                     val over = dayIndex == todayIndex &&
                         runCatching { LocalTime.parse(item.end) }.getOrNull()?.let { now.time >= it } == true
-                    if (index > 0 && uiMode == QingkeUiMode.Miuix) {
-                        HairlineDivider(modifier = Modifier.padding(horizontal = Space.l), color = divider)
-                    }
                     val clockText = if (item.start.isNotBlank() && item.end.isNotBlank()) "${item.start}-${item.end}" else null
                     QingkeRadioPreference(
                         title = periodText(item.label),
@@ -442,16 +451,12 @@ private fun NoticeBodyStatus(loading: Boolean, titleOnly: Boolean, onRetry: () -
                     color = Tone.muted(),
                 )
                 // 没拿到正文时直接点这里重试，不用先收起再点开。
-                Text(
-                    "重试",
-                    modifier = Modifier
-                        .clip(Radius.pill)
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = Space.m, vertical = Space.xs),
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
+                QingkeTextButton(
+                    text = "重试",
+                    onClick = onRetry,
+                    tonalAccent = true,
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
                 )
             }
         }
@@ -462,14 +467,15 @@ private fun NoticeBodyStatus(loading: Boolean, titleOnly: Boolean, onRetry: () -
 private fun NoticeTableView(table: NoticePart.Table) {
     val columns = maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0, 1)
     val header = if (table.headers.isNotEmpty()) table.headers else null
-    val line = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val line = Tone.divider()
+    val tableShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     val cellWidth = if (columns <= 3) null else 104.dp
     // 外框圆角裁切放在横向滚动之外，滚动时边框不跟着跑。
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(Radius.small)
-            .border(0.5.dp, line, Radius.small)
+            .clip(tableShape)
+            .border(0.5.dp, line, tableShape)
             .then(if (cellWidth != null) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
     ) {
         if (header != null) {

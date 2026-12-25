@@ -34,7 +34,6 @@ import cn.lazzyy.qingke.data.BACKGROUND_WALLPAPER
 import cn.lazzyy.qingke.data.ignoreRequestFailure
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import androidx.core.view.WindowCompat
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 actual fun QingkeBackHandler(enabled: Boolean, onBack: () -> Unit) {
@@ -44,7 +43,7 @@ actual fun QingkeBackHandler(enabled: Boolean, onBack: () -> Unit) {
 @Composable
 actual fun ApplySystemBars() {
     val view = LocalView.current
-    val surface = MiuixTheme.colorScheme.surface.copy(alpha = 1f)
+    val surface = LocalQingkeOpaqueSurface.current
     val dark = LocalQingkeDark.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect

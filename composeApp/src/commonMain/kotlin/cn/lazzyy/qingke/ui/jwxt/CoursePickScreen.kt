@@ -383,22 +383,10 @@ private fun ErrorLine(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 加载中占位：转圈 + 一句在做什么，和 EmptyState 同宽同边距。 */
+/** 加载中占位：统一复用 [JwxtLoadingCard]，和 EmptyState 同宽同边距。 */
 @Composable
 private fun LoadingCard(text: String) {
-    QingkeCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = Inset.card,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-        ) {
-            QingkeLoadingIndicator()
-            Text(text, style = MiuixTheme.textStyles.body2, color = Tone.muted())
-        }
-    }
+    JwxtLoadingCard(text = text)
 }
 
 /** 点开的课程：标题行可收起，下面列出教学班，每个班带「立即选课 / 加入队列」。 */
@@ -416,7 +404,7 @@ private fun OfferPanel(
     onQueue: (CoursePickSection) -> Unit,
 ) {
     val muted = Tone.muted()
-    val divider = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val divider = Tone.divider()
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = PaddingValues(vertical = Space.xs),
@@ -507,14 +495,28 @@ private fun OfferPanel(
                             primary = true,
                             modifier = Modifier.weight(1f),
                             minHeight = CompactButtonHeight,
-                        ) { Text(if (busy) "提交中" else "立即选课", color = LocalContentColor.current) }
+                        ) {
+                            Text(
+                                if (busy) "提交中" else "立即选课",
+                                color = LocalContentColor.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         // 重复加入会把已设好的「到点」状态冲掉（仓库按 id 覆盖），所以已在队列就禁用
                         QingkeButton(
                             onClick = { onQueue(section) },
                             enabled = !busy && !queued,
                             modifier = Modifier.weight(1f),
                             minHeight = CompactButtonHeight,
-                        ) { Text(if (queued) "已在队列" else "加入队列", color = LocalContentColor.current) }
+                        ) {
+                            Text(
+                                if (queued) "已在队列" else "加入队列",
+                                color = LocalContentColor.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -584,13 +586,29 @@ private fun QueueCard(
                 primary = true,
                 modifier = Modifier.weight(1f),
                 minHeight = CompactButtonHeight,
-            ) { Text(if (running) "提交中" else "立即提交", color = LocalContentColor.current) }
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    if (running) "提交中" else "立即提交",
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             QingkeButton(
                 onClick = onToggleClock,
                 enabled = !busy && !done && !running,
                 modifier = Modifier.weight(1f),
                 minHeight = CompactButtonHeight,
-            ) { Text(if (editing) "收起" else "到点", color = LocalContentColor.current) }
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    if (editing) "收起" else "到点",
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val removable = !busy && !running
             QingkeButton(
                 onClick = onRemove,
@@ -598,7 +616,15 @@ private fun QueueCard(
                 destructive = removable,
                 modifier = Modifier.weight(1f),
                 minHeight = CompactButtonHeight,
-            ) { Text("删除", color = if (removable) Tone.danger() else muted) }
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    "删除",
+                    color = LocalContentColor.current,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         ExpandPanel(visible = editing) {
             Column(Modifier.fillMaxWidth()) {

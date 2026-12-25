@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -108,18 +110,18 @@ class WidgetConfigActivity : ComponentActivity() {
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(WindowInsets.statusBars.asPaddingValues())
-                        .padding(WindowInsets.navigationBars.asPaddingValues())
+                        .padding(WindowInsets.statusBars.union(WindowInsets.navigationBars).asPaddingValues())
                         .padding(vertical = Space.l),
                 ) {
                     ScreenHeader("", "小组件样式", "实时预览效果，添加到桌面后可自由缩放")
                     Spacer(Modifier.height(Space.m))
 
+                    val previewShape = RoundedCornerShape(palette.cardRadius)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Inset.page)
-                            .clip(RoundedCornerShape(palette.cardRadius))
+                            .clip(previewShape)
                             .background(
                                 Brush.linearGradient(
                                     if (dark) {
@@ -128,6 +130,11 @@ class WidgetConfigActivity : ComponentActivity() {
                                         listOf(Color(0xFFBFDFFF), Color(0xFFF6D2EA), Color(0xFFCFF3E8))
                                     },
                                 ),
+                            )
+                            .then(
+                                if (palette.cardBorderWidth > 0.dp) {
+                                    Modifier.border(palette.cardBorderWidth, palette.cardBorder, previewShape)
+                                } else Modifier,
                             )
                             .padding(Space.l),
                         contentAlignment = Alignment.Center,

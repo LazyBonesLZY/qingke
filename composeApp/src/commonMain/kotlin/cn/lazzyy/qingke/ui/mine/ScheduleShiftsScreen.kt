@@ -57,6 +57,7 @@ import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
+import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
@@ -81,6 +82,7 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsBlock
 import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -436,9 +438,11 @@ fun ScheduleShiftsScreen(
                         },
                     )
                     ExpandPanel(visible = !singleCancelled) {
+                        val uiMode = QingkeAdaptiveTheme.mode
+                        val palette = QingkeAdaptiveTheme.palette
                         Column(
                             Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                            verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
                         ) {
                             QingkeArrowPreference(
                                 title = "改到哪一天",
@@ -458,6 +462,9 @@ fun ScheduleShiftsScreen(
                                     )
                                 }
                             }
+                            if (uiMode == QingkeUiMode.Glasmio) {
+                                HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                            }
                             QingkeDropdownPreference(
                                 title = "目标节次",
                                 items = targetPeriodOptions.map { periodText(it) },
@@ -465,6 +472,9 @@ fun ScheduleShiftsScreen(
                                 backdrop = glassBackdrop,
                                 onSelectedIndexChange = { targetPeriodIdx = it },
                             )
+                            if (uiMode == QingkeUiMode.Glasmio) {
+                                HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                            }
                             QingkeSettingsBlock(insideMargin = PaddingValues(horizontal = Inset.page, vertical = Space.s)) {
                                 QingkeTextField(
                                     state = roomState,
@@ -696,7 +706,8 @@ private fun ShiftDayPicker(
                                 fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal,
                                 color = when {
                                     isSelected -> MiuixTheme.colorScheme.onPrimary
-                                    !inMonth -> MiuixTheme.colorScheme.onSurfaceContainerVariant.copy(alpha = 0.35f)
+                                    isToday -> MiuixTheme.colorScheme.primary
+                                    !inMonth -> Tone.muted().copy(alpha = 0.4f)
                                     else -> MiuixTheme.colorScheme.onBackground
                                 },
                             )

@@ -38,6 +38,11 @@ import cn.lazzyy.qingke.data.SessionState
 import cn.lazzyy.qingke.data.StudentProfile
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
+import cn.lazzyy.qingke.data.MIUIX_STYLE_OS3
+import cn.lazzyy.qingke.data.UI_MODE_FLUENT
+import cn.lazzyy.qingke.data.UI_MODE_GLASMIO
+import cn.lazzyy.qingke.data.UI_MODE_MATERIAL
+import cn.lazzyy.qingke.data.UI_MODE_MIUIX
 import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.esurfing.CampusNetConfig
@@ -53,6 +58,7 @@ import cn.lazzyy.qingke.data.esurfing.ESurfingTransport
 import cn.lazzyy.qingke.data.esurfing.ESurfingWifiInfo
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
 import cn.lazzyy.qingke.ui.campusnet.CampusNetScreen
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
@@ -63,8 +69,10 @@ import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
 import cn.lazzyy.qingke.ui.mine.AiScheduleImportScreen
+import cn.lazzyy.qingke.ui.mine.CourseAliasesScreen
 import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
 import cn.lazzyy.qingke.ui.mine.MineScreen
+import cn.lazzyy.qingke.ui.mine.PeriodTimeScreen
 import cn.lazzyy.qingke.ui.mine.ScheduleShiftsScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import cn.lazzyy.qingke.ui.timetable.CourseSearchScreen
@@ -73,7 +81,6 @@ import cn.lazzyy.qingke.ui.today.LessonState
 import cn.lazzyy.qingke.ui.today.TimelineRow
 import cn.lazzyy.qingke.ui.today.TodayScreen
 import cn.lazzyy.qingke.ui.today.TodayTimeline
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import java.awt.Color as AwtColor
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
@@ -826,20 +833,20 @@ class VisualShowcaseRenderTest {
         renderPreview("showcase-today-timeline-now-softglass-dark", softGlassDark, width = 412, height = 640) {
             Column(Modifier.fillMaxSize()) {
                 Spacer(Modifier.height(16.dp))
-                SmallTitle(text = "今天的课 · 1 节（上课中）")
+                QingkeSectionTitle(text = "今天的课 · 1 节（上课中）")
                 TodayTimeline(rows = singleNowRow)
                 Spacer(Modifier.height(12.dp))
-                SmallTitle(text = "今天的课 · 3 节（上课中）")
+                QingkeSectionTitle(text = "今天的课 · 3 节（上课中）")
                 TodayTimeline(rows = multiNowRows)
             }
         }
         renderPreview("showcase-today-timeline-now-softglass-light", softGlassLight, width = 412, height = 640) {
             Column(Modifier.fillMaxSize()) {
                 Spacer(Modifier.height(16.dp))
-                SmallTitle(text = "今天的课 · 1 节（上课中）")
+                QingkeSectionTitle(text = "今天的课 · 1 节（上课中）")
                 TodayTimeline(rows = singleNowRow)
                 Spacer(Modifier.height(12.dp))
-                SmallTitle(text = "今天的课 · 3 节（上课中）")
+                QingkeSectionTitle(text = "今天的课 · 3 节（上课中）")
                 TodayTimeline(rows = multiNowRows)
             }
         }
@@ -852,10 +859,10 @@ class VisualShowcaseRenderTest {
         ) {
             Column(Modifier.fillMaxSize()) {
                 Spacer(Modifier.height(16.dp))
-                SmallTitle(text = "今天的课 · 1 节（上课中）")
+                QingkeSectionTitle(text = "今天的课 · 1 节（上课中）")
                 TodayTimeline(rows = singleNowRow)
                 Spacer(Modifier.height(12.dp))
-                SmallTitle(text = "今天的课 · 3 节（上课中）")
+                QingkeSectionTitle(text = "今天的课 · 3 节（上课中）")
                 TodayTimeline(rows = multiNowRows)
             }
         }
@@ -894,6 +901,120 @@ class VisualShowcaseRenderTest {
         )
         renderPreview("showcase-today-empty-term-dark", emptySyncedSnap, width = 412, height = 720) {
             TodayScreen(emptySyncedSnap, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+        }
+    }
+
+    @Test
+    fun rendersFixedBusinessScreensAcrossFourStyles() = onUiThread {
+        val baseLight = realisticSnapshot(themeMode = THEME_LIGHT, showWeekend = false)
+        val baseDark = realisticSnapshot(themeMode = THEME_DARK, showWeekend = false)
+        val fluentLight = baseLight.copy(settings = baseLight.settings.copy(uiMode = UI_MODE_FLUENT))
+        val fluentDark = baseDark.copy(settings = baseDark.settings.copy(uiMode = UI_MODE_FLUENT))
+        val materialLight = baseLight.copy(settings = baseLight.settings.copy(uiMode = UI_MODE_MATERIAL))
+        val materialDark = baseDark.copy(settings = baseDark.settings.copy(uiMode = UI_MODE_MATERIAL))
+        val glasmioLight = baseLight.copy(settings = baseLight.settings.copy(uiMode = UI_MODE_GLASMIO))
+        val glasmioDark = baseDark.copy(settings = baseDark.settings.copy(uiMode = UI_MODE_GLASMIO))
+        val os3Light = baseLight.copy(settings = baseLight.settings.copy(uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS3))
+
+        // 1. Fluent / Material 课表页（4dp 同心卡片、周次条与表头高亮）
+        renderPreview("fixed-timetable-fluent-light", fluentLight) {
+            TimetableScreen(fluentLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+        renderPreview("fixed-timetable-material-light", materialLight) {
+            TimetableScreen(materialLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+        }
+
+        // 2. 校园网（顶边距、等高密码框、Fluent 4dp 图标盒、在线按钮前景色）
+        val wifi = ESurfingWifiInfo(connected = true, label = "已连校园 Wi-Fi", ipv4 = "10.66.18.42", gatewayIp = "10.66.0.1")
+        val transport = object : ESurfingTransport {
+            override suspend fun probeTcpLatencyMs(host: String, port: Int, timeoutMs: Int): Long? = 20L
+            override suspend fun get(url: String, headers: Map<String, String>, connectIpOverride: String?, timeoutMs: Int) = ESurfingHttpResponse(204)
+            override suspend fun post(url: String, headers: Map<String, String>, body: ByteArray, connectIpOverride: String?, timeoutMs: Int) = ESurfingHttpResponse(200)
+            override fun wifiInfo() = wifi
+        }
+        val idleMgr = CampusNetManager(
+            client = ESurfingClient(transport),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(account = "2640153101", channelId = ESurfingChannel.Android.id),
+                savedPassword = "••••••••",
+                phase = CampusNetPhase.Idle,
+                statusTitle = "等待认证",
+                statusDetail = "已接入校园 Wi-Fi，可一键发起天翼认证",
+                wifi = wifi,
+            ),
+            persistToDisk = false,
+        )
+        val onlineMgr = CampusNetManager(
+            client = ESurfingClient(transport),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(account = "2640153101", channelId = ESurfingChannel.Android.id),
+                savedPassword = "••••••••",
+                phase = CampusNetPhase.Online,
+                statusTitle = "校园网已认证",
+                statusDetail = "IP 10.66.18.42 · 已保活 12 次",
+                wifi = wifi,
+                session = ESurfingSession(
+                    account = "2640153101",
+                    channelId = ESurfingChannel.Android.id,
+                    server = "http://121.8.177.212:7001",
+                    ticket = "T",
+                    algoId = "45661533",
+                    clientId = "c",
+                    clientIp = "10.66.18.42",
+                    acIp = "10.0.0.1",
+                    keepRetrySec = 60,
+                    authedAtMillis = kotlinx.datetime.Clock.System.now().toEpochMilliseconds() - 600_000L,
+                ),
+                heartbeatCount = 12,
+            ),
+            persistToDisk = false,
+        )
+        renderPreview("fixed-campusnet-fluent-light", fluentLight) {
+            CampusNetScreen(contentPadding = PaddingValues(), manager = idleMgr)
+        }
+        renderPreview("fixed-campusnet-online-material-dark", materialDark) {
+            CampusNetScreen(contentPadding = PaddingValues(), manager = onlineMgr)
+        }
+
+        // 3. 今日时间线上课中态四风格（无 OS4 边光泄漏）
+        val nowRows = listOf(
+            TimelineRow("计算机科学导论", "1-2节 · H3-104 · 陈明", "08:00", "09:20", LessonState.Past, "cs101", "上午", {}),
+            TimelineRow("中国近现代史纲要", "3-4节 · H4-612 · 陈婷", "09:40", "11:00", LessonState.Now, "his101", "上午", {}),
+            TimelineRow("大学英语", "7-8节 · H3-508 · 周敏", "14:00", "15:20", LessonState.Next, "eng101", "下午", {}),
+        )
+        listOf(
+            "fixed-timeline-fluent-light" to fluentLight,
+            "fixed-timeline-material-light" to materialLight,
+            "fixed-timeline-glasmio-dark" to glasmioDark,
+            "fixed-timeline-os3-light" to os3Light,
+        ).forEach { (name, snap) ->
+            renderPreview(name, snap, width = 412, height = 560) {
+                Column(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.height(16.dp))
+                    QingkeSectionTitle(text = "今天的课 · 3 节")
+                    TodayTimeline(rows = nowRows)
+                }
+            }
+        }
+
+        // 4. 服务页 2×2 宫格、成绩分布、节次时间（零双层嵌套卡片）与课表缩写
+        renderPreview("fixed-services-fluent-light", fluentLight) {
+            JwxtScreen(fluentLight, QingkeNavigator(TabDest.Jwxt), PaddingValues())
+        }
+        renderPreview("fixed-services-material-light", materialLight) {
+            JwxtScreen(materialLight, QingkeNavigator(TabDest.Jwxt), PaddingValues())
+        }
+        renderPreview("fixed-grades-fluent-dark", fluentDark) {
+            GradesScreen(fluentDark, QingkeNavigator(TabDest.Grades), PaddingValues())
+        }
+        renderPreview("fixed-periodtime-fluent-light", fluentLight) {
+            PeriodTimeScreen(fluentLight, PaddingValues()) {}
+        }
+        renderPreview("fixed-periodtime-material-dark", materialDark) {
+            PeriodTimeScreen(materialDark, PaddingValues()) {}
+        }
+        renderPreview("fixed-aliases-glasmio-light", glasmioLight) {
+            CourseAliasesScreen(glasmioLight, PaddingValues()) { _, _, _ -> }
         }
     }
 

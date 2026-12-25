@@ -36,12 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.CloudScheduleAdjust
 import cn.lazzyy.qingke.data.CourseDetail
@@ -248,27 +252,41 @@ fun CourseDetailScreen(
 private fun QuickActionChip(label: String, onClick: () -> Unit) {
     val uiMode = QingkeAdaptiveTheme.mode
     val palette = QingkeAdaptiveTheme.palette
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
     val chipShape = when (uiMode) {
         QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
         QingkeUiMode.Material -> RoundedCornerShape(8.dp)
         else -> Radius.pill
     }
+    val bg = when {
+        customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.80f)
+        uiMode == QingkeUiMode.Material -> palette.selectionContainer
+        else -> MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+    }
+    val ink = if (!customBg && uiMode == QingkeUiMode.Material) {
+        palette.onSelectionContainer
+    } else {
+        MiuixTheme.colorScheme.primary
+    }
     Text(
         label,
         modifier = Modifier
             .clip(chipShape)
-            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .background(bg)
             .then(
-                if (uiMode == QingkeUiMode.Fluent) {
-                    Modifier.border(0.8.dp, palette.accent.copy(alpha = 0.28f), chipShape)
-                } else Modifier,
+                when (uiMode) {
+                    QingkeUiMode.Fluent -> Modifier.border(0.8.dp, palette.accent.copy(alpha = 0.30f), chipShape)
+                    QingkeUiMode.Glasmio -> Modifier.border(0.6.dp, palette.cardBorder, chipShape)
+                    else -> Modifier
+                },
             )
             .clickable(onClick = onClick)
             .padding(horizontal = Space.m, vertical = 6.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontSize = Type.tiny,
         fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.primary,
+        color = ink,
         maxLines = 1,
     )
 }
@@ -297,7 +315,9 @@ private fun CourseColorPickerCard(
 ) {
     val normalized = selectedHex.trim().removePrefix("#").uppercase()
     val primary = MiuixTheme.colorScheme.primary
-    val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val palette = QingkeAdaptiveTheme.palette
+    val outline = palette.separator
+    val swatchTileShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
         insideMargin = Inset.card,
@@ -327,7 +347,7 @@ private fun CourseColorPickerCard(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(Radius.small)
+                                    .clip(swatchTileShape)
                                     .selectable(selected = isSelected, role = Role.RadioButton) { onPick(item.hex) }
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             ) {
@@ -339,7 +359,7 @@ private fun CourseColorPickerCard(
                                             scaleY = scale
                                         }
                                         .clip(CircleShape)
-                                        .background(item.color ?: MiuixTheme.colorScheme.surfaceContainerHigh)
+                                        .background(item.color ?: palette.insetSurface)
                                         .border(
                                             width = if (isSelected) 2.5.dp else 1.dp,
                                             color = borderColor,
@@ -357,9 +377,10 @@ private fun CourseColorPickerCard(
                                     } else if (isSelected) {
                                         Box(
                                             Modifier
-                                                .size(8.dp)
+                                                .size(10.dp)
                                                 .clip(CircleShape)
-                                                .background(primary),
+                                                .background(Color.White)
+                                                .border(1.dp, Color.Black.copy(alpha = 0.22f), CircleShape),
                                         )
                                     }
                                 }
@@ -481,35 +502,44 @@ private fun CourseHeader(
     hasShift: Boolean,
     grade: GradeItem?,
 ) {
-    val muted = Tone.muted()
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val textShadow = if (customBg) {
+        Shadow(
+            color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.72f),
+            offset = Offset(0f, 1f),
+            blurRadius = 6f,
+        )
+    } else null
+    val muted = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.80f) else Tone.muted()
     val score = grade?.score?.takeIf { it.isNotBlank() }
     val gpa = grade?.resolvedGpa()?.let { "绩点 ${formatGpa(it)}" }
     Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
         Text(
             name,
-            style = MiuixTheme.textStyles.title2,
+            style = MiuixTheme.textStyles.title2.copy(shadow = textShadow),
             color = MiuixTheme.colorScheme.onBackground,
         )
         if (courseId.isNotBlank()) {
             Spacer(Modifier.height(Space.xs))
-            Text("课程号 · $courseId", style = MiuixTheme.textStyles.body2, color = muted)
+            Text("课程号 · $courseId", style = MiuixTheme.textStyles.body2.copy(shadow = textShadow), color = muted)
         }
         if (teachers.isNotBlank()) {
             Spacer(Modifier.height(Space.xs))
-            Text("教师 · $teachers", style = MiuixTheme.textStyles.body2, color = muted)
+            Text("教师 · $teachers", style = MiuixTheme.textStyles.body2.copy(shadow = textShadow), color = muted)
         }
         if (score != null || gpa != null) {
             Spacer(Modifier.height(Space.m))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     score ?: gpa.orEmpty(),
-                    style = MiuixTheme.textStyles.title2,
+                    style = MiuixTheme.textStyles.title2.copy(shadow = textShadow, fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     color = scoreColor(grade),
                 )
                 if (score != null && gpa != null) {
                     Spacer(Modifier.width(Space.m))
-                    Text(gpa, style = MiuixTheme.textStyles.footnote1, color = muted)
+                    Text(gpa, style = MiuixTheme.textStyles.footnote1.copy(shadow = textShadow, fontFeatureSettings = "tnum"), color = muted)
                 }
             }
         }

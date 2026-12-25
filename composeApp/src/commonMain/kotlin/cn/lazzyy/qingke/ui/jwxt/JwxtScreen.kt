@@ -16,15 +16,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
+import cn.lazzyy.qingke.LocalPanelRadius
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.coursePickBrief
 import cn.lazzyy.qingke.data.isLow
@@ -48,8 +51,10 @@ import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Text
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -214,7 +219,7 @@ fun JwxtScreen(
     }
 }
 
-/** 入口复用同一个卡片材质。大字号切回列表，保证说明和状态有足够空间。 */
+/** 入口宫格按四种 UI 风格自适应容器几何；大字号切回列表，保证说明和状态有足够空间。 */
 @Composable
 private fun AcademicTools(rows: List<ListRow>) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
@@ -222,36 +227,106 @@ private fun AcademicTools(rows: List<ListRow>) {
             ListGroup(rows, modifier = Modifier)
             return@BoxWithConstraints
         }
-        QingkeCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-            rows.chunked(2).forEachIndexed { line, pair ->
-                if (line > 0) HairlineDivider(Modifier.padding(horizontal = Space.l))
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                    pair.forEachIndexed { index, row ->
-                        if (index > 0) {
-                            Spacer(Modifier.fillMaxHeight().padding(vertical = Space.m).width(1.dp).background(Tone.divider()))
-                        }
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight()
-                                .then(if (row.onClick != null) Modifier.clickable(onClick = row.onClick) else Modifier)
-                                .padding(Inset.card),
+        val uiMode = QingkeAdaptiveTheme.mode
+        val palette = QingkeAdaptiveTheme.palette
+        val tileBody: @Composable (ListRow) -> Unit = { row ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                row.leading?.invoke()
+                Text(
+                    row.title,
+                    modifier = Modifier.weight(1f),
+                    style = MiuixTheme.textStyles.main,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row.badge.isNotBlank()) {
+                    Text(
+                        row.badge,
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.s))
+            Text(
+                row.summary,
+                style = MiuixTheme.textStyles.footnote1,
+                color = Tone.muted(),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when (uiMode) {
+            QingkeUiMode.Fluent -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+                ) {
+                    rows.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                                row.leading?.invoke()
-                                Text(
-                                    row.title,
-                                    modifier = Modifier.weight(1f),
-                                    style = MiuixTheme.textStyles.main,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MiuixTheme.colorScheme.onBackground,
-                                )
-                                if (row.badge.isNotBlank()) {
-                                    Text(row.badge, style = MiuixTheme.textStyles.footnote1,
-                                        fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.primary)
-                                }
+                            pair.forEach { row ->
+                                QingkeCard(
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    cornerRadius = palette.innerRadius,
+                                    insideMargin = Inset.card,
+                                    onClick = row.onClick,
+                                ) { tileBody(row) }
                             }
-                            Spacer(Modifier.height(Space.s))
-                            Text(row.summary, style = MiuixTheme.textStyles.footnote1, color = Tone.muted(),
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            QingkeUiMode.Material -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(palette.cardRadius)),
+                    verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+                ) {
+                    rows.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+                        ) {
+                            pair.forEach { row ->
+                                QingkeCard(
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    cornerRadius = 6.dp,
+                                    insideMargin = Inset.card,
+                                    onClick = row.onClick,
+                                ) { tileBody(row) }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                val dividerColor = if (uiMode == QingkeUiMode.Glasmio) palette.separator else Tone.divider()
+                QingkeCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = if (uiMode == QingkeUiMode.Glasmio) palette.cardRadius else LocalPanelRadius.current,
+                    insideMargin = PaddingValues(0.dp),
+                ) {
+                    rows.chunked(2).forEachIndexed { line, pair ->
+                        if (line > 0) HairlineDivider(Modifier.padding(horizontal = Space.l), color = dividerColor)
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                            pair.forEachIndexed { index, row ->
+                                if (index > 0) {
+                                    Spacer(Modifier.fillMaxHeight().padding(vertical = Space.m).width(1.dp).background(dividerColor))
+                                }
+                                Column(
+                                    Modifier.weight(1f).fillMaxHeight()
+                                        .then(if (row.onClick != null) Modifier.clickable(onClick = row.onClick) else Modifier)
+                                        .padding(Inset.card),
+                                ) { tileBody(row) }
+                            }
                         }
                     }
                 }

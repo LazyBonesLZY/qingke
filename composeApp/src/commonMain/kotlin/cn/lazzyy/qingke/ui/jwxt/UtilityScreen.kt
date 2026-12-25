@@ -60,7 +60,6 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
-import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeArrowPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeBasicRow
 import cn.lazzyy.qingke.ui.adaptive.QingkeButton
@@ -234,9 +233,7 @@ fun UtilityScreen(
                         summary = "例如楼栋号或房间号，选中即绑定",
                     )
                     shown.isEmpty() -> QingkeBasicRow(title = "未找到宿舍", summary = "换个楼栋或房间号再搜")
-                    else -> Column(
-                        verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
-                    ) {
+                    else -> {
                         shown.forEach { item ->
                             QingkeArrowPreference(
                                 title = item.name,
@@ -404,7 +401,7 @@ private fun BalanceCard(snapshot: AppSnapshot, fallbackBind: UtilityBind) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     hero.amount,
-                    style = MiuixTheme.textStyles.title2,
+                    style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
                     fontSize = Type.display,
                     lineHeight = Type.displayLine,
                     fontWeight = FontWeight.SemiBold,
@@ -421,7 +418,11 @@ private fun BalanceCard(snapshot: AppSnapshot, fallbackBind: UtilityBind) {
                 )
             }
             hero.yuan?.let {
-                Text("约 ${formatMoney(it)} 元", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+                Text(
+                    "约 ${formatMoney(it)} 元",
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    color = Tone.muted(),
+                )
             }
             val rest = meters.drop(1)
             if (rest.isNotEmpty()) {
@@ -433,14 +434,18 @@ private fun BalanceCard(snapshot: AppSnapshot, fallbackBind: UtilityBind) {
                             Spacer(Modifier.height(Space.xs))
                             Text(
                                 "${item.amount} ${item.unit}",
-                                style = MiuixTheme.textStyles.title3,
+                                style = MiuixTheme.textStyles.title3.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = item.color,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             item.yuan?.let {
-                                Text("约 ${formatMoney(it)} 元", style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
+                                Text(
+                                    "约 ${formatMoney(it)} 元",
+                                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                                    color = Tone.muted(),
+                                )
                             }
                         }
                     }

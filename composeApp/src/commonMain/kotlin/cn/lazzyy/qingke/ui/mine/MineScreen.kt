@@ -40,8 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.rememberQingkeAvatarImage
 import cn.lazzyy.qingke.rememberQingkeAvatarPicker
@@ -724,10 +727,16 @@ private fun LoggedOutMine(
         ),
         onKeyboardAction = if (school.showsCaptcha) null else KeyboardActionHandler { submitLogin() },
         trailingIcon = {
-            QingkeIconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = Space.s)) {
+            val isMiuix = QingkeAdaptiveTheme.mode == QingkeUiMode.Miuix
+            QingkeIconButton(
+                onClick = { visible = !visible },
+                minSize = if (isMiuix) 36.dp else 26.dp,
+                modifier = if (isMiuix) Modifier.padding(end = Space.s) else Modifier,
+            ) {
                 Icon(
                     painter = rememberSymbolPainter(if (visible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show),
                     contentDescription = if (visible) "隐藏密码" else "显示密码",
+                    modifier = Modifier.size(18.dp),
                     tint = Tone.muted(),
                 )
             }
@@ -749,13 +758,16 @@ private fun LoggedOutMine(
                 onKeyboardAction = { submitLogin() },
                 modifier = Modifier.weight(1f),
             )
-            // 验证码图：小圆角色块，点一下换一张；深浅色下都用中性底，不刺眼。
+            // 验证码图：圆角与边框跟随当前 UI 风格；深浅色与壁纸模式下均清晰可辨。
+            val captchaPalette = QingkeAdaptiveTheme.palette
+            val captchaShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
             Box(
                 modifier = Modifier
                     .height(48.dp)
                     .aspectRatio(2.4f)
-                    .clip(Radius.small)
-                    .background(Tone.muted().copy(alpha = 0.08f))
+                    .clip(captchaShape)
+                    .background(captchaPalette.insetSurface)
+                    .border(0.75.dp, captchaPalette.separator, captchaShape)
                     .clickable(onClick = onRefreshCaptcha),
                 contentAlignment = Alignment.Center,
             ) {
@@ -836,11 +848,20 @@ private fun LoggedOutMine(
         }
         Text(if (busy) "正在登录…" else "登录并同步", color = LocalContentColor.current)
     }
-    if (snapshot.settings.school() == School.Gzus && snapshot.settings.gzusLoginChannel == GZUS_LOGIN_CAS) {
+    if (snapshot.settings.school() == School.Gzus) {
+        val customBg = LocalQingkeCustomBackground.current
+        val dark = LocalQingkeDark.current
+        val noteShadow = if (customBg) {
+            Shadow(
+                color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.72f),
+                offset = Offset(0f, 1f),
+                blurRadius = 5f,
+            )
+        } else null
         Text(
             "密码仅加密存于本机，退出即清除",
-            color = Tone.muted(),
-            style = MiuixTheme.textStyles.footnote1,
+            color = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.80f) else Tone.muted(),
+            style = MiuixTheme.textStyles.footnote1.copy(shadow = noteShadow),
             modifier = Modifier.padding(FieldNotePadding),
         )
     }
@@ -865,8 +886,13 @@ private fun SchoolOptions(
     selectedLabel: String,
     onPick: (School) -> Unit,
 ) {
-    // 单选列表：使用 Miuix 原生 RadioButtonPreference，摘要只写教务系统。
-    School.entries.forEach { item ->
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    // 单选列表：自动适配四套 UI 风格；Glasmio 展开区内补齐 iOS 缩进分割线。
+    School.entries.forEachIndexed { index, item ->
+        if (index > 0 && uiMode == QingkeUiMode.Glasmio) {
+            HairlineDivider(startIndent = Inset.page, color = palette.separator)
+        }
         QingkeRadioPreference(
             title = item.label,
             summary = when {
@@ -885,12 +911,17 @@ private fun GzusChannelRows(
     channel: String,
     onPick: (String) -> Unit,
 ) {
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
     QingkeRadioPreference(
         title = "登录渠道 · 正方教务",
         summary = "jwxt.gzus.edu.cn 直接登录",
         selected = channel != GZUS_LOGIN_CAS,
         onClick = { onPick(GZUS_LOGIN_JWXT) },
     )
+    if (uiMode == QingkeUiMode.Glasmio) {
+        HairlineDivider(startIndent = Inset.page, color = palette.separator)
+    }
     QingkeRadioPreference(
         title = "登录渠道 · 统一身份认证",
         summary = "cas.gzus.edu.cn · 可同步办事大厅",
@@ -1300,31 +1331,48 @@ private fun ChoiceChipRow(
     onPick: (Int) -> Unit,
     columns: Int = 4,
 ) {
-    // 未选中用中性浅底（深浅色都成立），选中用主色 12% 底 + 主色字，和 StatusTag 同一语言。
-    val idle = Tone.muted().copy(alpha = 0.08f)
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    val idle = if (uiMode == QingkeUiMode.Fluent) palette.cardElevatedSurface else Tone.muted().copy(alpha = 0.08f)
     val primary = MiuixTheme.colorScheme.primary
+    val chipShape = if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = Space.xs),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         items.forEachIndexed { index, (label, selected) ->
             val bg by animateColorAsState(
-                targetValue = if (selected) primary.copy(alpha = 0.14f) else idle,
+                targetValue = when {
+                    selected && uiMode == QingkeUiMode.Material -> palette.selectionContainer
+                    selected -> primary.copy(alpha = 0.14f)
+                    else -> idle
+                },
                 animationSpec = QingkeMotion.colorSpring(),
                 label = "mine-chip-bg",
             )
             val ink by animateColorAsState(
-                targetValue = if (selected) primary else MiuixTheme.colorScheme.onBackground,
+                targetValue = when {
+                    selected && uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
+                    selected -> primary
+                    else -> MiuixTheme.colorScheme.onBackground
+                },
                 animationSpec = QingkeMotion.colorSpring(),
                 label = "mine-chip-ink",
             )
-            val chipShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
+            val borderMod = if (uiMode == QingkeUiMode.Fluent) {
+                Modifier.border(
+                    width = 1.dp,
+                    color = if (selected) palette.accent.copy(alpha = 0.45f) else palette.cardBorder,
+                    shape = chipShape,
+                )
+            } else Modifier
             Text(
                 label,
                 modifier = Modifier
                     .weight(1f)
                     .clip(chipShape)
                     .background(bg)
+                    .then(borderMod)
                     .clickable { onPick(index) }
                     .padding(vertical = Space.s + Space.xs),
                 textAlign = TextAlign.Center,
@@ -1717,8 +1765,8 @@ private fun AccountHeader(
                             .align(Alignment.BottomEnd)
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(MiuixTheme.colorScheme.surfaceContainer)
-                            .border(0.75.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.45f), CircleShape),
+                            .background(QingkeAdaptiveTheme.palette.cardElevatedSurface)
+                            .border(0.75.dp, QingkeAdaptiveTheme.palette.separator, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -1801,13 +1849,13 @@ private fun AccountHeader(
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     if (busy) {
-                        QingkeLoadingIndicator(size = 13.dp, color = primary)
+                        QingkeLoadingIndicator(size = 13.dp, color = LocalContentColor.current)
                     } else {
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
-                            tint = primary,
+                            tint = LocalContentColor.current,
                         )
                     }
                     Spacer(Modifier.width(Space.xs))
@@ -1815,7 +1863,7 @@ private fun AccountHeader(
                         if (busy) "同步中" else "立即同步",
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (busy) primary.copy(alpha = 0.7f) else primary,
+                        color = if (busy) LocalContentColor.current.copy(alpha = 0.7f) else LocalContentColor.current,
                         maxLines = 1,
                     )
                 }

@@ -45,6 +45,7 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.EmptyState
 import cn.lazzyy.qingke.ui.components.ExpandPanel
+import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
@@ -60,6 +61,7 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeRadioPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -487,11 +489,16 @@ private fun LeaveFieldBlock(
                 onClick = onToggle,
             )
             ExpandPanel(visible = expanded) {
+                val uiMode = QingkeAdaptiveTheme.mode
+                val palette = QingkeAdaptiveTheme.palette
                 Column(
                     Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(QingkeAdaptiveTheme.palette.segmentedItemGap),
+                    verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
                 ) {
-                    field.options.forEach { option ->
+                    field.options.forEachIndexed { index, option ->
+                        if (index > 0 && uiMode == QingkeUiMode.Glasmio) {
+                            HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                        }
                         QingkeRadioPreference(
                             title = option,
                             selected = option == value,

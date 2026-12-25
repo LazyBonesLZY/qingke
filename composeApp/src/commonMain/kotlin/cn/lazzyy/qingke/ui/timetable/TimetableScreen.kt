@@ -34,6 +34,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSettings
@@ -114,6 +117,7 @@ import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
+import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
@@ -132,11 +136,13 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -275,21 +281,11 @@ fun TimetableScreen(
     ) {
         Spacer(Modifier.height(if (wide) Space.s else Space.m))
         if (!snapshot.hasTimetable) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
-                Text(
-                    "课表",
-                    style = MiuixTheme.textStyles.title2,
-                    fontSize = Type.largeTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(Space.xs))
-                Text(
-                    if (snapshot.session.loggedIn) "同步后查看整周课表" else "登录后从${school.jwxtName}同步",
-                    style = MiuixTheme.textStyles.body2,
-                    color = Tone.muted(),
-                )
-            }
+            ScreenHeader(
+                eyebrow = "",
+                title = "课表",
+                subtitle = if (snapshot.session.loggedIn) "同步后查看整周课表" else "登录后从${school.jwxtName}同步",
+            )
             Spacer(Modifier.height(Space.m))
             val syncedTerm = formatSyncTermLabel(settings.yearCode, settings.termCode)
             EmptyState(
@@ -663,7 +659,16 @@ private fun TimetableTopBar(
     val isCurrent = week == currentWeek
     val canReturn = currentWeek in weekLo..weekHi && !isCurrent
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
-    val primary = MiuixTheme.colorScheme.primary
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val textShadow = if (customBg) {
+        Shadow(
+            color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.72f),
+            offset = Offset(0f, 1f),
+            blurRadius = 6f,
+        )
+    } else null
+    val subtitleInk = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.80f) else Tone.muted()
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
     // 仅文字随字号放大，控件内约 78dp 的固定留白不用随之放大。
     val segmentedWidth = (78f + 50f * fontScale).dp
@@ -686,6 +691,7 @@ private fun TimetableTopBar(
             ) {
                 Text(
                     "第${week}周",
+                    style = MiuixTheme.textStyles.title3.copy(shadow = textShadow),
                     fontSize = 21.sp,
                     lineHeight = 25.sp,
                     fontWeight = FontWeight.Bold,
@@ -773,9 +779,9 @@ private fun TimetableTopBar(
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = Space.s),
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote1.copy(shadow = textShadow),
                 fontSize = 12.sp,
-                color = Tone.muted(),
+                color = subtitleInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -859,18 +865,31 @@ private fun CompactWeekStrip(
                 val on = item == week
                 val isCurrent = item == currentWeek
                 val hasLessons = used.isEmpty() || used.binarySearch(item) >= 0
+                val uiMode = QingkeAdaptiveTheme.mode
+                val palette = QingkeAdaptiveTheme.palette
+                val chipShape = remember(uiMode) {
+                    when (uiMode) {
+                        QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
+                        QingkeUiMode.Material -> RoundedCornerShape(8.dp)
+                        else -> Radius.pill
+                    }
+                }
                 val chipBg by animateColorAsState(
                     targetValue = when {
+                        on && uiMode == QingkeUiMode.Material -> palette.accent
                         on -> MiuixTheme.colorScheme.primary
+                        isCurrent && uiMode == QingkeUiMode.Material -> palette.selectionContainer
                         isCurrent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        else -> MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        else -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f)
                     },
                     animationSpec = QingkeMotion.colorSpring(),
                     label = "week-chip-bg",
                 )
                 val chipInk by animateColorAsState(
                     targetValue = when {
+                        on && uiMode == QingkeUiMode.Material -> palette.onAccent
                         on -> MiuixTheme.colorScheme.onPrimary
+                        isCurrent && uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
                         isCurrent -> MiuixTheme.colorScheme.primary
                         !hasLessons -> Tone.muted()
                         else -> MiuixTheme.colorScheme.onSurface
@@ -878,11 +897,31 @@ private fun CompactWeekStrip(
                     animationSpec = QingkeMotion.colorSpring(),
                     label = "week-chip-ink",
                 )
+                val chipBorderMod = when {
+                    on -> Modifier
+                    uiMode == QingkeUiMode.Fluent -> Modifier.border(
+                        width = 1.dp,
+                        color = if (isCurrent) palette.accent.copy(alpha = 0.45f) else palette.cardBorder,
+                        shape = chipShape,
+                    )
+                    uiMode == QingkeUiMode.Material && !isCurrent -> Modifier.border(
+                        width = 0.8.dp,
+                        color = palette.separator,
+                        shape = chipShape,
+                    )
+                    uiMode == QingkeUiMode.Glasmio -> Modifier.border(
+                        width = 0.6.dp,
+                        color = palette.cardBorder,
+                        shape = chipShape,
+                    )
+                    else -> Modifier
+                }
                 Text(
                     "${item}周",
                     modifier = Modifier
-                        .clip(Radius.pill)
+                        .clip(chipShape)
                         .background(chipBg)
+                        .then(chipBorderMod)
                         .clickable { onPick(item) }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     style = MiuixTheme.textStyles.footnote1,
@@ -1037,17 +1076,40 @@ private fun LessonRow(row: LessonRowData) {
 
 @Composable
 private fun PillAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val shape = remember(uiMode, palette.badgeRadius) {
+        if (palette.badgeRadius >= 100.dp) Radius.pill else RoundedCornerShape(palette.badgeRadius)
+    }
+    val bg = when {
+        customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.60f) else Color.White.copy(alpha = 0.80f)
+        uiMode == QingkeUiMode.Material -> palette.selectionContainer
+        else -> MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+    }
+    val ink = if (!customBg && uiMode == QingkeUiMode.Material) {
+        palette.onSelectionContainer
+    } else {
+        MiuixTheme.colorScheme.primary
+    }
+    val borderMod = if (uiMode == QingkeUiMode.Fluent) {
+        Modifier.border(0.8.dp, palette.accent.copy(alpha = 0.35f), shape)
+    } else {
+        Modifier
+    }
     Text(
         text,
         modifier = modifier
-            .clip(Radius.pill)
-            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
+            .clip(shape)
+            .background(bg)
+            .then(borderMod)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontSize = Type.tiny,
         fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.primary,
+        color = ink,
         maxLines = 1,
     )
 }
@@ -1160,9 +1222,11 @@ private fun ColumnScope.WeekGrid(
     val monday = week.monday
     val visibleDays = week.visibleDays
     val fiveDayMode = !week.showWeekend
+    val uiMode = QingkeAdaptiveTheme.mode
     val baseRadius = settings.resolvedCourseCornerRadius()
-    // 五列卡片更大，采用略丰润的超椭圆圆角，视觉更像 OS4 / softglass 卡片。
+    // Fluent 外框为 6dp 微圆角，内部课程卡片与星期头同步收紧到 4dp 保持同心几何；其余风格沿用用户设定的超椭圆圆角。
     val radiusDp = when {
+        uiMode == QingkeUiMode.Fluent -> 4.dp
         compact && !fiveDayMode -> (baseRadius - 1.5f).coerceAtLeast(5f).dp
         fiveDayMode -> (baseRadius + 2f).coerceAtMost(14f).dp
         else -> baseRadius.dp
@@ -1209,7 +1273,9 @@ private fun ColumnScope.WeekGrid(
         }
     }
     val anyMark = dayMarks.any { it != null }
-    val headerShape = remember { Radius.squircle(10.dp) }
+    val headerShape = remember(uiMode) {
+        if (uiMode == QingkeUiMode.Fluent) Radius.squircle(4.dp) else Radius.squircle(10.dp)
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1274,6 +1340,7 @@ private fun ColumnScope.WeekGrid(
                             )
                             Text(
                                 weekDateLabel(date, monday),
+                                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                                 textAlign = TextAlign.Center,
                                 fontSize = if (fiveDayMode) 13.sp else headSize,
                                 lineHeight = if (fiveDayMode) 16.sp else headSize * 1.15f,
@@ -1393,6 +1460,7 @@ private fun ColumnScope.WeekGrid(
                                         Spacer(Modifier.height(1.dp))
                                         Text(
                                             clock.substringBefore("-"),
+                                            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                                             textAlign = TextAlign.Center,
                                             fontSize = metaSize,
                                             lineHeight = metaSize * 1.15f,
@@ -1401,6 +1469,7 @@ private fun ColumnScope.WeekGrid(
                                         )
                                         Text(
                                             clock.substringAfter("-"),
+                                            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                                             textAlign = TextAlign.Center,
                                             fontSize = metaSize,
                                             lineHeight = metaSize * 1.15f,
@@ -1476,7 +1545,8 @@ private fun WeekCell(
     if (first == null) {
         val ghost = ghostSlots.firstOrNull()
         if (ghost != null && settings.showNonCurrentWeekCourses) {
-            val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.24f)
+            val palette = QingkeAdaptiveTheme.palette
+            val outline = palette.separator
             val muted = Tone.muted()
             val nameSize = if (fiveDayMode) GridType.nameFiveCompact else GridType.nameSevenCompact
             val metaSize = if (fiveDayMode) GridType.metaFiveCompact else GridType.metaSevenCompact
@@ -1486,7 +1556,7 @@ private fun WeekCell(
             Box(
                 modifier = modifier
                     .clip(shape)
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.42f))
+                    .background(palette.insetSurface.copy(alpha = 0.55f))
                     .border(0.75.dp, outline, shape)
                     .clickable { onOpen(ghostSlots) }
                     .padding(horizontal = if (fiveDayMode) 5.dp else 3.dp, vertical = 4.dp),
@@ -1610,11 +1680,16 @@ private fun WeekCell(
             .padding(horizontal = padH, vertical = padV),
     ) {
         if (isAdjusted) {
+            val badgeShape = when (QingkeAdaptiveTheme.mode) {
+                QingkeUiMode.Fluent -> RoundedCornerShape(3.dp)
+                QingkeUiMode.Material -> RoundedCornerShape(4.dp)
+                else -> Radius.pill
+            }
             Text(
                 "调",
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .clip(Radius.pill)
+                    .clip(badgeShape)
                     .background(Tone.warning().copy(alpha = 0.22f))
                     .padding(horizontal = 3.dp, vertical = 0.5.dp),
                 fontSize = 8.sp,
@@ -1733,10 +1808,15 @@ private fun WeekCell(
                                         Spacer(Modifier.weight(1f))
                                     }
                                     if (totalDistinct > 1) {
+                                        val countBadgeShape = when (QingkeAdaptiveTheme.mode) {
+                                            QingkeUiMode.Fluent -> RoundedCornerShape(3.dp)
+                                            QingkeUiMode.Material -> RoundedCornerShape(4.dp)
+                                            else -> Radius.pill
+                                        }
                                         Text(
                                             "${totalDistinct}门",
                                             modifier = Modifier
-                                                .clip(Radius.pill)
+                                                .clip(countBadgeShape)
                                                 .background(ink.copy(alpha = 0.14f))
                                                 .padding(horizontal = 4.dp, vertical = 0.5.dp),
                                             fontSize = GridType.metaSevenCompact,
@@ -1912,6 +1992,7 @@ private fun MonthCell(
 ) {
     val primary = MiuixTheme.colorScheme.primary
     val muted = Tone.muted()
+    val cellShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
     val circleBg = when {
         isToday -> primary
         isSelected -> primary.copy(alpha = 0.14f)
@@ -1919,7 +2000,7 @@ private fun MonthCell(
     }
     Column(
         modifier = modifier
-            .clip(Radius.small)
+            .clip(cellShape)
             .background(if (isToday && isSelected) primary.copy(alpha = 0.08f) else Color.Transparent)
             .semantics { contentDescription = "date:$date" }
             .clickable(onClick = onClick)
@@ -1935,7 +2016,7 @@ private fun MonthCell(
         ) {
             Text(
                 date.dayOfMonth.toString(),
-                style = MiuixTheme.textStyles.body2,
+                style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
                 fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color = when {
                     isToday -> MiuixTheme.colorScheme.onPrimary

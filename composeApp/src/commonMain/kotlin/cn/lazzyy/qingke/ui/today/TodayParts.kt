@@ -39,13 +39,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import cn.lazzyy.qingke.LocalQingkeBlurEnabled
 import cn.lazzyy.qingke.LocalQingkeCardStyle
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.PeriodBlock
 import cn.lazzyy.qingke.data.parsePeriodSpan
+import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
+import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
@@ -128,7 +133,7 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                     Text(
                         if (fontScale > 1.2f) model.periodLine.replace(" · ", "\n") else model.periodLine,
                         modifier = Modifier.weight(1f).padding(start = Space.s),
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                         textAlign = TextAlign.End,
                         color = muted,
                     )
@@ -169,7 +174,14 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
                 val countdown = buildAnnotatedString {
                     model.countdown.forEachIndexed { index, (value, unit) ->
                         if (index > 0) append(" ")
-                        withStyle(SpanStyle(color = primary, fontSize = countdownSize, fontWeight = FontWeight.SemiBold)) { append(value) }
+                        withStyle(
+                            SpanStyle(
+                                color = primary,
+                                fontSize = countdownSize,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        ) { append(value) }
                         append(" $unit")
                     }
                     append(model.countdownSuffix)
@@ -190,13 +202,31 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     }
 }
 
-/** 大卡左上角的状态胶囊：尺寸与 StatusTag 一致，多一个「上课中」的实心圆点；底色跟随卡片前景色。 */
+/** 大卡左上角的状态胶囊：几何形状与底色跟随当前 UI 风格及壁纸模式，多一个「上课中」的实心圆点。 */
 @Composable
 private fun StatusPill(text: String, live: Boolean, color: Color) {
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    val shape = remember(uiMode, palette.badgeRadius) {
+        if (palette.badgeRadius >= 100.dp) Radius.pill else RoundedCornerShape(palette.badgeRadius)
+    }
+    val pillBg = when {
+        customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.76f)
+        uiMode == QingkeUiMode.Fluent -> color.copy(alpha = if (dark) 0.18f else 0.12f)
+        else -> color.copy(alpha = 0.16f)
+    }
+    val borderMod = if (uiMode == QingkeUiMode.Fluent) {
+        Modifier.border(0.8.dp, color.copy(alpha = 0.30f), shape)
+    } else {
+        Modifier
+    }
     Row(
         Modifier
-            .clip(Radius.pill)
-            .background(color.copy(alpha = 0.18f))
+            .clip(shape)
+            .background(pillBg)
+            .then(borderMod)
             .padding(horizontal = Space.s, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -420,6 +450,9 @@ private fun TimelineItem(
     innerInset: Dp = 6.dp,
 ) {
     val dark = LocalQingkeDark.current
+    val uiMode = QingkeAdaptiveTheme.mode
+    val miuixVariant = QingkeAdaptiveTheme.miuixVariant
+    val palette = QingkeAdaptiveTheme.palette
     val cardStyle = LocalQingkeCardStyle.current
     val blurEnabled = LocalQingkeBlurEnabled.current
     val muted = Tone.muted()
@@ -427,18 +460,34 @@ private fun TimelineItem(
     val isNow = row.state == LessonState.Now
     val highlight = isNow || row.state == LessonState.Next
     val radius = LocalPanelRadius.current
-    val itemCorner = if (fullBleed) radius else (radius - innerInset).coerceAtLeast(4.dp)
+    val itemCorner = when {
+        uiMode == QingkeUiMode.Fluent -> if (fullBleed) palette.cardRadius else palette.innerRadius
+        fullBleed -> radius
+        else -> (radius - innerInset).coerceAtLeast(4.dp)
+    }
     val itemShape = remember(itemCorner) { Radius.squircle(itemCorner) }
     val nowWash = when {
         !isNow -> Color.Transparent
+        uiMode == QingkeUiMode.Fluent -> accent.copy(alpha = if (dark) 0.16f else 0.10f)
+        uiMode == QingkeUiMode.Material -> accent.copy(alpha = if (dark) 0.18f else 0.11f)
         cardStyle == COURSE_STYLE_SOFT_GLASS -> accent.copy(alpha = if (dark) 0.14f else 0.09f)
         cardStyle == COURSE_STYLE_FROSTED -> accent.copy(alpha = if (dark) 0.13f else 0.08f)
         else -> accent.copy(alpha = if (dark) 0.12f else 0.07f)
     }
-    // 单课铺满外卡时直接继承外卡 16dp 超椭圆与原生玻璃/磨砂边光；
-    // 多课列表内「上课中」采用同心圆角（16dp - 6dp = 10dp）并复用与外卡一致的 Miuix 材质边光。
+    // 仅 Glasmio 与 MIUIX OS4 启用原生双光源玻璃/磨砂边光；Fluent 走 1dp 锐利边框，Material 走纯净色阶，OS3 走 0.5dp 柔边。
     val nowSurfaceMod = if (isNow && !fullBleed) {
         val rimMod = when {
+            uiMode == QingkeUiMode.Fluent -> Modifier.border(
+                width = 1.dp,
+                color = accent.copy(alpha = if (dark) 0.42f else 0.30f),
+                shape = itemShape,
+            )
+            uiMode == QingkeUiMode.Material -> Modifier
+            uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 -> Modifier.border(
+                width = 0.5.dp,
+                color = accent.copy(alpha = if (dark) 0.36f else 0.24f),
+                shape = itemShape,
+            )
             cardStyle == COURSE_STYLE_SOFT_GLASS && blurEnabled && isRuntimeShaderSupported() -> Modifier.edgeStroke(
                 shape = itemShape,
                 stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark),
@@ -481,7 +530,7 @@ private fun TimelineItem(
         Column(Modifier.width(TimeCol * fontScale.coerceIn(1f, 1.5f))) {
             Text(
                 row.startClock,
-                style = MiuixTheme.textStyles.body2,
+                style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Medium,
                 color = when {
                     highlight -> MiuixTheme.colorScheme.primary
@@ -492,7 +541,13 @@ private fun TimelineItem(
                 overflow = TextOverflow.Ellipsis,
             )
             if (row.endClock.isNotBlank()) {
-                Text(row.endClock, style = MiuixTheme.textStyles.footnote1, fontSize = Type.tiny, color = muted, maxLines = 1)
+                Text(
+                    row.endClock,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    fontSize = Type.tiny,
+                    color = muted,
+                    maxLines = 1,
+                )
             }
         }
         Box(
@@ -559,47 +614,128 @@ internal data class BriefRow(
 )
 
 /**
- * 同类条目放进一张卡，行间细分割线；可选的底部「查看全部」行。
- * 和 ListGroup 的区别：右侧是 StatusTag 而不是大号徽标，说明可以多行（宿舍水电要分行列电/水）。
+ * 同类条目分组展示（与 ListGroup 一致地自动适配四种 UI 风格）：
+ * - MIUIX / Glasmio：单张连续圆角卡片 + 缩进细分割线；
+ * - Fluent：每条独立 4dp 描边卡片（间距 4dp）；
+ * - Material：Expressive 分段卡片（外层 22dp、内项 6dp、间距 2dp）。
  */
 @Composable
 internal fun BriefGroup(rows: List<BriefRow>, footer: String = "", onFooter: (() -> Unit)? = null) {
     if (rows.isEmpty()) return
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
     val hasFooter = footer.isNotBlank() && onFooter != null
     val singleFullBleed = rows.size == 1 && !hasFooter
     if (singleFullBleed) {
         QingkeCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+            cornerRadius = if (uiMode == QingkeUiMode.Glasmio) palette.cardRadius else LocalPanelRadius.current,
             insideMargin = PaddingValues(0.dp),
         ) {
             BriefItem(rows.first(), verticalPad = RowPadV + Space.xs)
         }
         return
     }
-    GroupCard {
-        rows.forEachIndexed { index, row ->
-            if (index > 0) RowDivider(start = Inset.page)
-            BriefItem(row)
+    val footerRow: @Composable () -> Unit = {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = { onFooter?.invoke() })
+                .heightIn(min = Inset.rowMin - Space.s)
+                .padding(horizontal = Inset.page, vertical = RowPadV),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                footer,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Chevron()
         }
-        if (hasFooter) {
-            RowDivider(start = Inset.page)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onFooter)
-                    .heightIn(min = Inset.rowMin - Space.s)
-                    .padding(horizontal = Inset.page, vertical = RowPadV),
-                verticalAlignment = Alignment.CenterVertically,
+    }
+    when (uiMode) {
+        QingkeUiMode.Fluent -> {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
             ) {
-                Text(
-                    footer,
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Chevron()
+                rows.forEach { row ->
+                    QingkeCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = palette.innerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        BriefItem(row)
+                    }
+                }
+                if (hasFooter) {
+                    QingkeCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = palette.innerRadius,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        footerRow()
+                    }
+                }
+            }
+        }
+        QingkeUiMode.Material -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Inset.page)
+                    .clip(RoundedCornerShape(palette.cardRadius)),
+                verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+            ) {
+                rows.forEach { row ->
+                    QingkeCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 6.dp,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        BriefItem(row)
+                    }
+                }
+                if (hasFooter) {
+                    QingkeCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 6.dp,
+                        insideMargin = PaddingValues(0.dp),
+                    ) {
+                        footerRow()
+                    }
+                }
+            }
+        }
+        QingkeUiMode.Glasmio -> {
+            QingkeCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                cornerRadius = palette.cardRadius,
+                insideMargin = PaddingValues(vertical = 2.dp),
+            ) {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                    BriefItem(row)
+                }
+                if (hasFooter) {
+                    HairlineDivider(startIndent = Inset.page, color = palette.separator)
+                    footerRow()
+                }
+            }
+        }
+        QingkeUiMode.Miuix -> {
+            GroupCard {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) RowDivider(start = Inset.page)
+                    BriefItem(row)
+                }
+                if (hasFooter) {
+                    RowDivider(start = Inset.page)
+                    footerRow()
+                }
             }
         }
     }

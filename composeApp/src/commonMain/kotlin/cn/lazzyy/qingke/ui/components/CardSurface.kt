@@ -8,11 +8,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalCardAlpha
 import cn.lazzyy.qingke.LocalQingkeBlurEnabled
@@ -26,7 +30,9 @@ import cn.lazzyy.qingke.ui.adaptive.LocalQingkeMiuixVariant
 import cn.lazzyy.qingke.ui.adaptive.LocalQingkeStylePalette
 import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
 import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
+import cn.lazzyy.qingke.ui.adaptive.QingkeStylePalette
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -52,14 +58,14 @@ internal fun rememberFluentElevationBorderBrush(dark: Boolean, alpha: Float = 1f
     if (dark) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.18f * alpha),
-                Color.White.copy(alpha = 0.09f * alpha),
+                Color.White.copy(alpha = 0.19f * alpha),
+                Color.White.copy(alpha = 0.085f * alpha),
             ),
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                Color.Black.copy(alpha = 0.065f * alpha),
+                Color.Black.copy(alpha = 0.06f * alpha),
                 Color.Black.copy(alpha = 0.135f * alpha),
             ),
         )
@@ -67,7 +73,8 @@ internal fun rememberFluentElevationBorderBrush(dark: Boolean, alpha: Float = 1f
 }
 
 /**
- * 供 Fluent / Material 分组设置项与列表项共享的材质表面，确保与 [QingkeCard] 在纯色、壁纸与自定义不透明度下完全统一。
+ * 供 Fluent / Material 分组设置项与列表项共享的材质表面，确保与 [QingkeCard] 在
+ * 3 种材质（轻透磨砂 / 柔光玻璃 / 经典纯色）、纯色/壁纸与自定义不透明度下完全统一。
  */
 @Composable
 internal fun Modifier.adaptiveGroupTileSurface(
@@ -86,6 +93,7 @@ internal fun Modifier.adaptiveGroupTileSurface(
     val activeBackdrop = cardBackdrop ?: surfaceBackdrop
     val hasPreBlurredBackdrop = cardBackdrop != null
     val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
+    val isSoftGlass = style == COURSE_STYLE_SOFT_GLASS
     val borderBrush = if (bordered && uiMode == QingkeUiMode.Fluent) {
         rememberFluentElevationBorderBrush(dark, opacity)
     } else {
@@ -93,19 +101,49 @@ internal fun Modifier.adaptiveGroupTileSurface(
     }
 
     if (style != COURSE_STYLE_SOLID && customBg && canShader) {
-        val blurColors = remember(uiMode, palette.cardSurface, opacity, dark) {
-            val baseAlpha = when (uiMode) {
-                QingkeUiMode.Fluent -> (if (dark) 0.72f else 0.78f) * opacity
-                else -> (if (dark) 0.74f else 0.80f) * opacity
+        val blurColors = remember(uiMode, style, palette.cardSurface, opacity, dark) {
+            when (uiMode) {
+                QingkeUiMode.Fluent -> {
+                    val baseAlpha = (if (isSoftGlass) {
+                        if (dark) 0.64f else 0.70f
+                    } else {
+                        if (dark) 0.76f else 0.82f
+                    }) * opacity
+                    BlurColors(
+                        blendColors = buildList {
+                            add(
+                                BlendColorEntry(
+                                    color = palette.cardSurface.copy(alpha = baseAlpha),
+                                    mode = BlurBlendMode.SrcOver,
+                                ),
+                            )
+                            if (dark && isSoftGlass) {
+                                add(
+                                    BlendColorEntry(
+                                        color = Color.White.copy(alpha = 0.04f * opacity),
+                                        mode = BlurBlendMode.PlusLighter,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+                else -> {
+                    val baseAlpha = (if (isSoftGlass) {
+                        if (dark) 0.66f else 0.72f
+                    } else {
+                        if (dark) 0.78f else 0.84f
+                    }) * opacity
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = palette.cardSurface.copy(alpha = baseAlpha),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                    )
+                }
             }
-            BlurColors(
-                blendColors = listOf(
-                    BlendColorEntry(
-                        color = palette.cardSurface.copy(alpha = baseAlpha),
-                        mode = BlurBlendMode.SrcOver,
-                    ),
-                ),
-            )
         }
         return this
             .textureBlur(
@@ -119,19 +157,32 @@ internal fun Modifier.adaptiveGroupTileSurface(
             .clip(shape)
     }
 
+    val solidSurface = remember(uiMode, style, palette.cardSurface, palette.cardElevatedSurface, customBg) {
+        when {
+            uiMode == QingkeUiMode.Fluent && !customBg && isSoftGlass ->
+                lerp(palette.cardSurface, palette.cardElevatedSurface, 0.55f)
+            else -> palette.cardSurface
+        }
+    }
     val fillAlpha = when {
         style == COURSE_STYLE_SOLID -> opacity
-        customBg && dark -> 0.80f * opacity
-        customBg -> 0.86f * opacity
+        customBg && isSoftGlass -> (if (dark) 0.70f else 0.76f) * opacity
+        customBg -> (if (dark) 0.80f else 0.86f) * opacity
         else -> opacity
     }
     return this
         .clip(shape)
-        .background(palette.cardSurface.copy(alpha = fillAlpha))
+        .background(solidSurface.copy(alpha = fillAlpha))
         .then(if (borderBrush != null) Modifier.border(1.dp, borderBrush, shape) else Modifier)
 }
 
-/** 课程、普通面板与设置预览共用同一材质层，并根据当前激活的四种 UI 风格自动切换几何描边与光学特性。 */
+/**
+ * 全局卡片、课表色块与主题设置预览共用同一材质层，严格按
+ * **4 套 UI 风格（Glasmio / Fluent / Material / MIUIX OS4 & OS3）× 3 种材质（轻透磨砂 / 柔光玻璃 / 经典纯色）× 深浅色 × 纯色/壁纸**
+ * 切换几何描边、表面色阶与光学特性：
+ * - 纯色背景继续复用坐标无关的 `SolidColorBackdrop` 保证快速滑动零重绘；
+ * - 壁纸背景继续复用预模糊的 `LocalQingkeCardBackdrop`（`blurRadius = 0`）避免逐帧重跑多级模糊。
+ */
 @Composable
 internal fun Modifier.cardSurface(
     style: String,
@@ -141,6 +192,10 @@ internal fun Modifier.cardSurface(
     opacity: Float,
     fill: Color,
     veil: Color = Color.Transparent,
+    isCourse: Boolean = false,
+    accent: Color = hue,
+    fillTop: Color = fill,
+    fillBottom: Color = fill,
 ): Modifier {
     val uiMode = LocalQingkeUiMode.current
     val miuixVariant = LocalQingkeMiuixVariant.current
@@ -153,256 +208,875 @@ internal fun Modifier.cardSurface(
     val blurEnabled = LocalQingkeBlurEnabled.current
     val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
 
-    // 1. Fluent 2（WinUI 3 Mica / Acrylic Card Layer）：微圆角 + 1dp 竖向微光描边，壁纸模式下走细腻亚克力磨砂。
-    if (uiMode == QingkeUiMode.Fluent) {
-        val isCourse = veil != Color.Transparent || hue != (if (dark) Color(0xFF576074) else Color(0xFF9BADCA))
-        val elevationBrush = rememberFluentElevationBorderBrush(dark, opacity)
-        val borderMod = if (isCourse && style != COURSE_STYLE_SOLID) {
-            Modifier.border(1.dp, hue.copy(alpha = (if (dark) 0.36f else 0.28f) * opacity), shape)
+    return when (uiMode) {
+        QingkeUiMode.Glasmio -> glasmioCardSurface(
+            style = style,
+            shape = shape,
+            dark = dark,
+            hue = hue,
+            opacity = opacity,
+            fill = fill,
+            fillTop = fillTop,
+            fillBottom = fillBottom,
+            veil = veil,
+            isCourse = isCourse,
+            customBg = customBg,
+            canShader = canShader,
+            activeBackdrop = activeBackdrop,
+            hasPreBlurredBackdrop = hasPreBlurredBackdrop,
+            palette = palette,
+        )
+
+        QingkeUiMode.Fluent -> fluentCardSurface(
+            style = style,
+            shape = shape,
+            dark = dark,
+            hue = hue,
+            accent = accent,
+            opacity = opacity,
+            fill = fill,
+            veil = veil,
+            isCourse = isCourse,
+            customBg = customBg,
+            canShader = canShader,
+            activeBackdrop = activeBackdrop,
+            hasPreBlurredBackdrop = hasPreBlurredBackdrop,
+            palette = palette,
+        )
+
+        QingkeUiMode.Material -> materialCardSurface(
+            style = style,
+            shape = shape,
+            dark = dark,
+            hue = hue,
+            opacity = opacity,
+            fill = fill,
+            veil = veil,
+            isCourse = isCourse,
+            customBg = customBg,
+            canShader = canShader,
+            activeBackdrop = activeBackdrop,
+            hasPreBlurredBackdrop = hasPreBlurredBackdrop,
+            palette = palette,
+        )
+
+        QingkeUiMode.Miuix -> if (miuixVariant == MiuixVisualVariant.Os3) {
+            miuixOs3CardSurface(
+                style = style,
+                shape = shape,
+                dark = dark,
+                hue = hue,
+                opacity = opacity,
+                fill = fill,
+                veil = veil,
+                isCourse = isCourse,
+                customBg = customBg,
+                canShader = canShader,
+                activeBackdrop = activeBackdrop,
+                hasPreBlurredBackdrop = hasPreBlurredBackdrop,
+                palette = palette,
+            )
         } else {
-            Modifier.border(1.dp, elevationBrush, shape)
+            miuixOs4CardSurface(
+                style = style,
+                shape = shape,
+                dark = dark,
+                hue = hue,
+                opacity = opacity,
+                fill = fill,
+                fillTop = fillTop,
+                fillBottom = fillBottom,
+                veil = veil,
+                isCourse = isCourse,
+                customBg = customBg,
+                canShader = canShader,
+                activeBackdrop = activeBackdrop,
+                hasPreBlurredBackdrop = hasPreBlurredBackdrop,
+            )
         }
-        if (style != COURSE_STYLE_SOLID && customBg && canShader) {
-            val blurColors = remember(hue, opacity, dark, isCourse, palette.cardSurface) {
-                BlurColors(
-                    blendColors = buildList {
-                        add(
-                            BlendColorEntry(
-                                color = palette.cardSurface.copy(alpha = (if (dark) 0.72f else 0.78f) * opacity),
-                                mode = BlurBlendMode.SrcOver,
-                            ),
-                        )
-                        if (isCourse) {
-                            add(
-                                BlendColorEntry(
-                                    color = hue.copy(alpha = (if (dark) 0.22f else 0.16f) * opacity),
-                                    mode = BlurBlendMode.SrcOver,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-            return this
-                .textureBlur(
-                    backdrop = activeBackdrop,
-                    shape = shape,
-                    blurRadius = if (hasPreBlurredBackdrop) 0f else 20f,
-                    noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                    colors = blurColors,
-                )
-                .then(borderMod)
-                .clip(shape)
+    }
+}
+
+/**
+ * 1. Glasmio（iOS 26/27 Liquid Glass）：
+ * - 全局卡片与课程色块彻底脱离 MIUIX 双光源 `GlassEdgeStrokes`，改用纯正 iOS 26/27 顶部镜面高光边、
+ *   清澈上层玻璃白霜反光与柔和环境投影，绝不发黑发灰；
+ * - 课程色块不叠外矩形投影（避免在白底课表网格内晕染灰斑），保持通透彩色液态玻璃超椭圆观感。
+ */
+@Composable
+private fun Modifier.glasmioCardSurface(
+    style: String,
+    shape: GlassShape,
+    dark: Boolean,
+    hue: Color,
+    opacity: Float,
+    fill: Color,
+    fillTop: Color,
+    fillBottom: Color,
+    veil: Color,
+    isCourse: Boolean,
+    customBg: Boolean,
+    canShader: Boolean,
+    activeBackdrop: Backdrop?,
+    hasPreBlurredBackdrop: Boolean,
+    palette: QingkeStylePalette,
+): Modifier {
+    val isSoftGlass = style == COURSE_STYLE_SOFT_GLASS
+    val isSolid = style == COURSE_STYLE_SOLID
+
+    // 全局卡片轻盈环境投影；网格内课程块关闭外投影保持清脆干净。
+    val shadowMod = if (!isCourse) {
+        val shadowAlpha = when {
+            isSolid -> (if (dark) 0.18f else 0.045f) * opacity
+            isSoftGlass -> (if (dark) 0.24f else 0.055f) * opacity
+            else -> (if (dark) 0.20f else 0.048f) * opacity
         }
-        val backing = when {
-            style == COURSE_STYLE_SOLID -> Color.Transparent
-            customBg && dark -> palette.cardSurface.copy(alpha = 0.80f * opacity)
-            customBg -> palette.cardSurface.copy(alpha = 0.86f * opacity)
-            else -> veil
-        }
-        return this
-            .clip(shape)
-            .background(backing)
-            .background(fill)
-            .then(borderMod)
+        val shadowRadius = if (isSoftGlass) 12.dp else 9.dp
+        Modifier.dropShadow(
+            shape = shape,
+            shadow = Shadow(
+                radius = shadowRadius,
+                color = Color.Black,
+                alpha = shadowAlpha,
+                offset = DpOffset(0.dp, if (dark) 2.dp else 2.5.dp),
+            ),
+        )
+    } else {
+        Modifier
     }
 
-    // 2. Material 3 Expressive：纯净 Tonal 表面色阶，无玻璃高光描边，强调柔和色块层次。
-    if (uiMode == QingkeUiMode.Material) {
-        val isCourse = veil != Color.Transparent || hue != (if (dark) Color(0xFF576074) else Color(0xFF9BADCA))
-        if (style == COURSE_STYLE_SOLID) return clip(shape).background(fill)
-        if (customBg && canShader) {
-            val blurColors = remember(hue, opacity, dark, isCourse, palette.cardSurface) {
-                BlurColors(
-                    blendColors = buildList {
-                        add(
-                            BlendColorEntry(
-                                color = palette.cardSurface.copy(alpha = (if (dark) 0.74f else 0.80f) * opacity),
-                                mode = BlurBlendMode.SrcOver,
-                            ),
-                        )
-                        if (isCourse) {
-                            add(
-                                BlendColorEntry(
-                                    color = hue.copy(alpha = (if (dark) 0.20f else 0.15f) * opacity),
-                                    mode = BlurBlendMode.SrcOver,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
-            return this
-                .textureBlur(
-                    backdrop = activeBackdrop,
-                    shape = shape,
-                    blurRadius = if (hasPreBlurredBackdrop) 0f else 18f,
-                    noiseCoefficient = 0f,
-                    colors = blurColors,
-                )
-                .clip(shape)
-        }
-        val backing = when {
-            customBg && dark -> palette.cardSurface.copy(alpha = 0.80f * opacity)
-            customBg -> palette.cardSurface.copy(alpha = 0.86f * opacity)
-            else -> veil
-        }
-        return this
-            .clip(shape)
-            .background(backing)
-            .background(fill)
+    // iOS 26/27 顶部镜面高光边 + 轻盈上层反光（随三档材质平滑调节强弱）。
+    val borderWidth = when {
+        isSoftGlass -> 0.85.dp
+        isSolid -> 0.55.dp
+        else -> 0.70.dp
     }
-
-    // 3. MIUIX · HyperOS 3：经典纯净哑光平面卡片与柔和壁纸磨砂，完全去除 OS4 双光源边缘折射高光。
-    if (uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3) {
-        if (style == COURSE_STYLE_SOLID) return clip(shape).background(fill)
-        if (customBg && canShader) {
-            val blurColors = remember(hue, opacity, dark) {
-                BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(
-                            color = (if (dark) Color(0xFF14161B) else Color(0xFFFFFFFF)).copy(alpha = (if (dark) 0.66f else 0.76f) * opacity),
-                            mode = BlurBlendMode.SrcOver,
-                        ),
-                        BlendColorEntry(
-                            color = hue.copy(alpha = (if (dark) 0.20f else 0.14f) * opacity),
-                            mode = BlurBlendMode.SrcOver,
-                        ),
+    val rimBrush = remember(dark, opacity, style, isCourse, hue) {
+        when {
+            isSolid && !isCourse -> if (dark) {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.12f * opacity),
+                        Color.White.copy(alpha = 0.04f * opacity),
+                    ),
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.85f * opacity),
+                        Color(0xFF3C3C43).copy(alpha = 0.06f * opacity),
                     ),
                 )
             }
-            return this
-                .textureBlur(
-                    backdrop = activeBackdrop,
-                    shape = shape,
-                    blurRadius = if (hasPreBlurredBackdrop) 0f else 20f,
-                    noiseCoefficient = 0f,
-                    colors = blurColors,
+            isSolid && isCourse -> if (dark) {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.16f * opacity),
+                        hue.copy(alpha = 0.20f * opacity),
+                    ),
                 )
-                .border(0.6.dp, palette.cardBorder.copy(alpha = 0.42f * opacity), shape)
-                .clip(shape)
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.72f * opacity),
+                        hue.copy(alpha = 0.18f * opacity),
+                    ),
+                )
+            }
+            isCourse && dark -> {
+                val topAlpha = if (isSoftGlass) 0.42f else 0.26f
+                val midAlpha = if (isSoftGlass) 0.16f else 0.11f
+                val botAlpha = if (isSoftGlass) 0.34f else 0.22f
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = topAlpha * opacity),
+                        hue.copy(alpha = midAlpha * opacity),
+                        hue.copy(alpha = botAlpha * opacity),
+                    ),
+                )
+            }
+            isCourse -> {
+                val topAlpha = if (isSoftGlass) 0.92f else 0.76f
+                val botAlpha = if (isSoftGlass) 0.34f else 0.22f
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = topAlpha * opacity),
+                        hue.copy(alpha = botAlpha * opacity),
+                    ),
+                )
+            }
+            dark -> {
+                val topAlpha = if (isSoftGlass) 0.34f else 0.22f
+                val midAlpha = if (isSoftGlass) 0.08f else 0.05f
+                val botAlpha = if (isSoftGlass) 0.16f else 0.10f
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = topAlpha * opacity),
+                        Color.White.copy(alpha = midAlpha * opacity),
+                        Color.White.copy(alpha = botAlpha * opacity),
+                    ),
+                )
+            }
+            else -> {
+                val topAlpha = if (isSoftGlass) 0.96f else 0.86f
+                val botAlpha = if (isSoftGlass) 0.15f else 0.10f
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = topAlpha * opacity),
+                        Color(0xFF3C3C43).copy(alpha = botAlpha * opacity),
+                    ),
+                )
+            }
         }
+    }
+
+    val sheenStrength = when {
+        isSolid -> if (isCourse) (if (dark) 0.045f else 0.10f) else 0f
+        isSoftGlass -> if (isCourse) (if (dark) 0.15f else 0.44f) else (if (dark) 0.105f else 0.42f)
+        else -> if (isCourse) (if (dark) 0.075f else 0.22f) else (if (dark) 0.045f else 0.18f)
+    }
+    val topSheenBrush = remember(sheenStrength, opacity, isSoftGlass, dark) {
+        if (sheenStrength <= 0f) {
+            null
+        } else {
+            val bottomBounce = if (isSoftGlass && dark) 0.035f * opacity else 0f
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = sheenStrength * opacity),
+                0.38f to Color.Transparent,
+                0.86f to Color.Transparent,
+                1f to Color.White.copy(alpha = bottomBounce),
+            )
+        }
+    }
+    val specularOverlay = Modifier
+        .then(
+            if (topSheenBrush != null) {
+                Modifier.drawWithContent {
+                    drawContent()
+                    drawRect(topSheenBrush)
+                }
+            } else {
+                Modifier
+            },
+        )
+        .border(borderWidth, rimBrush, shape)
+
+    // 经典纯色：干净 iOS 分组白/深灰实底或苹果日历粉彩实底。
+    if (isSolid) {
+        val solidFill = if (isCourse) {
+            fill
+        } else {
+            val baseAlpha = if (customBg) (if (dark) 0.88f else 0.92f) * opacity else opacity
+            palette.cardSurface.copy(alpha = baseAlpha)
+        }
+        return this
+            .then(shadowMod)
+            .clip(shape)
+            .background(solidFill)
+            .then(specularOverlay)
+    }
+
+    // 壁纸 + 实时模糊：清澈通透的 iOS 26/27 液态玻璃 / 轻雾材质（无 PlusDarker 压黑，零 MIUIX 彩虹厚边）。
+    if (customBg && canShader && activeBackdrop != null) {
+        val blurColors = remember(dark, isCourse, isSoftGlass, hue, opacity) {
+            if (isCourse) {
+                if (dark) {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = Color(0xFF141824).copy(alpha = (if (isSoftGlass) 0.36f else 0.50f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                            BlendColorEntry(
+                                color = hue.copy(alpha = (if (isSoftGlass) 0.30f else 0.23f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                            BlendColorEntry(
+                                color = Color.White.copy(alpha = (if (isSoftGlass) 0.06f else 0.03f) * opacity),
+                                mode = BlurBlendMode.PlusLighter,
+                            ),
+                        ),
+                        brightness = if (isSoftGlass) 0.05f else 0.02f,
+                        contrast = 1.02f,
+                        saturation = if (isSoftGlass) 1.32f else 1.20f,
+                    )
+                } else {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = Color.White.copy(alpha = (if (isSoftGlass) 0.50f else 0.66f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                            BlendColorEntry(
+                                color = hue.copy(alpha = (if (isSoftGlass) 0.25f else 0.18f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                        brightness = if (isSoftGlass) 0.04f else 0.02f,
+                        contrast = 1.02f,
+                        saturation = if (isSoftGlass) 1.26f else 1.16f,
+                    )
+                }
+            } else {
+                if (dark) {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = Color(0xFF141822).copy(alpha = (if (isSoftGlass) 0.56f else 0.64f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                            BlendColorEntry(
+                                color = Color.White.copy(alpha = (if (isSoftGlass) 0.045f else 0.025f) * opacity),
+                                mode = BlurBlendMode.PlusLighter,
+                            ),
+                        ),
+                        brightness = if (isSoftGlass) 0.025f else 0.015f,
+                        contrast = 1.02f,
+                        saturation = if (isSoftGlass) 1.24f else 1.16f,
+                    )
+                } else {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = Color.White.copy(alpha = (if (isSoftGlass) 0.60f else 0.74f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                            BlendColorEntry(
+                                color = Color(0xFFBFBFBF).copy(alpha = (if (isSoftGlass) 0.08f else 0.04f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                        brightness = if (isSoftGlass) 0.045f else 0.02f,
+                        contrast = 1.02f,
+                        saturation = if (isSoftGlass) 1.22f else 1.14f,
+                    )
+                }
+            }
+        }
+        return this
+            .then(shadowMod)
+            .textureBlur(
+                backdrop = activeBackdrop,
+                shape = shape,
+                blurRadius = if (hasPreBlurredBackdrop) 0f else 22f,
+                noiseCoefficient = 0f,
+                colors = blurColors,
+            )
+            .then(specularOverlay)
+            .clip(shape)
+    }
+
+    // 纯色背景或关闭模糊：
+    // - 课程色块用顺滑纵向液态玻璃染色渐变；
+    // - 全局卡片用清透高明度 iOS 玻璃梯度（深色 OLED 上呈通透冷曜石光泽，浅色呈晶亮云白玻璃）。
+    val surfaceBrush = remember(dark, isCourse, isSoftGlass, customBg, opacity, fillTop, fillBottom, fill, palette.cardSurface) {
+        if (isCourse) {
+            if (isSoftGlass) {
+                Brush.verticalGradient(listOf(fillTop, fillBottom))
+            } else {
+                Brush.verticalGradient(listOf(fill, fill))
+            }
+        } else if (dark) {
+            val top = if (isSoftGlass) Color(0xFF282A32) else Color(0xFF222328)
+            val bot = if (isSoftGlass) Color(0xFF1D1E25) else Color(0xFF1C1C1E)
+            val a = (if (customBg) (if (isSoftGlass) 0.68f else 0.78f) else 1f) * opacity
+            Brush.verticalGradient(listOf(top.copy(alpha = a), bot.copy(alpha = a)))
+        } else {
+            val top = Color(0xFFFFFFFF)
+            val bot = if (isSoftGlass) Color(0xFFF6F8FD) else Color(0xFFFAFAFC)
+            val a = (if (customBg) (if (isSoftGlass) 0.76f else 0.84f) else 1f) * opacity
+            Brush.verticalGradient(listOf(top.copy(alpha = a), bot.copy(alpha = a)))
+        }
+    }
+    val courseBacking = when {
+        !isCourse -> Color.Transparent
+        customBg && dark -> Color(0xFF141822).copy(alpha = (if (isSoftGlass) 0.62f else 0.74f) * opacity)
+        customBg -> Color.White.copy(alpha = (if (isSoftGlass) 0.74f else 0.84f) * opacity)
+        else -> veil
+    }
+    return this
+        .then(shadowMod)
+        .clip(shape)
+        .then(if (courseBacking != Color.Transparent) Modifier.background(courseBacking) else Modifier)
+        .background(surfaceBrush)
+        .then(specularOverlay)
+}
+
+/**
+ * 2. Fluent 2（Windows 11 / WinUI 3）：
+ * - 全局卡片：6dp 锐利微圆角 + 1dp 竖向微光 Elevation 描边；壁纸下走带细微噪点的 Acrylic 亚克力模糊，
+ *   纯色下走克制温润的 Mica 分层；绝无 MIUIX 双光源玻璃环或果冻大圆角；
+ * - 课程色块：4dp 微圆角 + 柔和低饱和 Win11 色底 + 1dp 同色细描边 + 左侧 3dp 高饱和主题色竖条。
+ */
+@Composable
+private fun Modifier.fluentCardSurface(
+    style: String,
+    shape: GlassShape,
+    dark: Boolean,
+    hue: Color,
+    accent: Color,
+    opacity: Float,
+    fill: Color,
+    veil: Color,
+    isCourse: Boolean,
+    customBg: Boolean,
+    canShader: Boolean,
+    activeBackdrop: Backdrop?,
+    hasPreBlurredBackdrop: Boolean,
+    palette: QingkeStylePalette,
+): Modifier {
+    val isSoftGlass = style == COURSE_STYLE_SOFT_GLASS
+    val isSolid = style == COURSE_STYLE_SOLID
+    val elevationBrush = rememberFluentElevationBorderBrush(dark, opacity)
+    val borderMod = if (isCourse) {
+        Modifier.border(
+            width = 1.dp,
+            color = hue.copy(alpha = (if (dark) 0.34f else 0.26f) * opacity),
+            shape = shape,
+        )
+    } else {
+        Modifier.border(1.dp, elevationBrush, shape)
+    }
+
+    // Win11 日历 / InfoBar 标志性左侧 3dp 高饱和主题色竖条（仅课程色块绘制，紧贴裁切边缘）。
+    val fluentAccentRailMod = if (isCourse) {
+        val barColor = accent.copy(alpha = opacity.coerceAtLeast(0.78f))
+        Modifier.drawWithContent {
+            drawContent()
+            drawRect(
+                color = barColor,
+                topLeft = Offset.Zero,
+                size = Size(3.dp.toPx(), size.height),
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    if (!isSolid && customBg && canShader && activeBackdrop != null) {
+        val blurColors = remember(hue, opacity, dark, isCourse, isSoftGlass, palette.cardSurface) {
+            BlurColors(
+                blendColors = buildList {
+                    val baseAlpha = when {
+                        isCourse && isSoftGlass -> if (dark) 0.58f else 0.64f
+                        isCourse -> if (dark) 0.72f else 0.78f
+                        isSoftGlass -> if (dark) 0.64f else 0.70f
+                        else -> if (dark) 0.76f else 0.82f
+                    }
+                    add(
+                        BlendColorEntry(
+                            color = palette.cardSurface.copy(alpha = baseAlpha * opacity),
+                            mode = BlurBlendMode.SrcOver,
+                        ),
+                    )
+                    if (isCourse) {
+                        add(
+                            BlendColorEntry(
+                                color = hue.copy(alpha = (if (isSoftGlass) (if (dark) 0.26f else 0.19f) else (if (dark) 0.20f else 0.14f)) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        )
+                    } else if (dark && isSoftGlass) {
+                        add(
+                            BlendColorEntry(
+                                color = Color.White.copy(alpha = 0.04f * opacity),
+                                mode = BlurBlendMode.PlusLighter,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+        return this
+            .textureBlur(
+                backdrop = activeBackdrop,
+                shape = shape,
+                blurRadius = if (hasPreBlurredBackdrop) 0f else 20f,
+                noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                colors = blurColors,
+            )
+            .clip(shape)
+            .then(fluentAccentRailMod)
+            .then(borderMod)
+    }
+
+    val panelFill = if (isCourse) {
+        fill
+    } else {
+        val baseSurface = if (!customBg && isSoftGlass) {
+            lerp(palette.cardSurface, palette.cardElevatedSurface, 0.55f)
+        } else {
+            palette.cardSurface
+        }
+        val a = when {
+            isSolid -> opacity
+            customBg && isSoftGlass -> (if (dark) 0.70f else 0.76f) * opacity
+            customBg -> (if (dark) 0.80f else 0.86f) * opacity
+            else -> opacity
+        }
+        baseSurface.copy(alpha = a)
+    }
+    val courseBacking = when {
+        !isCourse || isSolid -> Color.Transparent
+        customBg && isSoftGlass -> palette.cardSurface.copy(alpha = (if (dark) 0.68f else 0.76f) * opacity)
+        customBg -> palette.cardSurface.copy(alpha = (if (dark) 0.78f else 0.86f) * opacity)
+        else -> veil
+    }
+    return this
+        .clip(shape)
+        .then(if (courseBacking != Color.Transparent) Modifier.background(courseBacking) else Modifier)
+        .background(panelFill)
+        .then(fluentAccentRailMod)
+        .then(borderMod)
+}
+
+/**
+ * 3. Material 3 Expressive：
+ * - 纯色模式下严格依靠 TonalSpot 色阶（`surfaceContainer` / `surfaceBright` / Tonal 课程容器）建立层次，
+ *   0 描边、0 `edgeStroke`、0 假玻璃反光、0 左侧硬竖条；
+ * - 壁纸模式下按材质档提供克制的半透/磨砂可读表面，始终保持纯正 Material 3 质感。
+ */
+@Composable
+private fun Modifier.materialCardSurface(
+    style: String,
+    shape: GlassShape,
+    dark: Boolean,
+    hue: Color,
+    opacity: Float,
+    fill: Color,
+    veil: Color,
+    isCourse: Boolean,
+    customBg: Boolean,
+    canShader: Boolean,
+    activeBackdrop: Backdrop?,
+    hasPreBlurredBackdrop: Boolean,
+    palette: QingkeStylePalette,
+): Modifier {
+    val isSoftGlass = style == COURSE_STYLE_SOFT_GLASS
+    val isSolid = style == COURSE_STYLE_SOLID
+
+    if (isSolid) {
+        val solidColor = if (isCourse) fill else palette.cardSurface.copy(alpha = opacity)
+        return this.clip(shape).background(solidColor)
+    }
+
+    if (customBg && canShader && activeBackdrop != null) {
+        val blurColors = remember(hue, opacity, dark, isCourse, isSoftGlass, palette.cardSurface, palette.insetSurface) {
+            BlurColors(
+                blendColors = buildList {
+                    val base = if (isCourse && dark) palette.insetSurface else palette.cardSurface
+                    val baseAlpha = when {
+                        isCourse && isSoftGlass -> if (dark) 0.56f else 0.58f
+                        isCourse -> if (dark) 0.68f else 0.70f
+                        isSoftGlass -> if (dark) 0.66f else 0.72f
+                        else -> if (dark) 0.78f else 0.84f
+                    }
+                    add(
+                        BlendColorEntry(
+                            color = base.copy(alpha = baseAlpha * opacity),
+                            mode = BlurBlendMode.SrcOver,
+                        ),
+                    )
+                    if (isCourse) {
+                        add(
+                            BlendColorEntry(
+                                color = hue.copy(alpha = (if (isSoftGlass) (if (dark) 0.28f else 0.24f) else (if (dark) 0.24f else 0.20f)) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+        return this
+            .textureBlur(
+                backdrop = activeBackdrop,
+                shape = shape,
+                blurRadius = if (hasPreBlurredBackdrop) 0f else 18f,
+                noiseCoefficient = 0f,
+                colors = blurColors,
+            )
+            .clip(shape)
+    }
+
+    if (isCourse) {
         val backing = when {
-            customBg && dark -> Color(0xFF14161B).copy(alpha = 0.78f * opacity)
-            customBg -> Color(0xFFFFFFFF).copy(alpha = 0.86f * opacity)
+            customBg && dark -> palette.insetSurface.copy(alpha = (if (isSoftGlass) 0.66f else 0.76f) * opacity)
+            customBg -> palette.cardSurface.copy(alpha = (if (isSoftGlass) 0.72f else 0.82f) * opacity)
             else -> veil
         }
         return this
             .clip(shape)
-            .background(backing)
+            .then(if (backing != Color.Transparent) Modifier.background(backing) else Modifier)
             .background(fill)
-            .border(0.6.dp, palette.cardBorder.copy(alpha = (if (dark) 0.50f else 0.36f) * opacity), shape)
     }
 
-    // 4. Glasmio（iOS 27 Liquid Glass）与 MIUIX · HyperOS 4：
-    val isGlasmio = uiMode == QingkeUiMode.Glasmio
+    val panelAlpha = when {
+        customBg && isSoftGlass -> (if (dark) 0.72f else 0.78f) * opacity
+        customBg -> (if (dark) 0.80f else 0.86f) * opacity
+        else -> opacity
+    }
+    return this
+        .clip(shape)
+        .background(palette.cardSurface.copy(alpha = panelAlpha))
+}
+
+/**
+ * 4. MIUIX · HyperOS 3：
+ * - 彻底去除 OS4 `Modifier.glass` 光学折射与双光源 `GlassEdgeStrokes` / `EdgeStrokes`；
+ * - 纯色背景呈经典 HyperOS 3 清爽哑光超椭圆卡片与马卡龙课程色块；
+ * - 壁纸背景在磨砂/柔光档走稳重均匀的 `textureBlur`，与 OS4 形成清晰的代际区分。
+ */
+@Composable
+private fun Modifier.miuixOs3CardSurface(
+    style: String,
+    shape: GlassShape,
+    dark: Boolean,
+    hue: Color,
+    opacity: Float,
+    fill: Color,
+    veil: Color,
+    isCourse: Boolean,
+    customBg: Boolean,
+    canShader: Boolean,
+    activeBackdrop: Backdrop?,
+    hasPreBlurredBackdrop: Boolean,
+    palette: QingkeStylePalette,
+): Modifier {
+    val isSoftGlass = style == COURSE_STYLE_SOFT_GLASS
+    val isSolid = style == COURSE_STYLE_SOLID
+
+    if (isSolid) {
+        val solidColor = if (isCourse) fill else palette.cardSurface.copy(alpha = opacity)
+        return this.clip(shape).background(solidColor)
+    }
+
+    if (customBg && canShader && activeBackdrop != null) {
+        val blurColors = remember(hue, opacity, dark, isCourse, isSoftGlass) {
+            BlurColors(
+                blendColors = buildList {
+                    val baseColor = if (dark) Color(0xFF161920) else Color(0xFFFAFBFD)
+                    val baseAlpha = when {
+                        isCourse && isSoftGlass -> if (dark) 0.56f else 0.60f
+                        isCourse -> if (dark) 0.64f else 0.68f
+                        isSoftGlass -> if (dark) 0.72f else 0.78f
+                        else -> if (dark) 0.80f else 0.86f
+                    }
+                    add(
+                        BlendColorEntry(
+                            color = baseColor.copy(alpha = baseAlpha * opacity),
+                            mode = BlurBlendMode.SrcOver,
+                        ),
+                    )
+                    if (isCourse) {
+                        add(
+                            BlendColorEntry(
+                                color = hue.copy(alpha = (if (isSoftGlass) (if (dark) 0.30f else 0.24f) else (if (dark) 0.26f else 0.20f)) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+        return this
+            .textureBlur(
+                backdrop = activeBackdrop,
+                shape = shape,
+                blurRadius = if (hasPreBlurredBackdrop) 0f else 22f,
+                noiseCoefficient = 0f,
+                colors = blurColors,
+            )
+            .clip(shape)
+    }
+
+    if (isCourse) {
+        val backing = when {
+            customBg && dark -> Color(0xFF161920).copy(alpha = (if (isSoftGlass) 0.70f else 0.78f) * opacity)
+            customBg -> Color(0xFFFAFBFD).copy(alpha = (if (isSoftGlass) 0.78f else 0.86f) * opacity)
+            else -> veil
+        }
+        return this
+            .clip(shape)
+            .then(if (backing != Color.Transparent) Modifier.background(backing) else Modifier)
+            .background(fill)
+    }
+
+    val panelAlpha = when {
+        customBg && isSoftGlass -> (if (dark) 0.76f else 0.82f) * opacity
+        customBg -> (if (dark) 0.84f else 0.88f) * opacity
+        else -> opacity
+    }
+    return this
+        .clip(shape)
+        .background(palette.cardSurface.copy(alpha = panelAlpha))
+}
+
+/**
+ * 5. MIUIX · HyperOS 4：
+ * - 完整发挥 Miuix 0.9.5 原生光学 `Modifier.glass`、`Modifier.textureBlur` 与双光源 `GlassEdgeStrokes` / `EdgeStrokes`；
+ * - 彻底修复暗色纯色柔光玻璃偏泥浊与暗色壁纸 `PlusDarker` 压黑问题，全局卡片与课表/今日色块 100% 统一晶透。
+ */
+@Composable
+private fun Modifier.miuixOs4CardSurface(
+    style: String,
+    shape: GlassShape,
+    dark: Boolean,
+    hue: Color,
+    opacity: Float,
+    fill: Color,
+    fillTop: Color,
+    fillBottom: Color,
+    veil: Color,
+    isCourse: Boolean,
+    customBg: Boolean,
+    canShader: Boolean,
+    activeBackdrop: Backdrop?,
+    hasPreBlurredBackdrop: Boolean,
+): Modifier {
     if (style == COURSE_STYLE_SOLID) {
-        return if (isGlasmio) {
-            this
-                .dropShadow(shape, Shadow(radius = 10.dp, color = Color.Black, alpha = (if (dark) 0.24f else 0.055f) * opacity))
-                .clip(shape)
-                .background(fill)
-        } else {
-            clip(shape).background(fill)
-        }
+        return clip(shape).background(fill)
     }
 
-    // 纯色底的任意折射坐标都采到同一颜色，直接合成玻璃内染与高光，保留液态玻璃边光。
+    // 柔光玻璃 · 纯色背景：坐标无关高效绘制，保留 Miuix 原生双光源玻璃边光与阴影，深色清润绝不发泥发灰。
     if (style == COURSE_STYLE_SOFT_GLASS && !customBg && canShader) {
-        val brush = remember(hue, dark, opacity, isGlasmio) {
-            val base = if (dark) Color.Black else Color.White
-            val upperAlpha = if (isGlasmio) (if (dark) 0.36f else 0.26f) else (if (dark) 0.46f else 0.37f)
-            val upper = hue.copy(alpha = upperAlpha).compositeOver(base)
-            val lower = if (dark) {
-                Color.White.copy(alpha = if (isGlasmio) 0.14f else 0.08f).compositeOver(upper)
+        val brush = remember(hue, dark, opacity, isCourse, fillTop, fillBottom) {
+            if (isCourse) {
+                if (dark) {
+                    val base = Color(0xFF151926)
+                    val top = fillTop.copy(alpha = (fillTop.alpha * 1.15f).coerceAtMost(0.34f)).compositeOver(base)
+                    val bot = fillBottom.copy(alpha = (fillBottom.alpha * 0.95f).coerceAtMost(0.28f)).compositeOver(base)
+                    val gleamTop = Color.White.copy(alpha = 0.055f).compositeOver(top)
+                    Brush.verticalGradient(listOf(gleamTop.copy(alpha = opacity), bot.copy(alpha = opacity)))
+                } else {
+                    val base = Color.White
+                    val top = fillTop.compositeOver(base)
+                    val bot = fillBottom.compositeOver(base)
+                    val gleamTop = Color.White.copy(alpha = 0.28f).compositeOver(top)
+                    Brush.verticalGradient(listOf(gleamTop.copy(alpha = opacity), bot.copy(alpha = opacity)))
+                }
             } else {
-                Color.White.copy(alpha = if (isGlasmio) 0.62f else 0.44f).compositeOver(upper)
+                if (dark) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF222836).copy(alpha = opacity),
+                            Color(0xFF181C26).copy(alpha = opacity),
+                        ),
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFFFFFFF).copy(alpha = opacity),
+                            Color(0xFFF3F6FC).copy(alpha = opacity),
+                        ),
+                    )
+                }
             }
-            Brush.verticalGradient(listOf(upper.copy(alpha = opacity), lower.copy(alpha = opacity)))
         }
-        return glassShadow(shape = shape, shadow = GlassShadows.Float, alpha = opacity)
+        return this
+            .then(if (!isCourse) Modifier.glassShadow(shape = shape, shadow = GlassShadows.Float, alpha = opacity) else Modifier)
             .clip(shape)
             .background(brush)
             .edgeStroke(
                 shape = shape,
                 stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.MiddleLight, GlassEdgeStrokes.MiddleDark),
-                alpha = if (isGlasmio) (0.95f * opacity) else opacity,
+                alpha = opacity,
             )
     }
 
-    // 壁纸已经在根层预模糊，只采样一次，保留原生折射与边光，关闭额外着色。
-    if (style == COURSE_STYLE_SOFT_GLASS && canShader) {
-        val backdrop = activeBackdrop
-        val dynamicBlurRadius = if (hasPreBlurredBackdrop) 0.dp else 26.dp
-        val glassMaterial = remember(hue, opacity, dark, dynamicBlurRadius, isGlasmio) {
+    // 柔光玻璃 · 壁纸背景：预模糊单次采样 + Miuix 原生光学折射与双光源边光；深色去重黑压制，晶透不发黑。
+    if (style == COURSE_STYLE_SOFT_GLASS && canShader && activeBackdrop != null) {
+        val dynamicBlurRadius = if (hasPreBlurredBackdrop) 0.dp else 24.dp
+        val glassMaterial = remember(hue, opacity, dark, dynamicBlurRadius, isCourse) {
             if (dark) {
-                GlassMaterial(
-                    blurRadius = dynamicBlurRadius,
-                    first = GlassColorLayer(
-                        color = Color(0xFF000000).copy(alpha = if (isGlasmio) 0.24f else 0.30f),
-                        mode = GlassColorBlendMode.PlusDarker,
-                    ),
-                    second = GlassColorLayer(
-                        color = hue.copy(alpha = ((if (isGlasmio) 0.24f else 0.21f) * opacity).coerceIn(0.08f, 0.34f)),
-                        mode = GlassColorBlendMode.PlusLighter,
-                    ),
-                    third = GlassColorLayer(
-                        color = hue.copy(alpha = (0.18f * opacity).coerceIn(0.06f, 0.28f)),
-                        mode = GlassColorBlendMode.SoftLight,
-                    ),
-                )
+                if (isCourse) {
+                    GlassMaterial(
+                        blurRadius = dynamicBlurRadius,
+                        first = GlassColorLayer(
+                            color = Color(0xFF121724).copy(alpha = (0.36f * opacity).coerceIn(0.14f, 0.44f)),
+                            mode = GlassColorBlendMode.SrcOver,
+                        ),
+                        second = GlassColorLayer(
+                            color = hue.copy(alpha = (0.28f * opacity).coerceIn(0.10f, 0.38f)),
+                            mode = GlassColorBlendMode.PlusLighter,
+                        ),
+                        third = GlassColorLayer(
+                            color = hue.copy(alpha = (0.20f * opacity).coerceIn(0.08f, 0.28f)),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                    )
+                } else {
+                    GlassMaterial(
+                        blurRadius = dynamicBlurRadius,
+                        first = GlassColorLayer(
+                            color = Color(0xFF121724).copy(alpha = (0.54f * opacity).coerceIn(0.22f, 0.62f)),
+                            mode = GlassColorBlendMode.SrcOver,
+                        ),
+                        second = GlassColorLayer(
+                            color = Color(0xFF3E4E6E).copy(alpha = (0.08f * opacity).coerceIn(0.03f, 0.12f)),
+                            mode = GlassColorBlendMode.PlusLighter,
+                        ),
+                        third = GlassColorLayer(
+                            color = Color.White.copy(alpha = (0.06f * opacity).coerceIn(0.02f, 0.09f)),
+                            mode = GlassColorBlendMode.SoftLight,
+                        ),
+                    )
+                }
             } else {
                 GlassMaterial(
                     blurRadius = dynamicBlurRadius,
                     first = GlassColorLayer(
-                        color = Color.White.copy(alpha = (if (isGlasmio) 0.54f else 0.48f) * opacity),
+                        color = Color.White.copy(alpha = (if (isCourse) 0.46f else 0.52f) * opacity),
                         mode = GlassColorBlendMode.SoftLight,
                     ),
                     second = GlassColorLayer(
-                        color = Color.White.copy(alpha = (if (isGlasmio) 0.30f else 0.26f) * opacity),
+                        color = Color.White.copy(alpha = (if (isCourse) 0.24f else 0.30f) * opacity),
                         mode = GlassColorBlendMode.HardLight,
                     ),
                     third = GlassColorLayer(
-                        color = hue.copy(alpha = (0.26f * opacity).coerceIn(0.08f, 0.38f)),
-                        mode = GlassColorBlendMode.PlusDarker,
+                        color = if (isCourse) {
+                            hue.copy(alpha = (0.26f * opacity).coerceIn(0.08f, 0.36f))
+                        } else {
+                            Color.White.copy(alpha = (0.18f * opacity).coerceIn(0.06f, 0.26f))
+                        },
+                        mode = if (isCourse) GlassColorBlendMode.PlusDarker else GlassColorBlendMode.SrcOver,
                     ),
                 )
             }
         }
-        val glassStyle = remember(hue, dark, isGlasmio) {
-            val ior = if (isGlasmio) 3.15f else 2.8f
+        val glassStyle = remember(hue, dark, isCourse) {
             if (dark) {
                 val base = GlassStyles.CommonMediumRegularDark
                 base.copy(
                     blend = base.blend.copy(
-                        saturation = if (isGlasmio) 1.32f else 1.28f,
-                        brightness = if (isGlasmio) 0.11f else 0.09f,
+                        saturation = if (isCourse) 1.32f else 1.24f,
+                        brightness = if (isCourse) 0.08f else 0.03f,
                         darker = 0f,
                     ),
                     inner = base.inner.copy(
                         bottom = 0.065f,
-                        tint = hue,
-                        tintStrength = 0.42f,
-                        colorWhite = if (isGlasmio) 0.12f else 0.08f,
-                        colorMix = 0.42f,
-                        colorPow = 1.25f,
+                        tint = if (isCourse) hue else Color.White,
+                        tintStrength = if (isCourse) 0.40f else 0.10f,
+                        colorWhite = if (isCourse) 0.12f else 0.16f,
+                        colorMix = if (isCourse) 0.38f else 0.12f,
+                        colorPow = 1.15f,
                     ),
                     edge = base.edge.copy(width = 48f, pow = 3.2f, thickness = 74f),
-                    refract = GlassRefract(ior = ior),
+                    refract = GlassRefract(ior = 2.8f),
                 )
             } else {
-                val base = GlassStyles.TintBlue
+                val base = if (isCourse) GlassStyles.TintBlue else GlassStyles.CommonMediumRegularHighLight
                 base.copy(
-                    blend = base.blend.copy(saturation = 1.16f, brightness = if (isGlasmio) 0.08f else 0.06f, darker = 0f),
+                    blend = base.blend.copy(saturation = 1.18f, brightness = 0.06f, darker = 0f),
                     inner = base.inner.copy(
-                        bottom = 0.07f,
-                        tint = hue,
-                        tintStrength = 0.38f,
-                        colorWhite = if (isGlasmio) 0.56f else 0.50f,
-                        colorMix = 0.38f,
+                        bottom = 0.065f,
+                        tint = if (isCourse) hue else Color.White,
+                        tintStrength = if (isCourse) 0.36f else 0.18f,
+                        colorWhite = 0.48f,
+                        colorMix = if (isCourse) 0.36f else 0.22f,
                     ),
                     edge = base.edge.copy(width = 48f, pow = 3.2f, thickness = 72f),
-                    refract = GlassRefract(ior = ior),
+                    refract = GlassRefract(ior = 2.8f),
                 )
             }
         }
@@ -414,13 +1088,9 @@ internal fun Modifier.cardSurface(
             )
         }
         return this
-            .glassShadow(
-                shape = shape,
-                shadow = GlassShadows.Float,
-                alpha = opacity,
-            )
+            .then(if (!isCourse) Modifier.glassShadow(shape = shape, shadow = GlassShadows.Float, alpha = opacity) else Modifier)
             .glass(
-                backdrop = backdrop,
+                backdrop = activeBackdrop,
                 shape = shape,
                 style = glassStyle,
                 alpha = opacity,
@@ -432,36 +1102,65 @@ internal fun Modifier.cardSurface(
             .clip(shape)
     }
 
-    if (style == COURSE_STYLE_FROSTED && customBg && canShader) {
-        val backdrop = activeBackdrop
-        val blurColors = remember(hue, opacity, dark, isGlasmio) {
-            BlurColors(
-                blendColors = listOf(
-                    BlendColorEntry(
-                        color = if (dark) {
-                            Color(if (isGlasmio) 0xFF141822 else 0xFF0E121B).copy(alpha = (if (isGlasmio) 0.38f else 0.42f) * opacity)
+    // 轻透磨砂 · 壁纸背景：Miuix 原生 textureBlur + 细腻双光源 EdgeStrokes，通透且高对比。
+    if (style == COURSE_STYLE_FROSTED && customBg && canShader && activeBackdrop != null) {
+        val blurColors = remember(hue, opacity, dark, isCourse) {
+            if (dark) {
+                BlurColors(
+                    blendColors = buildList {
+                        add(
+                            BlendColorEntry(
+                                color = Color(0xFF141A26).copy(alpha = (if (isCourse) 0.46f else 0.56f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        )
+                        if (isCourse) {
+                            add(
+                                BlendColorEntry(
+                                    color = hue.copy(alpha = 0.24f * opacity),
+                                    mode = BlurBlendMode.SrcOver,
+                                ),
+                            )
                         } else {
-                            Color(0xFFFFFFFF).copy(alpha = (if (isGlasmio) 0.62f else 0.56f) * opacity)
-                        },
-                        mode = BlurBlendMode.SrcOver,
-                    ),
-                    BlendColorEntry(
-                        color = hue.copy(alpha = (if (dark) 0.24f else 0.18f) * opacity),
-                        mode = BlurBlendMode.SrcOver,
-                    ),
-                ),
-            )
+                            add(
+                                BlendColorEntry(
+                                    color = Color.White.copy(alpha = 0.035f * opacity),
+                                    mode = BlurBlendMode.PlusLighter,
+                                ),
+                            )
+                        }
+                    },
+                    brightness = 0.02f,
+                    contrast = 1.02f,
+                    saturation = 1.24f,
+                )
+            } else {
+                BlurColors(
+                    blendColors = buildList {
+                        add(
+                            BlendColorEntry(
+                                color = Color.White.copy(alpha = (if (isCourse) 0.56f else 0.62f) * opacity),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        )
+                        if (isCourse) {
+                            add(
+                                BlendColorEntry(
+                                    color = hue.copy(alpha = 0.18f * opacity),
+                                    mode = BlurBlendMode.SrcOver,
+                                ),
+                            )
+                        }
+                    },
+                    brightness = 0.03f,
+                    contrast = 1.02f,
+                    saturation = 1.18f,
+                )
+            }
         }
         return this
-            .then(
-                if (isGlasmio) {
-                    Modifier.dropShadow(shape, Shadow(radius = 12.dp, color = Color.Black, alpha = (if (dark) 0.28f else 0.06f) * opacity))
-                } else {
-                    Modifier
-                },
-            )
             .textureBlur(
-                backdrop = backdrop,
+                backdrop = activeBackdrop,
                 shape = shape,
                 blurRadius = if (hasPreBlurredBackdrop) 0f else 22f,
                 noiseCoefficient = if (hasPreBlurredBackdrop) 0f else BlurDefaults.NoiseCoefficient,
@@ -469,74 +1168,20 @@ internal fun Modifier.cardSurface(
             )
             .edgeStroke(
                 shape = shape,
-                stroke = if (isGlasmio) {
-                    GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.MiddleLight, GlassEdgeStrokes.MiddleDark)
-                } else if (dark) {
-                    EdgeStrokes.SmallDark
-                } else {
-                    EdgeStrokes.SmallLight
-                },
-                alpha = (if (isGlasmio) 0.72f else if (dark) 0.60f else 0.48f) * opacity,
+                stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
+                alpha = (if (dark) 0.62f else 0.50f) * opacity,
             )
             .clip(shape)
     }
 
-    // 纯色背景或关闭模糊：
-    // - Glasmio：iOS 27 亮面玻璃高光顶边 + 轻盈浮层阴影，与 MIUIX OS4 拉开辨识度；
-    // - MIUIX OS4：柔和光学边光，与平面 OS3 保持清晰层次差异。
+    // 轻透磨砂纯色背景 / 关闭模糊兜底：保留 OS4 光学边光，与平面 OS3 清晰区分。
     val isFrosted = style == COURSE_STYLE_FROSTED
     val backing = when {
-        customBg && dark -> Color(0xFF10131C).copy(alpha = 0.68f * opacity)
+        customBg && dark -> Color(0xFF141822).copy(alpha = 0.68f * opacity)
         customBg -> Color(0xFFFFFFFF).copy(alpha = 0.78f * opacity)
         else -> veil
     }
-    val shadowMod = if (isGlasmio) {
-        Modifier.dropShadow(
-            shape = shape,
-            shadow = Shadow(
-                radius = 12.dp,
-                color = Color.Black,
-                alpha = (if (dark) 0.28f else 0.06f) * opacity,
-            ),
-        )
-    } else {
-        Modifier
-    }
-    val glasmioSpecularMod = if (isGlasmio) {
-        val specularBrush = remember(dark, opacity) {
-            if (dark) {
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.24f * opacity),
-                        Color.White.copy(alpha = 0.06f * opacity),
-                        Color.White.copy(alpha = 0.10f * opacity),
-                    ),
-                )
-            } else {
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.92f * opacity),
-                        Color(0x183C3C43).copy(alpha = 0.14f * opacity),
-                    ),
-                )
-            }
-        }
-        val topSheenBrush = remember(dark, opacity) {
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = (if (dark) 0.065f else 0.30f) * opacity),
-                0.35f to Color.Transparent,
-            )
-        }
-        Modifier
-            .drawWithContent {
-                drawContent()
-                drawRect(topSheenBrush)
-            }
-            .border(0.75.dp, specularBrush, shape)
-    } else {
-        Modifier
-    }
-    val edgeMod = if (canShader && !isGlasmio) {
+    val edgeMod = if (canShader) {
         val stroke = if (isFrosted) {
             if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.SmallLight
         } else {
@@ -545,16 +1190,19 @@ internal fun Modifier.cardSurface(
         Modifier.edgeStroke(
             shape = shape,
             stroke = stroke,
-            alpha = (if (isFrosted) (if (dark) 0.62f else 0.50f) else 0.72f) * opacity,
+            alpha = (if (isFrosted) (if (dark) 0.68f else 0.54f) else 0.74f) * opacity,
         )
     } else {
         Modifier
     }
+    val panelFill = if (!isCourse && !customBg && dark && isFrosted) {
+        Color(0xFF191D26).copy(alpha = opacity)
+    } else {
+        fill
+    }
     return this
-        .then(shadowMod)
         .clip(shape)
-        .background(backing)
-        .background(fill)
-        .then(glasmioSpecularMod)
+        .then(if (backing != Color.Transparent) Modifier.background(backing) else Modifier)
+        .background(panelFill)
         .then(edgeMod)
 }

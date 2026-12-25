@@ -310,6 +310,14 @@ fun FactGrid(
     modifier: Modifier = Modifier,
 ) {
     val rows = responsiveFactRows(fields)
+    val uiMode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    val tileRadius = when (uiMode) {
+        QingkeUiMode.Fluent -> palette.cardRadius
+        QingkeUiMode.Glasmio -> 18.dp
+        QingkeUiMode.Material -> 16.dp
+        QingkeUiMode.Miuix -> palette.innerRadius.coerceAtLeast(14.dp)
+    }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TileGap)) {
         rows.forEach { row ->
             Row(
@@ -320,6 +328,7 @@ fun FactGrid(
                     QingkeCard(
                         modifier = (if (row.size == 1) Modifier.fillMaxWidth() else Modifier.weight(1f))
                             .fillMaxHeight(),
+                        cornerRadius = tileRadius,
                         insideMargin = PaddingValues(Space.m),
                     ) {
                         Text(label, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())

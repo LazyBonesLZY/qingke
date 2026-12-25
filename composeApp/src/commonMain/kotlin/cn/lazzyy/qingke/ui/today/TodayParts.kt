@@ -28,8 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -214,11 +217,13 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
     }
     val pillBg = when {
         customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.76f)
+        uiMode == QingkeUiMode.Material -> palette.selectionContainer
         uiMode == QingkeUiMode.Fluent -> color.copy(alpha = if (dark) 0.18f else 0.12f)
         else -> color.copy(alpha = 0.16f)
     }
+    val pillInk = if (!customBg && uiMode == QingkeUiMode.Material) palette.onSelectionContainer else color
     val borderMod = if (uiMode == QingkeUiMode.Fluent) {
-        Modifier.border(0.8.dp, color.copy(alpha = 0.30f), shape)
+        Modifier.border(0.8.dp, color.copy(alpha = 0.32f), shape)
     } else {
         Modifier
     }
@@ -257,7 +262,7 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
                         scaleY = s
                     }
                     .clip(Radius.pill)
-                    .background(color),
+                    .background(pillInk),
             )
             Spacer(Modifier.width(Space.xs))
         }
@@ -265,7 +270,7 @@ private fun StatusPill(text: String, live: Boolean, color: Color) {
             text,
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = FontWeight.Medium,
-            color = color,
+            color = pillInk,
             maxLines = 1,
         )
     }
@@ -462,36 +467,71 @@ private fun TimelineItem(
     val radius = LocalPanelRadius.current
     val itemCorner = when {
         uiMode == QingkeUiMode.Fluent -> if (fullBleed) palette.cardRadius else palette.innerRadius
+        uiMode == QingkeUiMode.Glasmio -> if (fullBleed) palette.cardRadius else (palette.cardRadius - innerInset).coerceAtLeast(14.dp)
+        uiMode == QingkeUiMode.Material -> if (fullBleed) palette.cardRadius else (palette.cardRadius - innerInset).coerceAtLeast(12.dp)
         fullBleed -> radius
-        else -> (radius - innerInset).coerceAtLeast(4.dp)
+        else -> (radius - innerInset).coerceAtLeast(6.dp)
     }
     val itemShape = remember(itemCorner) { Radius.squircle(itemCorner) }
     val nowWash = when {
         !isNow -> Color.Transparent
         uiMode == QingkeUiMode.Fluent -> accent.copy(alpha = if (dark) 0.16f else 0.10f)
-        uiMode == QingkeUiMode.Material -> accent.copy(alpha = if (dark) 0.18f else 0.11f)
-        cardStyle == COURSE_STYLE_SOFT_GLASS -> accent.copy(alpha = if (dark) 0.14f else 0.09f)
-        cardStyle == COURSE_STYLE_FROSTED -> accent.copy(alpha = if (dark) 0.13f else 0.08f)
-        else -> accent.copy(alpha = if (dark) 0.12f else 0.07f)
+        uiMode == QingkeUiMode.Material -> lerp(palette.cardSurface, accent, if (dark) 0.24f else 0.14f)
+        uiMode == QingkeUiMode.Glasmio -> accent.copy(
+            alpha = when (cardStyle) {
+                COURSE_STYLE_SOFT_GLASS -> if (dark) 0.20f else 0.13f
+                COURSE_STYLE_FROSTED -> if (dark) 0.16f else 0.11f
+                else -> if (dark) 0.15f else 0.10f
+            },
+        )
+        uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 -> accent.copy(alpha = if (dark) 0.15f else 0.10f)
+        cardStyle == COURSE_STYLE_SOFT_GLASS -> accent.copy(alpha = if (dark) 0.18f else 0.11f)
+        cardStyle == COURSE_STYLE_FROSTED -> accent.copy(alpha = if (dark) 0.14f else 0.09f)
+        else -> accent.copy(alpha = if (dark) 0.13f else 0.08f)
     }
-    // 仅 Glasmio 与 MIUIX OS4 启用原生双光源玻璃/磨砂边光；Fluent 走 1dp 锐利边框，Material 走纯净色阶，OS3 走 0.5dp 柔边。
+    // 严格按四套 UI 风格区分「上课中」高亮材质：
+    // - Glasmio：iOS 26/27 彩色液态玻璃顶部微光与镜面边，绝不泄漏 MIUIX EdgeStrokes；
+    // - Fluent：Win11 4dp 描边高亮；
+    // - Material：纯正 M3 Tonal 色彩容器，无边光无硬框；
+    // - MIUIX OS4：原生双光源 GlassEdgeStrokes / EdgeStrokes；OS3：清爽平面高亮，零边光。
     val nowSurfaceMod = if (isNow && !fullBleed) {
         val rimMod = when {
+            uiMode == QingkeUiMode.Glasmio -> {
+                val glasmioRim = remember(dark, accent, cardStyle) {
+                    val topA = if (cardStyle == COURSE_STYLE_SOFT_GLASS) (if (dark) 0.34f else 0.88f) else (if (dark) 0.22f else 0.72f)
+                    val botA = if (cardStyle == COURSE_STYLE_SOFT_GLASS) (if (dark) 0.32f else 0.26f) else (if (dark) 0.22f else 0.18f)
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = topA),
+                            accent.copy(alpha = botA),
+                        ),
+                    )
+                }
+                val glasmioSheen = remember(dark, cardStyle) {
+                    val sheenA = if (cardStyle == COURSE_STYLE_SOFT_GLASS) (if (dark) 0.10f else 0.32f) else (if (dark) 0.05f else 0.16f)
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = sheenA),
+                        0.45f to Color.Transparent,
+                    )
+                }
+                Modifier
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(glasmioSheen)
+                    }
+                    .border(0.75.dp, glasmioRim, itemShape)
+            }
             uiMode == QingkeUiMode.Fluent -> Modifier.border(
                 width = 1.dp,
                 color = accent.copy(alpha = if (dark) 0.42f else 0.30f),
                 shape = itemShape,
             )
             uiMode == QingkeUiMode.Material -> Modifier
-            uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 -> Modifier.border(
-                width = 0.5.dp,
-                color = accent.copy(alpha = if (dark) 0.36f else 0.24f),
-                shape = itemShape,
-            )
+            uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 -> Modifier
             cardStyle == COURSE_STYLE_SOFT_GLASS && blurEnabled && isRuntimeShaderSupported() -> Modifier.edgeStroke(
                 shape = itemShape,
                 stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark),
-                alpha = if (dark) 0.62f else 0.52f,
+                alpha = if (dark) 0.64f else 0.54f,
             )
             cardStyle == COURSE_STYLE_SOFT_GLASS -> Modifier.border(
                 width = 0.75.dp,
@@ -501,7 +541,7 @@ private fun TimelineItem(
             cardStyle == COURSE_STYLE_FROSTED && blurEnabled && isRuntimeShaderSupported() -> Modifier.edgeStroke(
                 shape = itemShape,
                 stroke = if (dark) EdgeStrokes.SmallDark else EdgeStrokes.SmallLight,
-                alpha = if (dark) 0.45f else 0.36f,
+                alpha = if (dark) 0.48f else 0.38f,
             )
             else -> Modifier
         }
@@ -550,12 +590,16 @@ private fun TimelineItem(
                 )
             }
         }
+        val accentBarShape = remember(uiMode) {
+            if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(1.5.dp) else Radius.pill
+        }
+        val accentBarWidth = if (uiMode == QingkeUiMode.Fluent) 3.dp else AccentBar
         Box(
             Modifier
                 .padding(horizontal = if (largeText) Space.s else Space.m)
-                .width(AccentBar)
+                .width(accentBarWidth)
                 .height(34.dp)
-                .clip(Radius.pill)
+                .clip(accentBarShape)
                 .background(if (past) muted.copy(alpha = 0.35f) else accent),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {

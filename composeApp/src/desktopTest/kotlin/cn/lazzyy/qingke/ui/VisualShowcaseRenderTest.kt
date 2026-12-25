@@ -39,12 +39,14 @@ import cn.lazzyy.qingke.data.StudentProfile
 import cn.lazzyy.qingke.data.THEME_DARK
 import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.MIUIX_STYLE_OS3
+import cn.lazzyy.qingke.data.MIUIX_STYLE_OS4
 import cn.lazzyy.qingke.data.UI_MODE_FLUENT
 import cn.lazzyy.qingke.data.UI_MODE_GLASMIO
 import cn.lazzyy.qingke.data.UI_MODE_MATERIAL
 import cn.lazzyy.qingke.data.UI_MODE_MIUIX
 import cn.lazzyy.qingke.data.mondayOf
 import cn.lazzyy.qingke.data.nowDateTime
+import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.data.esurfing.CampusNetConfig
 import cn.lazzyy.qingke.data.esurfing.CampusNetLogLine
 import cn.lazzyy.qingke.data.esurfing.CampusNetManager
@@ -87,6 +89,7 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
@@ -1018,6 +1021,158 @@ class VisualShowcaseRenderTest {
         }
     }
 
+    /**
+     * 四套风格（Glasmio / Fluent / Material / MIUIX OS4 & OS3）× 三档材质（柔光玻璃 / 轻透磨砂 / 经典纯色）×
+     * 深浅色 × 纯色/壁纸的全局卡片与课程色块深度适配矩阵视觉回归。
+     */
+    @Test
+    fun rendersFourStyleMaterialMatrixCleanly() = onUiThread {
+        data class SkinSpec(
+            val id: String,
+            val uiMode: String,
+            val miuixStyle: String = MIUIX_STYLE_OS4,
+        )
+
+        val skins = listOf(
+            SkinSpec("glasmio", UI_MODE_GLASMIO),
+            SkinSpec("fluent", UI_MODE_FLUENT),
+            SkinSpec("material", UI_MODE_MATERIAL),
+            SkinSpec("miuix-os4", UI_MODE_MIUIX, MIUIX_STYLE_OS4),
+            SkinSpec("miuix-os3", UI_MODE_MIUIX, MIUIX_STYLE_OS3),
+        )
+
+        val baseLight = realisticTodayActiveSnapshot(themeMode = THEME_LIGHT)
+        val baseDark = realisticTodayActiveSnapshot(themeMode = THEME_DARK)
+        val timetableSoftDarkHashes = mutableMapOf<String, Int>()
+        val todaySoftDarkHashes = mutableMapOf<String, Int>()
+
+        for (skin in skins) {
+            fun applySkin(
+                base: AppSnapshot,
+                cardStyle: String,
+                wallpaper: Boolean = false,
+                wallpaperDim: Float = 0.08f,
+            ): AppSnapshot = base.copy(
+                settings = base.settings.copy(
+                    uiMode = skin.uiMode,
+                    miuixStyle = skin.miuixStyle,
+                    courseCardStyle = cardStyle,
+                    backgroundMode = if (wallpaper) BACKGROUND_CUSTOM else base.settings.backgroundMode,
+                    wallpaperBlur = 0f,
+                    wallpaperDim = wallpaperDim,
+                ),
+            )
+
+            // 1. 课表页（纯色背景：柔光玻璃深/浅 + 轻透磨砂浅 + 经典纯色浅）
+            val ttSoftDark = applySkin(baseDark, COURSE_STYLE_SOFT_GLASS)
+            val ttSoftDarkBytes = renderPreviewBytes("mat-timetable-${skin.id}-softglass-dark", ttSoftDark) {
+                TimetableScreen(ttSoftDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
+            }
+            timetableSoftDarkHashes[skin.id] = ttSoftDarkBytes.contentHashCode()
+
+            val ttSoftLight = applySkin(baseLight, COURSE_STYLE_SOFT_GLASS)
+            renderPreview("mat-timetable-${skin.id}-softglass-light", ttSoftLight) {
+                TimetableScreen(ttSoftLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+            }
+
+            val ttFrostedLight = applySkin(baseLight, COURSE_STYLE_FROSTED)
+            renderPreview("mat-timetable-${skin.id}-frosted-light", ttFrostedLight) {
+                TimetableScreen(ttFrostedLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+            }
+
+            val ttSolidLight = applySkin(baseLight, COURSE_STYLE_SOLID)
+            renderPreview("mat-timetable-${skin.id}-solid-light", ttSolidLight) {
+                TimetableScreen(ttSolidLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+            }
+
+            // 2. 课表页（壁纸模式：柔光玻璃深 + 轻透磨砂浅）
+            val ttWpDark = applySkin(baseDark, COURSE_STYLE_SOFT_GLASS, wallpaper = true, wallpaperDim = 0.06f)
+            renderPreview(
+                name = "mat-timetable-${skin.id}-wallpaper-softglass-dark",
+                snapshot = ttWpDark,
+                backgroundImage = sampleWallpaper(dark = true),
+            ) {
+                TimetableScreen(ttWpDark, QingkeNavigator(TabDest.Timetable), PaddingValues())
+            }
+
+            val ttWpLight = applySkin(baseLight, COURSE_STYLE_FROSTED, wallpaper = true, wallpaperDim = 0.04f)
+            renderPreview(
+                name = "mat-timetable-${skin.id}-wallpaper-frosted-light",
+                snapshot = ttWpLight,
+                backgroundImage = sampleWallpaper(dark = false),
+            ) {
+                TimetableScreen(ttWpLight, QingkeNavigator(TabDest.Timetable), PaddingValues())
+            }
+
+            // 3. 今日页（含 NextLessonHero + TodayTimeline 上课中/已结束/下一节 + StatRow + 考试卡）
+            val todaySoftDark = applySkin(baseDark, COURSE_STYLE_SOFT_GLASS)
+            val todaySoftDarkBytes = renderPreviewBytes("mat-today-${skin.id}-softglass-dark", todaySoftDark) {
+                TodayScreen(todaySoftDark, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+            }
+            todaySoftDarkHashes[skin.id] = todaySoftDarkBytes.contentHashCode()
+
+            val todaySoftLight = applySkin(baseLight, COURSE_STYLE_SOFT_GLASS)
+            renderPreview("mat-today-${skin.id}-softglass-light", todaySoftLight) {
+                TodayScreen(todaySoftLight, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+            }
+
+            // 4. 今日页（零遮罩高反差壁纸压力检验：确保深色下通透不发黑且白字清晰可读）
+            val todayRawWpDark = applySkin(baseDark, COURSE_STYLE_SOFT_GLASS, wallpaper = true, wallpaperDim = 0f)
+            renderPreview(
+                name = "mat-today-${skin.id}-rawwallpaper-softglass-dark",
+                snapshot = todayRawWpDark,
+                backgroundImage = sampleHighContrastWallpaper(),
+            ) {
+                TodayScreen(todayRawWpDark, QingkeNavigator(TabDest.Today), PaddingValues(), onSync = {})
+            }
+        }
+
+        // 校验五套视觉皮肤在课表与今日页均呈现明确可辨的渲染差异（含 MIUIX OS4 vs OS3 分流）。
+        val distinctTimetables = timetableSoftDarkHashes.values.toSet()
+        val distinctTodays = todaySoftDarkHashes.values.toSet()
+        assertTrue(distinctTimetables.size == skins.size, "Five skins must render distinct timetables: $timetableSoftDarkHashes")
+        assertTrue(distinctTodays.size == skins.size, "Five skins must render distinct today cards: $todaySoftDarkHashes")
+        assertNotEquals(timetableSoftDarkHashes["miuix-os4"], timetableSoftDarkHashes["miuix-os3"])
+        assertNotEquals(timetableSoftDarkHashes["glasmio"], timetableSoftDarkHashes["miuix-os4"])
+    }
+
+    /** 构造「今日正在上课」的完整数据，便于在今日页同时检验 Hero 卡片、时间线色块高亮、统计卡与考试分组卡。 */
+    private fun realisticTodayActiveSnapshot(themeMode: String): AppSnapshot {
+        val base = realisticSnapshot(themeMode = themeMode, showWeekend = false)
+        val now = nowDateTime()
+        val minute = (now.hour * 60 + now.minute).coerceIn(150, 24 * 60 - 130)
+        fun clock(m: Int) = "${(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}"
+        val todayDay = weekdayIndex(now.date)
+        fun makeSlot(id: String, name: String, teacher: String, room: String, period: String) = LessonSlot(
+            courseId = id,
+            courseName = name,
+            credit = "3",
+            teacher = teacher,
+            room = room,
+            weekday = todayDay,
+            weekdayName = "",
+            period = period,
+            periodLabel = period,
+            weeks = "1-20",
+        )
+        val todaySlots = listOf(
+            makeSlot("cs101", "计算机科学导论", "陈明", "H3-104", "1-2"),
+            makeSlot("his101", "中国近现代史纲要", "刘芳", "H4-612", "3-4"),
+            makeSlot("eng101", "大学英语", "周敏", "H3-508", "7-8"),
+        )
+        val mergedSlots = base.slots.filterNot { it.weekday == todayDay } + todaySlots
+        return base.copy(
+            settings = base.settings.copy(
+                periodTimeOverrides = mapOf(
+                    "1-2" to "${clock(minute - 140)}-${clock(minute - 60)}",
+                    "3-4" to "${clock(minute - 30)}-${clock(minute + 20)}",
+                    "7-8" to "${clock(minute + 45)}-${clock(minute + 125)}",
+                ),
+            ),
+            slots = mergedSlots,
+        )
+    }
+
     /** 模拟高反差蓝天白云+亮色人物的壁纸，检验零模糊/零遮罩下全应用卡片的磨砂与玻璃可读性。 */
     private fun sampleHighContrastWallpaper(): ImageBitmap {
         val img = BufferedImage(412, 892, BufferedImage.TYPE_INT_ARGB)
@@ -1066,6 +1221,18 @@ class VisualShowcaseRenderTest {
         fontScale: Float = 1f,
         content: @androidx.compose.runtime.Composable () -> Unit,
     ) {
+        renderPreviewBytes(name, snapshot, backgroundImage, width, height, fontScale, content)
+    }
+
+    private fun renderPreviewBytes(
+        name: String,
+        snapshot: AppSnapshot,
+        backgroundImage: ImageBitmap? = null,
+        width: Int = 412,
+        height: Int = 892,
+        fontScale: Float = 1f,
+        content: @androidx.compose.runtime.Composable () -> Unit,
+    ): ByteArray {
         val scene = ImageComposeScene(width = width, height = height, density = Density(1f, fontScale)) {
             QingkeTheme(settings = snapshot.settings, backgroundImage = backgroundImage) {
                 CompositionLocalProvider(LocalQingkeWide provides false) {
@@ -1073,7 +1240,7 @@ class VisualShowcaseRenderTest {
                 }
             }
         }
-        try {
+        return try {
             var now = 0L
             repeat(12) {
                 now += 16L
@@ -1084,6 +1251,7 @@ class VisualShowcaseRenderTest {
             val out = File("build/ui-preview/$name.png")
             out.parentFile.mkdirs()
             out.writeBytes(bytes)
+            bytes
         } finally {
             scene.close()
         }

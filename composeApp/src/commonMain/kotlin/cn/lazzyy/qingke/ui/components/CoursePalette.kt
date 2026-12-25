@@ -17,16 +17,21 @@ import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.PeriodBlock
 import cn.lazzyy.qingke.data.occupiesBlock
 import cn.lazzyy.qingke.data.resolvedCourseCardStyle
+import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.activeMiuixVariant
+import cn.lazzyy.qingke.ui.adaptive.activeUiMode
 import kotlin.math.abs
 import kotlin.math.min
 import top.yukonga.miuix.kmp.material.GlassShape
 
 /**
- * 全应用统一的 Miuix OS4 晶透课程材质视觉参数：
- * - [COURSE_STYLE_SOFT_GLASS]（柔光玻璃，默认）：顶部极通透晶纱、底部自然漫出清亮粉彩光泽（参考 SleepDown 柔光玻璃观感），
- *   配合 Miuix 原生双光源玻璃边光；壁纸模式下自动切换 Miuix 原生 [Modifier.glass] 实时折射模糊；
- * - [COURSE_STYLE_FROSTED]（轻透磨砂）：极轻薄冰雾玻璃底 + 左侧/顶部柔和细色条，壁纸下使用 Miuix [Modifier.textureBlur]；
- * - [COURSE_STYLE_SOLID]（经典纯色）：干净清亮的马卡龙哑光平涂；
+ * 全应用统一的四风格 × 三材质课程色块视觉参数（供课表网格、今日时间线与主题设置预览共用）：
+ * - **Glasmio（iOS 26/27）**：晶莹彩色液态玻璃胶囊/超椭圆 + 顶部镜面高光与柔和白霜内光；
+ * - **Fluent 2（Win11）**：4dp 锐利微圆角 + 柔和 Win11 色底 + 1dp 同色描边 + 左侧 3dp 高饱和主题色竖条；
+ * - **Material 3 Expressive**：12dp 纯正 M3 Tonal 色彩容器 + 高对比深/浅墨水，无玻璃边光与硬框；
+ * - **MIUIX OS4**：Miuix 0.9.5 原生光学折射 / 磨砂 + 双光源边光，深色通透不发黑；
+ * - **MIUIX OS3**：经典 HyperOS 3 清爽哑光粉彩块 / 柔和壁纸磨砂，无 OS4 光学边光；
  * - 非玻璃模式指定固定底色（[AppSettings.courseTintHex]）时 [exactSolid] 为 true，像素级精确还原。
  */
 @Immutable
@@ -300,6 +305,8 @@ internal fun resolveCourseVisualTone(
 ): CourseVisualTone {
     val alpha = settings.courseTintAlpha.coerceIn(0.2f, 1f)
     val style = settings.resolvedCourseCardStyle()
+    val uiMode = settings.activeUiMode()
+    val miuixVariant = settings.activeMiuixVariant()
     val globalHex = settings.courseTintHex.trim()
     if (globalHex.isNotBlank()) {
         val parsed = parseCourseHexColor(globalHex)
@@ -307,8 +314,16 @@ internal fun resolveCourseVisualTone(
             // 固定底色在玻璃下作为色相使用，避免固定色直接绕过用户选择的材质。
             if (style == COURSE_STYLE_SOFT_GLASS) {
                 return buildVisualToneForStyle(
-                    style = style, hue = parsed, preferredInk = if (dark) CourseInkDarkFallback else CourseInkLightFallback,
-                    accent = parsed, dark = dark, alpha = alpha, settings = settings, backdrop = backdrop,
+                    uiMode = uiMode,
+                    miuixVariant = miuixVariant,
+                    style = style,
+                    hue = parsed,
+                    preferredInk = if (dark) CourseInkDarkFallback else CourseInkLightFallback,
+                    accent = parsed,
+                    dark = dark,
+                    alpha = alpha,
+                    settings = settings,
+                    backdrop = backdrop,
                 )
             }
             val solid = parsed.copy(alpha = alpha)
@@ -359,6 +374,8 @@ internal fun resolveCourseVisualTone(
     }
 
     return buildVisualToneForStyle(
+        uiMode = uiMode,
+        miuixVariant = miuixVariant,
         style = style,
         hue = hue,
         preferredInk = preferredInk,
@@ -371,6 +388,262 @@ internal fun resolveCourseVisualTone(
 }
 
 private fun buildVisualToneForStyle(
+    uiMode: QingkeUiMode,
+    miuixVariant: MiuixVisualVariant,
+    style: String,
+    hue: Color,
+    preferredInk: Color,
+    accent: Color,
+    dark: Boolean,
+    alpha: Float,
+    settings: AppSettings,
+    backdrop: Color,
+): CourseVisualTone {
+    return when (uiMode) {
+        QingkeUiMode.Glasmio -> buildGlasmioTone(style, hue, preferredInk, accent, dark, alpha, settings, backdrop)
+        QingkeUiMode.Fluent -> buildFluentTone(style, hue, preferredInk, accent, dark, alpha, settings, backdrop)
+        QingkeUiMode.Material -> buildMaterialTone(style, hue, accent, dark, alpha, settings, backdrop)
+        QingkeUiMode.Miuix -> if (miuixVariant == MiuixVisualVariant.Os3) {
+            buildMiuixOs3Tone(style, hue, preferredInk, accent, dark, alpha, settings, backdrop)
+        } else {
+            buildMiuixOs4Tone(style, hue, preferredInk, accent, dark, alpha, settings, backdrop)
+        }
+    }
+}
+
+/** Glasmio（iOS 26/27 Liquid Glass）：晶莹彩色液态玻璃与清澈苹果日历粉彩。 */
+private fun buildGlasmioTone(
+    style: String,
+    hue: Color,
+    preferredInk: Color,
+    accent: Color,
+    dark: Boolean,
+    alpha: Float,
+    settings: AppSettings,
+    backdrop: Color,
+): CourseVisualTone {
+    val refinedMetaInk = if (dark) {
+        lerp(hue, Color.White, 0.64f)
+    } else {
+        lerp(preferredInk, accent, 0.24f).copy(alpha = 0.86f)
+    }
+    return when (style) {
+        COURSE_STYLE_SOLID -> {
+            val flat = if (dark) {
+                lerp(Color(0xFF1C1C1E), hue, 0.28f).copy(alpha = alpha)
+            } else {
+                lerp(Color.White, hue, 0.19f).copy(alpha = alpha)
+            }
+            val ink = resolveCourseInk(settings, flat, backdrop, preferredInk)
+            CourseVisualTone(
+                style = COURSE_STYLE_SOLID,
+                hue = hue,
+                fillTop = flat,
+                fillMid = flat,
+                fillBottom = flat,
+                frostVeil = Color.Transparent,
+                topSheen = Color.Transparent,
+                lightHairline = hue.copy(alpha = 0.20f * alpha),
+                defaultInk = ink,
+                metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
+                accent = accent,
+                alpha = alpha,
+                exactSolid = false,
+            )
+        }
+        COURSE_STYLE_FROSTED -> {
+            val frostVeil = if (dark) {
+                Color(0xFF1C1E26).copy(alpha = 0.62f * alpha)
+            } else {
+                Color.White.copy(alpha = 0.84f * alpha)
+            }
+            val fill = hue.copy(alpha = (if (dark) 0.21f else 0.145f) * alpha)
+            val sampleColor = fill.compositeOver(frostVeil)
+            val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
+            CourseVisualTone(
+                style = COURSE_STYLE_FROSTED,
+                hue = hue,
+                fillTop = fill,
+                fillMid = fill,
+                fillBottom = fill,
+                frostVeil = frostVeil,
+                topSheen = Color.White.copy(alpha = (if (dark) 0.06f else 0.22f) * alpha),
+                lightHairline = hue.copy(alpha = (if (dark) 0.24f else 0.20f) * alpha),
+                defaultInk = ink,
+                metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
+                accent = accent,
+                alpha = alpha,
+                exactSolid = false,
+            )
+        }
+        else -> {
+            val frostVeil = if (dark) {
+                Color(0xFF161922).copy(alpha = 0.48f * alpha)
+            } else {
+                Color.White.copy(alpha = 0.76f * alpha)
+            }
+            val fillTop = hue.copy(alpha = (if (dark) 0.30f else 0.145f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.24f else 0.185f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.18f else 0.235f) * alpha)
+            val sampleColor = fillMid.compositeOver(frostVeil)
+            val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
+            CourseVisualTone(
+                style = COURSE_STYLE_SOFT_GLASS,
+                hue = hue,
+                fillTop = fillTop,
+                fillMid = fillMid,
+                fillBottom = fillBottom,
+                frostVeil = frostVeil,
+                topSheen = Color.White.copy(alpha = (if (dark) 0.14f else 0.42f) * alpha),
+                lightHairline = hue.copy(alpha = (if (dark) 0.34f else 0.30f) * alpha),
+                defaultInk = ink,
+                metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.82f),
+                accent = accent,
+                alpha = alpha,
+                exactSolid = false,
+            )
+        }
+    }
+}
+
+/** Fluent 2（Windows 11）：低饱和 Win11 状态色底 + 1dp 同色描边 + 左侧 3dp 高饱和主题色竖条。 */
+private fun buildFluentTone(
+    style: String,
+    hue: Color,
+    preferredInk: Color,
+    accent: Color,
+    dark: Boolean,
+    alpha: Float,
+    settings: AppSettings,
+    backdrop: Color,
+): CourseVisualTone {
+    val fluentInk = if (dark) {
+        Color(0xFFF6F9FF)
+    } else {
+        lerp(preferredInk, Color(0xFF141820), 0.36f)
+    }
+    val refinedMetaInk = if (dark) {
+        lerp(hue, Color.White, 0.62f).copy(alpha = 0.88f)
+    } else {
+        lerp(fluentInk, accent, 0.20f).copy(alpha = 0.80f)
+    }
+    val base = if (dark) Color(0xFF2B2B2B) else Color(0xFFFBFBFB)
+    val mixRatio = when (style) {
+        COURSE_STYLE_SOLID -> if (dark) 0.22f else 0.13f
+        COURSE_STYLE_SOFT_GLASS -> if (dark) 0.28f else 0.17f
+        else -> if (dark) 0.24f else 0.15f
+    }
+    val fill = lerp(base, hue, mixRatio).copy(alpha = alpha)
+    val ink = resolveCourseInk(settings, fill, backdrop, fluentInk)
+    return CourseVisualTone(
+        style = style,
+        hue = hue,
+        fillTop = fill,
+        fillMid = fill,
+        fillBottom = fill,
+        frostVeil = Color.Transparent,
+        topSheen = Color.Transparent,
+        lightHairline = hue.copy(alpha = (if (dark) 0.34f else 0.26f) * alpha),
+        defaultInk = ink,
+        metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.78f),
+        accent = accent,
+        alpha = alpha,
+        exactSolid = false,
+    )
+}
+
+/** Material 3 Expressive：协调饱和的 M3 Tonal 容器色阶与高对比前景色，无玻璃反光与硬框。 */
+private fun buildMaterialTone(
+    style: String,
+    hue: Color,
+    accent: Color,
+    dark: Boolean,
+    alpha: Float,
+    settings: AppSettings,
+    backdrop: Color,
+): CourseVisualTone {
+    val surfaceBase = if (backdrop.alpha >= 0.95f) {
+        backdrop
+    } else if (dark) {
+        Color(0xFF2A2E39)
+    } else {
+        Color(0xFFFAFBFD)
+    }
+    val mixRatio = when (style) {
+        COURSE_STYLE_SOLID -> if (dark) 0.30f else 0.24f
+        COURSE_STYLE_SOFT_GLASS -> if (dark) 0.28f else 0.22f
+        else -> if (dark) 0.26f else 0.20f
+    }
+    val container = lerp(surfaceBase, hue, mixRatio).copy(alpha = alpha)
+    val preferredM3Ink = if (dark) {
+        lerp(hue, Color.White, 0.80f)
+    } else {
+        lerp(hue, Color(0xFF0E1522), 0.72f)
+    }
+    val ink = resolveCourseInk(settings, container, backdrop, preferredM3Ink)
+    val refinedMetaInk = if (dark) {
+        lerp(hue, Color.White, 0.64f).copy(alpha = 0.90f)
+    } else {
+        lerp(preferredM3Ink, accent, 0.22f).copy(alpha = 0.84f)
+    }
+    return CourseVisualTone(
+        style = style,
+        hue = hue,
+        fillTop = container,
+        fillMid = container,
+        fillBottom = container,
+        frostVeil = Color.Transparent,
+        topSheen = Color.Transparent,
+        lightHairline = Color.Transparent,
+        defaultInk = ink,
+        metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
+        accent = accent,
+        alpha = alpha,
+        exactSolid = false,
+    )
+}
+
+/** MIUIX · HyperOS 3：经典清爽扁平马卡龙粉彩色块，彻底去除 OS4 玻璃反光与边光。 */
+private fun buildMiuixOs3Tone(
+    style: String,
+    hue: Color,
+    preferredInk: Color,
+    accent: Color,
+    dark: Boolean,
+    alpha: Float,
+    settings: AppSettings,
+    backdrop: Color,
+): CourseVisualTone {
+    val refinedMetaInk = if (dark) {
+        lerp(hue, Color.White, 0.58f)
+    } else {
+        lerp(preferredInk, accent, 0.26f).copy(alpha = 0.84f)
+    }
+    val flat = if (dark) {
+        lerp(Color(0xFF1A1E28), hue, if (style == COURSE_STYLE_SOLID) 0.30f else 0.28f).copy(alpha = alpha)
+    } else {
+        lerp(Color.White, hue, if (style == COURSE_STYLE_SOLID) 0.22f else 0.20f).copy(alpha = alpha)
+    }
+    val ink = resolveCourseInk(settings, flat, backdrop, preferredInk)
+    return CourseVisualTone(
+        style = style,
+        hue = hue,
+        fillTop = flat,
+        fillMid = flat,
+        fillBottom = flat,
+        frostVeil = Color.Transparent,
+        topSheen = Color.Transparent,
+        lightHairline = Color.Transparent,
+        defaultInk = ink,
+        metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
+        accent = accent,
+        alpha = alpha,
+        exactSolid = false,
+    )
+}
+
+/** MIUIX · HyperOS 4：晶透柔光玻璃 / 冰雾轻透磨砂 / 清亮马卡龙纯色。 */
+private fun buildMiuixOs4Tone(
     style: String,
     hue: Color,
     preferredInk: Color,
@@ -388,15 +661,14 @@ private fun buildVisualToneForStyle(
 
     return when (style) {
         COURSE_STYLE_FROSTED -> {
-            // 轻透磨砂（默认）：干净克制的均匀雾面底，深浅色皆清雅耐看。
             val frostVeil = if (dark) {
                 Color.White.copy(alpha = 0.045f * alpha)
             } else {
                 Color.White.copy(alpha = 0.86f * alpha)
             }
-            val fillTop = hue.copy(alpha = (if (dark) 0.145f else 0.115f) * alpha)
-            val fillMid = hue.copy(alpha = (if (dark) 0.145f else 0.12f) * alpha)
-            val fillBottom = hue.copy(alpha = (if (dark) 0.145f else 0.12f) * alpha)
+            val fillTop = hue.copy(alpha = (if (dark) 0.155f else 0.115f) * alpha)
+            val fillMid = hue.copy(alpha = (if (dark) 0.155f else 0.12f) * alpha)
+            val fillBottom = hue.copy(alpha = (if (dark) 0.155f else 0.12f) * alpha)
             val sampleColor = fillMid.compositeOver(frostVeil)
             val ink = resolveCourseInk(settings, sampleColor, backdrop, preferredInk)
             CourseVisualTone(
@@ -407,7 +679,7 @@ private fun buildVisualToneForStyle(
                 fillBottom = fillBottom,
                 frostVeil = frostVeil,
                 topSheen = Color.Transparent,
-                lightHairline = hue.copy(alpha = (if (dark) 0.16f else 0.16f) * alpha),
+                lightHairline = hue.copy(alpha = 0.16f * alpha),
                 defaultInk = ink,
                 metaInk = if (settings.courseInkMode == "auto") refinedMetaInk else ink.copy(alpha = 0.80f),
                 accent = accent,
@@ -416,7 +688,6 @@ private fun buildVisualToneForStyle(
             )
         }
         COURSE_STYLE_SOLID -> {
-            // 经典纯色：清亮柔和的马卡龙平涂，干净利落。
             val flat = if (dark) {
                 lerp(Color(0xFF1A1E2A), hue, 0.30f).copy(alpha = alpha)
             } else {
@@ -440,9 +711,6 @@ private fun buildVisualToneForStyle(
             )
         }
         else -> {
-            // 柔光玻璃：纯粹通透的均匀染色玻璃质感——
-            // 深色零灰雾、零诡异双色强渐变，以清润均匀低饱和色纱配合 Miuix 双光源玻璃边光呈现高级通透感；
-            // 浅色采用清雅粉彩晶纱；壁纸模式自动走 Miuix 原生实时玻璃折射。
             val frostVeil = if (dark) {
                 Color.Transparent
             } else {
@@ -461,7 +729,7 @@ private fun buildVisualToneForStyle(
                 fillBottom = fillBottom,
                 frostVeil = frostVeil,
                 topSheen = if (dark) {
-                    Color.White.copy(alpha = 0.035f * alpha)
+                    Color.White.copy(alpha = 0.04f * alpha)
                 } else {
                     Color.White.copy(alpha = 0.26f * alpha)
                 },
@@ -478,11 +746,9 @@ private fun buildVisualToneForStyle(
 
 /**
  * 课程色块统一表面修饰符（课表网格与主题设置预览共用）：
- * 直接基于 Miuix 原生组件，不叠加多余渐变与伪高光层：
- * - 壁纸 + 实时模糊：轻透磨砂走原生 [Modifier.textureBlur]，柔光玻璃走原生 [Modifier.glass]，
- *   内含适度深/浅垫底色与课程色层，即便背景模糊 0dp、遮罩 0% 也能清晰通透；
- * - 纯色背景 / 关闭模糊：干净均匀单色表面 + Miuix 原生轻柔边光，保持 HorizontalPager 满帧顺滑；
- * - 非玻璃模式的固定 hex 按原始色值绘制。
+ * - 非玻璃模式的固定 hex（[CourseVisualTone.exactSolid]）像素级精确绘制；
+ * - 其余全部交由 [cardSurface] 按当前激活的四套 UI 风格（Glasmio / Fluent / Material / MIUIX OS4 & OS3）
+ *   与三档材质（轻透磨砂 / 柔光玻璃 / 经典纯色）统一渲染。
  */
 @Composable
 internal fun Modifier.courseCardSurface(
@@ -490,11 +756,23 @@ internal fun Modifier.courseCardSurface(
     shape: GlassShape,
     dark: Boolean,
 ): Modifier {
-    if (visual.exactSolid || visual.style == COURSE_STYLE_SOLID) {
+    if (visual.exactSolid) {
         return this.clip(shape).background(visual.fillTop)
     }
 
-    return cardSurface(visual.style, shape, dark, visual.hue, visual.alpha, visual.fillMid, visual.frostVeil)
+    return cardSurface(
+        style = visual.style,
+        shape = shape,
+        dark = dark,
+        hue = visual.hue,
+        opacity = visual.alpha,
+        fill = visual.fillMid,
+        veil = visual.frostVeil,
+        isCourse = true,
+        accent = visual.accent,
+        fillTop = visual.fillTop,
+        fillBottom = visual.fillBottom,
+    )
 }
 
 private fun resolveCourseInk(

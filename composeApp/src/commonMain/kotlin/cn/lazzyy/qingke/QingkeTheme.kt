@@ -55,6 +55,7 @@ import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.material3.rememberDynamicColorScheme
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
@@ -298,21 +299,41 @@ fun QingkeTheme(
     }
     MiuixTheme(controller = controller) {
         val baseColors = MiuixTheme.colorScheme
+        // MiuixTheme(controller) 原地更新 Colors 内部 MutableState，需显式提取值作 remember 键，避免莫奈切换命中旧引用缓存。
+        val basePrimary = baseColors.primary
+        val baseSurfaceOpaque = baseColors.surface.copy(alpha = 1f)
+        val baseContainerOpaque = baseColors.surfaceContainer.copy(alpha = 1f)
+        val baseOnBackground = baseColors.onBackground
+        val baseOnSurfaceContainer = baseColors.onSurfaceContainer
+        val baseOnSurfaceContainerVariant = baseColors.onSurfaceContainerVariant
+        val baseSecondaryVariant = baseColors.secondaryVariant
+        val baseOutline = baseColors.outline
+        val baseDividerLine = baseColors.dividerLine
         // Material 3 Expressive TonalSpot 2025 动态调色板（对齐 Duck-Detector rememberDynamicColorScheme）
         val materialColorScheme = rememberDynamicColorScheme(
-            seedColor = baseColors.primary,
+            seedColor = basePrimary,
             isDark = dark,
             style = PaletteStyle.TonalSpot,
             specVersion = ColorSpec.SpecVersion.SPEC_2025,
         )
-        val stylePalette = remember(uiMode, miuixVariant, dark, baseColors, materialColorScheme) {
+        val stylePalette = remember(
+            uiMode,
+            miuixVariant,
+            dark,
+            schemeMode,
+            settings.useMonet,
+            basePrimary,
+            baseSurfaceOpaque,
+            baseContainerOpaque,
+            materialColorScheme,
+        ) {
             resolveQingkeStylePalette(
                 mode = uiMode,
                 miuixVariant = miuixVariant,
                 dark = dark,
-                seedAccent = baseColors.primary,
-                baseSurface = baseColors.surface.copy(alpha = 1f),
-                baseContainer = baseColors.surfaceContainer.copy(alpha = 1f),
+                seedAccent = basePrimary,
+                baseSurface = baseSurfaceOpaque,
+                baseContainer = baseContainerOpaque,
                 materialPrimary = materialColorScheme.primary,
                 materialOnPrimary = materialColorScheme.onPrimary,
                 materialSurfaceContainer = materialColorScheme.surfaceContainer,
@@ -326,7 +347,23 @@ fun QingkeTheme(
         }
         val opaqueSurface = stylePalette.pageBackground.copy(alpha = 1f)
         val containerAlpha = if (dark) 0.76f else 0.82f
-        val effectiveColors = remember(baseColors, stylePalette, dark, customBg, uiMode) {
+        val effectiveColors = remember(
+            schemeMode,
+            settings.useMonet,
+            basePrimary,
+            baseSurfaceOpaque,
+            baseContainerOpaque,
+            baseOnBackground,
+            baseOnSurfaceContainer,
+            baseOnSurfaceContainerVariant,
+            baseSecondaryVariant,
+            baseOutline,
+            baseDividerLine,
+            stylePalette,
+            dark,
+            customBg,
+            uiMode,
+        ) {
             val synced = if (uiMode != QingkeUiMode.Miuix) {
                 baseColors.copy(
                     primary = stylePalette.accent,
@@ -354,7 +391,7 @@ fun QingkeTheme(
                     surface = synced.surface.copy(alpha = 0f),
                     background = synced.background.copy(alpha = 0f),
                     onBackgroundVariant = synced.onBackground.copy(alpha = 0.90f),
-                    onSurfaceContainerVariant = if (dark) Color(0xD8E6ECF7) else Color(0xBF1A202C),
+                    onSurfaceContainerVariant = if (dark) Color(0xE0ECF2FC) else Color(0xCC161C28),
                     surfaceContainer = synced.surfaceContainer.copy(alpha = containerAlpha),
                     secondaryVariant = synced.secondaryVariant.copy(alpha = containerAlpha),
                 )
@@ -419,16 +456,18 @@ fun QingkeTheme(
                     QingkeUiMode.Fluent -> true
                     QingkeUiMode.Material -> customBg
                 }
+                val shaderSupported = isRuntimeShaderSupported()
                 val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID && styleUsesBlur
-                val needsWallpaperLayer = effectsEnabled && (customBg || backdrop != null)
-                val needsCardBlurLayer = effectsEnabled && customBg && wallpaperSpec.blurDp < 22f
+                val shaderEffectsEnabled = effectsEnabled && shaderSupported
+                val needsWallpaperLayer = shaderEffectsEnabled && (customBg || backdrop != null)
+                val needsCardBlurLayer = shaderEffectsEnabled && customBg && wallpaperSpec.blurDp < 22f
                 val activeSurfaceBackdrop = when {
-                    !effectsEnabled -> null
+                    !shaderEffectsEnabled -> null
                     customBg -> wallpaperBackdrop
                     else -> solidBackdrop
                 }
                 val activeCardBackdrop = when {
-                    !effectsEnabled -> null
+                    !shaderEffectsEnabled -> null
                     needsCardBlurLayer -> cardBlurBackdrop
                     customBg -> wallpaperBackdrop
                     else -> solidBackdrop
@@ -439,8 +478,8 @@ fun QingkeTheme(
                 }
                 val panelRadius = when (uiMode) {
                     QingkeUiMode.Fluent -> 6.dp
-                    QingkeUiMode.Glasmio -> (settings.resolvedCourseCornerRadius() + 14f).dp
-                    QingkeUiMode.Material -> (settings.resolvedCourseCornerRadius() + 12f).dp
+                    QingkeUiMode.Glasmio -> (settings.resolvedCourseCornerRadius() + 16f).coerceIn(20f, 28f).dp
+                    QingkeUiMode.Material -> (settings.resolvedCourseCornerRadius() + 14f).coerceIn(18f, 26f).dp
                     QingkeUiMode.Miuix -> (settings.resolvedCourseCornerRadius() + if (miuixVariant == MiuixVisualVariant.Os3) 10f else 8f).dp
                 }
                 CompositionLocalProvider(

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
+import cn.lazzyy.qingke.QingkeBackHandler
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
@@ -122,9 +123,9 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.adaptiveGroupTileSurface
 import cn.lazzyy.qingke.ui.components.assignTimetableCourseSwatches
 import cn.lazzyy.qingke.ui.components.courseCardSurface
-import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
@@ -141,6 +142,7 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeSegmentedRow
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Icon
@@ -232,7 +234,9 @@ fun TimetableScreen(
     val weekHi = settings.resolvedWeekCount(used.lastOrNull() ?: 0)
     val dark = LocalQingkeDark.current
     var mode by rememberSaveable { mutableIntStateOf(0) }
-    var conflict by remember { mutableStateOf<List<LessonSlot>?>(null) }
+    val conflictScopeKey = Triple(snapshot.session.studentId, settings.schoolId, allSlots)
+    var conflict by remember(conflictScopeKey) { mutableStateOf<List<LessonSlot>?>(null) }
+    QingkeBackHandler(enabled = active && conflict != null) { conflict = null }
     val conflictRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(conflict) {
         if (conflict != null) {
@@ -479,10 +483,22 @@ fun TimetableScreen(
                             )
                         }
                     }
-                    var lastConflict by remember { mutableStateOf<List<LessonSlot>>(emptyList()) }
+                    var lastConflict by remember(conflictScopeKey) { mutableStateOf<List<LessonSlot>>(emptyList()) }
                     if (conflict != null) lastConflict = conflict.orEmpty()
                     ExpandPanel(visible = conflict != null && lastConflict.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (wide) {
+                                        Modifier
+                                            .heightIn(max = 220.dp)
+                                            .verticalScroll(rememberScrollState())
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        ) {
                             Spacer(Modifier.height(Space.m))
                             ConflictPanel(
                                 slots = lastConflict,
@@ -658,7 +674,7 @@ private fun TimetableTopBar(
 ) {
     val isCurrent = week == currentWeek
     val canReturn = currentWeek in weekLo..weekHi && !isCurrent
-    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
+    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
     val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
     val textShadow = if (customBg) {
@@ -995,27 +1011,94 @@ private class LessonRowData(
 @Composable
 private fun LessonGroup(rows: List<LessonRowData>, header: (@Composable () -> Unit)? = null, modifier: Modifier = Modifier) {
     if (rows.isEmpty()) return
-    QingkeCard(
-        modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = PaddingValues(vertical = Space.xs),
-    ) {
-        header?.invoke()
-        rows.forEachIndexed { index, row ->
-            if (index > 0 || header != null) {
-                HairlineDivider(
-                    modifier = Modifier.padding(end = Inset.page),
-                    startIndent = Inset.page + (if (row.accent != null) Space.m + 3.dp else 0.dp),
-                )
+    val mode = QingkeAdaptiveTheme.mode
+    val palette = QingkeAdaptiveTheme.palette
+    when (mode) {
+        QingkeUiMode.Miuix -> {
+            QingkeCard(
+                modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                insideMargin = PaddingValues(vertical = Space.xs),
+            ) {
+                header?.invoke()
+                rows.forEachIndexed { index, row ->
+                    if (index > 0 || header != null) {
+                        HairlineDivider(
+                            modifier = Modifier.padding(end = Inset.page),
+                            startIndent = Inset.page + (if (row.accent != null) Space.m + 3.dp else 0.dp),
+                        )
+                    }
+                    LessonRow(row)
+                }
             }
-            LessonRow(row)
+        }
+        QingkeUiMode.Glasmio -> {
+            QingkeCard(
+                modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                cornerRadius = palette.cardRadius,
+                insideMargin = PaddingValues(vertical = 2.dp),
+            ) {
+                header?.invoke()
+                rows.forEachIndexed { index, row ->
+                    if (index > 0 || header != null) {
+                        HairlineDivider(
+                            modifier = Modifier.padding(end = Inset.page),
+                            startIndent = Inset.page + (if (row.accent != null) Space.m + 3.dp else 0.dp),
+                            color = palette.separator,
+                        )
+                    }
+                    LessonRow(row)
+                }
+            }
+        }
+        QingkeUiMode.Fluent -> {
+            Column(
+                modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page),
+                verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
+            ) {
+                val itemShape = remember(palette.innerRadius) { RoundedCornerShape(palette.innerRadius) }
+                if (header != null) {
+                    Box(Modifier.fillMaxWidth().adaptiveGroupTileSurface(shape = itemShape, bordered = true)) {
+                        header()
+                    }
+                }
+                rows.forEach { row ->
+                    LessonRow(
+                        row = row,
+                        itemModifier = Modifier.adaptiveGroupTileSurface(shape = itemShape, bordered = true),
+                    )
+                }
+            }
+        }
+        QingkeUiMode.Material -> {
+            QingkeSettingsCard(modifier = modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
+                val innerShape = remember { RoundedCornerShape(6.dp) }
+                if (header != null) {
+                    Box(Modifier.fillMaxWidth().adaptiveGroupTileSurface(shape = innerShape, bordered = false)) {
+                        header()
+                    }
+                }
+                rows.forEach { row ->
+                    LessonRow(
+                        row = row,
+                        itemModifier = Modifier.adaptiveGroupTileSurface(shape = innerShape, bordered = false),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun LessonRow(row: LessonRowData) {
+private fun LessonRow(
+    row: LessonRowData,
+    itemModifier: Modifier = Modifier,
+) {
+    val uiMode = QingkeAdaptiveTheme.mode
+    val barShape = remember(uiMode) {
+        if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(1.5.dp) else Radius.pill
+    }
     Row(
-        Modifier
+        itemModifier
             .fillMaxWidth()
             .then(if (row.onClick != null) Modifier.clickable(onClick = row.onClick) else Modifier)
             .heightIn(min = Inset.rowMin)
@@ -1028,7 +1111,7 @@ private fun LessonRow(row: LessonRowData) {
                 Modifier
                     .width(3.dp)
                     .fillMaxHeight()
-                    .clip(Radius.pill)
+                    .clip(barShape)
                     .background(row.accent),
             )
             Spacer(Modifier.width(Space.m))
@@ -1224,12 +1307,21 @@ private fun ColumnScope.WeekGrid(
     val fiveDayMode = !week.showWeekend
     val uiMode = QingkeAdaptiveTheme.mode
     val baseRadius = settings.resolvedCourseCornerRadius()
-    // Fluent 外框为 6dp 微圆角，内部课程卡片与星期头同步收紧到 4dp 保持同心几何；其余风格沿用用户设定的超椭圆圆角。
-    val radiusDp = when {
-        uiMode == QingkeUiMode.Fluent -> 4.dp
-        compact && !fiveDayMode -> (baseRadius - 1.5f).coerceAtLeast(5f).dp
-        fiveDayMode -> (baseRadius + 2f).coerceAtMost(14f).dp
-        else -> baseRadius.dp
+    // 四套 UI 风格各自遵循原生课表色块几何：
+    // Fluent 4dp 锐利微圆角；Material 12dp Tonal 容器；Glasmio 13~14dp 连续液态玻璃超椭圆；MIUIX 跟随用户设置。
+    val radiusDp = when (uiMode) {
+        QingkeUiMode.Fluent -> 4.dp
+        QingkeUiMode.Material -> 12.dp
+        QingkeUiMode.Glasmio -> if (fiveDayMode) {
+            (baseRadius + 5f).coerceIn(12f, 16f).dp
+        } else {
+            (baseRadius + 2.5f).coerceIn(10f, 14f).dp
+        }
+        QingkeUiMode.Miuix -> when {
+            compact && !fiveDayMode -> (baseRadius - 1.5f).coerceAtLeast(5f).dp
+            fiveDayMode -> (baseRadius + 2f).coerceAtMost(14f).dp
+            else -> baseRadius.dp
+        }
     }
     val shape: GlassShape = remember(radiusDp) { Radius.squircle(radiusDp) }
     val isCurrentWeekGrid = today >= monday && today <= monday.plus(DatePeriod(days = 6))
@@ -1274,7 +1366,11 @@ private fun ColumnScope.WeekGrid(
     }
     val anyMark = dayMarks.any { it != null }
     val headerShape = remember(uiMode) {
-        if (uiMode == QingkeUiMode.Fluent) Radius.squircle(4.dp) else Radius.squircle(10.dp)
+        when (uiMode) {
+            QingkeUiMode.Fluent -> Radius.squircle(4.dp)
+            QingkeUiMode.Glasmio -> Radius.squircle(12.dp)
+            else -> Radius.squircle(10.dp)
+        }
     }
 
     BoxWithConstraints(
@@ -1600,9 +1696,16 @@ private fun WeekCell(
     }
 
     val dark = LocalQingkeDark.current
+    val uiMode = QingkeAdaptiveTheme.mode
+    val miuixVariant = QingkeAdaptiveTheme.miuixVariant
+    val palette = QingkeAdaptiveTheme.palette
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
     val courseKey = first.courseKey()
     val visual = remember(
+        uiMode,
+        miuixVariant,
+        palette.cardSurface,
+        palette.insetSurface,
         settings.courseCardStyle,
         settings.courseTintHex,
         settings.courseTintAlpha,
@@ -1671,13 +1774,14 @@ private fun WeekCell(
         else -> 2
     }
     val padH = if (fiveDayMode) 5.dp else 2.dp
+    val padStart = if (uiMode == QingkeUiMode.Fluent && !visual.exactSolid) padH + 3.dp else padH
     val padV = if (fiveDayMode) 4.dp else if (compact) 3.dp else 4.dp
 
     Box(
         modifier = modifier
             .courseCardSurface(visual = visual, shape = shape, dark = dark)
             .clickable { onOpen(slots) }
-            .padding(horizontal = padH, vertical = padV),
+            .padding(start = padStart, end = padH, top = padV, bottom = padV),
     ) {
         if (isAdjusted) {
             val badgeShape = when (QingkeAdaptiveTheme.mode) {

@@ -1,6 +1,9 @@
 package cn.lazzyy.qingke.ui.adaptive
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 actual fun isNativeGlasmioSupported(): Boolean = false
@@ -11,7 +14,11 @@ actual fun PlatformUiStyleHost(
     darkTheme: Boolean,
     accentColor: Color,
     blurEnabled: Boolean,
+    background: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    content()
+    Box(Modifier.fillMaxSize()) {
+        background()
+        content()
+    }
 }

@@ -1,13 +1,16 @@
 package cn.lazzyy.qingke.ui.adaptive
 
 import android.os.Build
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlasmioDisplayCutoutFixEnabled
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
@@ -20,6 +23,7 @@ actual fun PlatformUiStyleHost(
     darkTheme: Boolean,
     accentColor: Color,
     blurEnabled: Boolean,
+    background: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     if (mode == QingkeUiMode.Glasmio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -35,21 +39,26 @@ actual fun PlatformUiStyleHost(
                 reduceTransparency = !blurEnabled,
             )
         }
-        val sampledSurface = if (darkTheme) Color(0xFF000000) else Color(0xFFF2F2F7)
-        GlasmioTheme(
-            isDark = darkTheme,
-            colorScheme = scheme,
-            colors = glassColors,
-            appearance = appearance,
+        CompositionLocalProvider(
+            LocalGlasmioDisplayCutoutFixEnabled provides false,
         ) {
-            GlasmioBackdropHost(
-                sampledColor = sampledSurface,
-                modifier = Modifier.fillMaxSize(),
-            ) { _ ->
-                content()
+            GlasmioTheme(
+                isDark = darkTheme,
+                colorScheme = scheme,
+                colors = glassColors,
+                appearance = appearance,
+            ) {
+                GlasmioBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    sampledContent = { _ -> background() },
+                    overlayContent = { _ -> content() },
+                )
             }
         }
     } else {
-        content()
+        Box(Modifier.fillMaxSize()) {
+            background()
+            content()
+        }
     }
 }

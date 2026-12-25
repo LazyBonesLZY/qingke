@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
@@ -102,6 +103,7 @@ expect fun PlatformUiStyleHost(
     darkTheme: Boolean,
     accentColor: Color,
     blurEnabled: Boolean,
+    background: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 )
 
@@ -184,6 +186,7 @@ fun resolveQingkeStylePalette(
     materialSurfaceContainer: Color = baseSurface,
     materialSurfaceBright: Color = baseContainer,
     materialSurfaceHigh: Color = if (dark) Color(0xFF262931) else Color(0xFFE9EDF4),
+    materialSurfaceHighest: Color = if (dark) Color(0xFF30343D) else Color(0xFFE1E6F0),
     materialSecondaryContainer: Color = materialPrimary.copy(alpha = if (dark) 0.24f else 0.14f),
     materialOnSecondaryContainer: Color = if (dark) Color(0xFFD8E6FF) else Color(0xFF102A56),
     materialOutlineVariant: Color = if (dark) Color(0xFF3C414D) else Color(0xFFD5DAE4),
@@ -194,6 +197,7 @@ fun resolveQingkeStylePalette(
         } else {
             seedAccent
         }
+        val onAccent = if (accent.luminance() > 0.62f) Color(0xFF001B3D) else Color.White
         val success = if (dark) Color(0xFF30D158) else Color(0xFF178344)
         val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFFAE5700)
         val danger = if (dark) Color(0xFFFF453A) else Color(0xFFFF383C)
@@ -201,18 +205,18 @@ fun resolveQingkeStylePalette(
             mode = mode,
             dark = dark,
             accent = accent,
-            onAccent = Color.White,
+            onAccent = onAccent,
             pageBackground = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7),
             cardSurface = if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
-            cardElevatedSurface = if (dark) Color(0xFF242426) else Color(0xFFFFFFFF),
+            cardElevatedSurface = if (dark) Color(0xFF28282C) else Color(0xFFFFFFFF),
             insetSurface = if (dark) Color(0xFF2C2C2E) else Color(0xFFEAEAF0),
             selectionContainer = if (dark) Color(0xFF102E4A) else Color(0xFFE5F1FF),
             onSelectionContainer = accent,
-            cardBorder = if (dark) Color(0x2BFFFFFF) else Color.White.copy(alpha = 0.72f),
-            separator = if (dark) Color(0x29FFFFFF) else Color(0x243C3C43),
+            cardBorder = if (dark) Color(0x30FFFFFF) else Color.White.copy(alpha = 0.78f),
+            separator = if (dark) Color(0x2BFFFFFF) else Color(0x263C3C43),
             primaryInk = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000),
-            secondaryInk = if (dark) Color(0xB2EBEBF5) else Color(0x993C3C43),
-            tertiaryInk = if (dark) Color(0x4DEBEBF5) else Color(0x4D3C3C43),
+            secondaryInk = if (dark) Color(0xB8EBEBF5) else Color(0xA63C3C43),
+            tertiaryInk = if (dark) Color(0x7AEBEBF5) else Color(0x803C3C43),
             success = success,
             successWash = success.copy(alpha = if (dark) 0.20f else 0.12f),
             warning = warning,
@@ -234,7 +238,7 @@ fun resolveQingkeStylePalette(
         } else {
             seedAccent
         }
-        val onAccent = if (dark) Color(0xFF000000) else Color(0xFFFFFFFF)
+        val onAccent = if (accent.luminance() > 0.52f) Color(0xFF000000) else Color(0xFFFFFFFF)
         val success = if (dark) Color(0xFF6CCB5F) else Color(0xFF0F7B0F)
         val warning = if (dark) Color(0xFFFCE100) else Color(0xFF9D5D00)
         val danger = if (dark) Color(0xFFFF99A4) else Color(0xFFC42B1C)
@@ -245,15 +249,15 @@ fun resolveQingkeStylePalette(
             onAccent = onAccent,
             pageBackground = if (dark) Color(0xFF202020) else Color(0xFFF3F3F3),
             cardSurface = if (dark) Color(0xFF2B2B2B) else Color(0xFFFBFBFB),
-            cardElevatedSurface = if (dark) Color(0xFF323232) else Color(0xFFFFFFFF),
-            insetSurface = if (dark) Color(0xFF383838) else Color(0xFFF0F0F0),
+            cardElevatedSurface = if (dark) Color(0xFF343434) else Color(0xFFFFFFFF),
+            insetSurface = if (dark) Color(0xFF242424) else Color(0xFFF0F0F0),
             selectionContainer = accent.copy(alpha = if (dark) 0.22f else 0.12f),
             onSelectionContainer = if (dark) Color(0xFF99EBFF) else accent,
-            cardBorder = if (dark) Color(0x24FFFFFF) else Color(0x14000000),
-            separator = if (dark) Color(0x1AFFFFFF) else Color(0x12000000),
+            cardBorder = if (dark) Color(0x26FFFFFF) else Color(0x16000000),
+            separator = if (dark) Color(0x1EFFFFFF) else Color(0x14000000),
             primaryInk = if (dark) Color(0xFFFFFFFF) else Color(0xE4000000),
-            secondaryInk = if (dark) Color(0xC5FFFFFF) else Color(0x9E000000),
-            tertiaryInk = if (dark) Color(0x87FFFFFF) else Color(0x72000000),
+            secondaryInk = if (dark) Color(0xC8FFFFFF) else Color(0xA6000000),
+            tertiaryInk = if (dark) Color(0x8FFFFFFF) else Color(0x7A000000),
             success = success,
             successWash = if (dark) Color(0xFF393D1B) else Color(0xFFDFF6DD),
             warning = if (dark) Color(0xFFFFB900) else warning,
@@ -280,7 +284,7 @@ fun resolveQingkeStylePalette(
             onAccent = materialOnPrimary,
             pageBackground = materialSurfaceContainer,
             cardSurface = materialSurfaceBright,
-            cardElevatedSurface = materialSurfaceHigh,
+            cardElevatedSurface = materialSurfaceHighest,
             insetSurface = materialSurfaceHigh,
             selectionContainer = materialSecondaryContainer,
             onSelectionContainer = materialOnSecondaryContainer,
@@ -313,7 +317,7 @@ fun resolveQingkeStylePalette(
             mode = mode,
             dark = dark,
             accent = seedAccent,
-            onAccent = if (dark) Color(0xFF001B44) else Color.White,
+            onAccent = if (seedAccent.luminance() > 0.46f) Color(0xFF001B44) else Color.White,
             pageBackground = baseSurface,
             cardSurface = baseContainer,
             cardElevatedSurface = if (dark) Color(0xFF1E2129) else Color(0xFFFFFFFF),

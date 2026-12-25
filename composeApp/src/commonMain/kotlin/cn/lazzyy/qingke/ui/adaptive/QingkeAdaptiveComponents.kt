@@ -52,6 +52,7 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button as M3Button
 import androidx.compose.material3.ButtonDefaults as M3ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -61,15 +62,17 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider as M3Slider
 import androidx.compose.material3.SliderDefaults as M3SliderDefaults
 import androidx.compose.material3.Switch as M3Switch
 import androidx.compose.material3.SwitchDefaults as M3SwitchDefaults
-import androidx.compose.material3.Button as M3Button
 import androidx.compose.material3.TextButton as M3TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +90,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow as TextShadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -95,16 +99,20 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.ui.components.DirectionalSymbolIcon
 import cn.lazzyy.qingke.ui.components.HairlineDivider
@@ -113,9 +121,10 @@ import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
-import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
 import cn.lazzyy.qingke.ui.components.Space
+import cn.lazzyy.qingke.ui.components.adaptiveGroupTileSurface
+import cn.lazzyy.qingke.ui.components.rememberFluentElevationBorderBrush
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
@@ -131,6 +140,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.BlurDefaults
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
@@ -143,17 +157,19 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
-import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -174,6 +190,42 @@ fun QingkeSectionTitle(
 ) {
     val mode = QingkeAdaptiveTheme.mode
     val palette = QingkeAdaptiveTheme.palette
+    val customBg = LocalQingkeCustomBackground.current
+    val dark = LocalQingkeDark.current
+    val wallpaperShadow = if (customBg) {
+        TextShadow(
+            color = if (dark) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.85f),
+            offset = Offset(0f, 1f),
+            blurRadius = 7f,
+        )
+    } else {
+        null
+    }
+    if (customBg) {
+        val startPad = when (mode) {
+            QingkeUiMode.Glasmio -> 28.dp
+            QingkeUiMode.Material -> 24.dp
+            QingkeUiMode.Fluent -> 18.dp
+            QingkeUiMode.Miuix -> 28.dp
+        }
+        val titleColor = if (dark) Color(0xF2F7FAFF) else Color(0xEB111622)
+        Text(
+            text = text,
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(start = startPad, end = 20.dp, top = 16.dp, bottom = 6.dp),
+            style = TextStyle(
+                fontSize = if (mode == QingkeUiMode.Fluent) 14.sp else 13.sp,
+                lineHeight = if (mode == QingkeUiMode.Fluent) 20.sp else 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                shadow = wallpaperShadow,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
     when (mode) {
         QingkeUiMode.Miuix -> SmallTitle(text = text, modifier = modifier)
         QingkeUiMode.Glasmio -> {
@@ -281,24 +333,40 @@ private object ColumnScopeInstance : ColumnScope {
     override fun Modifier.alignBy(alignmentLine: androidx.compose.ui.layout.VerticalAlignmentLine): Modifier = this
 }
 
-/** 仅在相邻非零高度子项之间绘制 iOS 风格 0.6dp 缩进细分割线，兼容动态展开的 ExpandPanel。 */
+private data class GlasmioDividerIndentData(val indent: Dp)
+
+private fun Modifier.glasmioDividerIndent(indent: Dp): Modifier =
+    this.then(
+        object : ParentDataModifier {
+            override fun Density.modifyParentData(parentData: Any?): Any = GlasmioDividerIndentData(indent)
+        },
+    )
+
+private class DividerPositionsHolder {
+    var ys: IntArray = IntArray(0)
+    var indentsPx: FloatArray = FloatArray(0)
+}
+
+/** 仅在相邻非零高度子项之间绘制 iOS 风格 0.6dp 缩进细分割线，自动对齐带图标行的文字起点，且测量阶段零状态写入。 */
 @Composable
 private fun GlasmioDividedGroupLayout(
     separatorColor: Color,
     indent: Dp,
     content: @Composable () -> Unit,
 ) {
-    var dividerYs by remember { mutableStateOf(IntArray(0)) }
+    val holder = remember { DividerPositionsHolder() }
     Layout(
         content = content,
         modifier = Modifier
             .fillMaxWidth()
             .drawWithContent {
                 drawContent()
-                val startX = indent.toPx()
+                val ys = holder.ys
+                val indents = holder.indentsPx
                 val strokePx = 0.6.dp.toPx()
-                for (y in dividerYs) {
-                    val yf = y.toFloat()
+                for (i in ys.indices) {
+                    val yf = ys[i].toFloat()
+                    val startX = indents[i]
                     drawLine(
                         color = separatorColor,
                         start = Offset(startX, yf),
@@ -310,20 +378,25 @@ private fun GlasmioDividedGroupLayout(
     ) { measurables, constraints ->
         val childConstraints = constraints.copy(minHeight = 0)
         val placeables = measurables.map { it.measure(childConstraints) }
+        val defaultIndentPx = indent.toPx()
         var totalHeight = 0
         val boundaries = ArrayList<Int>(placeables.size)
+        val boundaryIndents = ArrayList<Float>(placeables.size)
         var seenVisible = false
-        for (p in placeables) {
+        for (i in placeables.indices) {
+            val p = placeables[i]
             if (p.height > 0) {
-                if (seenVisible) boundaries.add(totalHeight)
+                if (seenVisible) {
+                    boundaries.add(totalHeight)
+                    val customIndent = (measurables[i].parentData as? GlasmioDividerIndentData)?.indent
+                    boundaryIndents.add(customIndent?.toPx() ?: defaultIndentPx)
+                }
                 seenVisible = true
                 totalHeight += p.height
             }
         }
-        val nextYs = boundaries.toIntArray()
-        if (!dividerYs.contentEquals(nextYs)) {
-            dividerYs = nextYs
-        }
+        holder.ys = boundaries.toIntArray()
+        holder.indentsPx = boundaryIndents.toFloatArray()
         layout(constraints.maxWidth, totalHeight) {
             var y = 0
             for (p in placeables) {
@@ -349,13 +422,14 @@ fun QingkeSettingsBlock(
     val inGroup = LocalInQingkeSettingsCard.current
     val surfaceMod = when {
         !inGroup -> Modifier
-        mode == QingkeUiMode.Fluent -> Modifier
-            .clip(RoundedCornerShape(palette.innerRadius))
-            .background(palette.cardSurface)
-            .border(palette.cardBorderWidth, palette.cardBorder, RoundedCornerShape(palette.innerRadius))
-        mode == QingkeUiMode.Material -> Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(palette.cardSurface)
+        mode == QingkeUiMode.Fluent -> Modifier.adaptiveGroupTileSurface(
+            shape = remember(palette.innerRadius) { RoundedCornerShape(palette.innerRadius) },
+            bordered = true,
+        )
+        mode == QingkeUiMode.Material -> Modifier.adaptiveGroupTileSurface(
+            shape = remember { RoundedCornerShape(6.dp) },
+            bordered = false,
+        )
         else -> Modifier
     }
     Column(
@@ -383,20 +457,8 @@ private fun Modifier.adaptiveSettingItemChrome(
         QingkeUiMode.Miuix -> RoundedCornerShape(if (inGroup) 0.dp else palette.innerRadius)
     }
     val chrome = when {
-        mode == QingkeUiMode.Fluent && inGroup -> Modifier
-            .clip(shape)
-            .background(palette.cardSurface)
-            .border(palette.cardBorderWidth, palette.cardBorder, shape)
-        mode == QingkeUiMode.Material && inGroup -> Modifier
-            .clip(shape)
-            .background(palette.cardSurface)
-        !inGroup && (mode == QingkeUiMode.Fluent || mode == QingkeUiMode.Material) -> Modifier
-            .clip(shape)
-            .background(palette.cardSurface)
-            .then(
-                if (palette.cardBorderWidth > 0.dp) Modifier.border(palette.cardBorderWidth, palette.cardBorder, shape)
-                else Modifier,
-            )
+        mode == QingkeUiMode.Fluent -> Modifier.adaptiveGroupTileSurface(shape = shape, bordered = true)
+        mode == QingkeUiMode.Material -> Modifier.adaptiveGroupTileSurface(shape = shape, bordered = false)
         else -> Modifier.clip(shape)
     }
     val click = if (onClick != null) {
@@ -452,6 +514,7 @@ fun QingkeSwitch(
             )
             Box(
                 modifier = modifier
+                    .alpha(if (enabled) 1f else 0.45f)
                     .size(width = 50.dp, height = 30.dp)
                     .clip(CircleShape)
                     .background(trackColor)
@@ -495,12 +558,13 @@ fun QingkeSwitch(
                 label = "fluent-switch-thumb",
             )
             val thumbOffset by animateDpAsState(
-                targetValue = if (checked) 23.dp else 4.dp,
+                targetValue = if (checked) 24.dp else 4.dp,
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
                 label = "fluent-switch-offset",
             )
             Box(
                 modifier = modifier
+                    .alpha(if (enabled) 1f else 0.45f)
                     .size(width = 40.dp, height = 20.dp)
                     .clip(CircleShape)
                     .background(trackColor)
@@ -632,6 +696,7 @@ private fun AdaptiveRowLayout(
     }
     Row(
         modifier = modifier
+            .then(if (mode == QingkeUiMode.Glasmio) Modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp) else Modifier)
             .adaptiveSettingItemChrome(enabled = enabled, onClick = onClick, role = role)
             .heightIn(min = minHeight)
             .padding(horizontal = horizontalPad, vertical = if (summary.isNullOrBlank()) 10.dp else 12.dp),
@@ -694,6 +759,7 @@ fun QingkeSwitchPreference(
             )
         }
         QingkeUiMode.Glasmio -> {
+            val rowMod = modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp)
             if (TryNativeGlasmioSwitchPreference(
                     title = title,
                     summary = summary,
@@ -702,7 +768,7 @@ fun QingkeSwitchPreference(
                     showTopSeparator = false,
                     startAction = startAction,
                     onCheckedChange = onCheckedChange,
-                    modifier = modifier,
+                    modifier = rowMod,
                 )
             ) {
                 return
@@ -714,7 +780,7 @@ fun QingkeSwitchPreference(
                 startAction = startAction,
                 onClick = { onCheckedChange(!checked) },
                 role = Role.Switch,
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = {
                     QingkeSwitch(
                         checked = checked,
@@ -770,6 +836,7 @@ fun QingkeArrowPreference(
             )
         }
         QingkeUiMode.Glasmio -> {
+            val rowMod = modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp)
             if (TryNativeGlasmioPreferenceRow(
                     title = title,
                     summary = summary,
@@ -780,7 +847,7 @@ fun QingkeArrowPreference(
                         { Row(verticalAlignment = Alignment.CenterVertically, content = block) }
                     },
                     onClick = onClick,
-                    modifier = modifier,
+                    modifier = rowMod,
                 )
             ) {
                 return
@@ -791,7 +858,7 @@ fun QingkeArrowPreference(
                 enabled = enabled,
                 startAction = startAction,
                 onClick = onClick,
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = {
                     endActions?.invoke(this)
                     RowChevron(color = palette.tertiaryInk)
@@ -839,6 +906,7 @@ fun QingkeBasicRow(
             )
         }
         QingkeUiMode.Glasmio -> {
+            val rowMod = modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp)
             if (onClick == null && TryNativeGlasmioPreferenceRow(
                     title = title,
                     summary = summary,
@@ -849,7 +917,7 @@ fun QingkeBasicRow(
                         { Row(verticalAlignment = Alignment.CenterVertically, content = block) }
                     },
                     onClick = null,
-                    modifier = modifier,
+                    modifier = rowMod,
                 )
             ) {
                 return
@@ -860,7 +928,7 @@ fun QingkeBasicRow(
                 enabled = enabled,
                 startAction = startAction,
                 onClick = onClick,
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = endActions,
             )
         }
@@ -1021,7 +1089,7 @@ fun QingkeDropdownPreference(
                     modifier = modifier,
                 )
             } else {
-                WindowDropdownPreference(
+                OverlayDropdownPreference(
                     items = items,
                     selectedIndex = safeIndex,
                     title = title,
@@ -1034,6 +1102,7 @@ fun QingkeDropdownPreference(
             }
         }
         QingkeUiMode.Glasmio -> {
+            val rowMod = modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp)
             if (TryNativeGlasmioDropdownPreference(
                     title = title,
                     summary = summary,
@@ -1043,7 +1112,7 @@ fun QingkeDropdownPreference(
                     showTopSeparator = false,
                     startAction = startAction,
                     onSelectedIndexChange = onSelectedIndexChange,
-                    modifier = modifier,
+                    modifier = rowMod,
                 )
             ) {
                 return
@@ -1055,7 +1124,7 @@ fun QingkeDropdownPreference(
                 enabled = enabled,
                 startAction = startAction,
                 onClick = { expanded = true },
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = {
                     Box {
                         Row(
@@ -1239,6 +1308,7 @@ fun QingkeDropdownPreference(
 }
 
 /** 四风格滑块设置项（替代 SliderPreference）。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QingkeSliderPreference(
     value: Float,
@@ -1270,6 +1340,7 @@ fun QingkeSliderPreference(
         QingkeUiMode.Glasmio -> {
             Column(
                 modifier = modifier
+                    .glasmioDividerIndent(16.dp)
                     .adaptiveSettingItemChrome(enabled = enabled)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
@@ -1289,17 +1360,14 @@ fun QingkeSliderPreference(
                 }
                 Spacer(Modifier.height(6.dp))
                 if (!TryNativeGlasmioSlider(value, onValueChange, onValueChangeFinished, valueRange, enabled, Modifier)) {
-                    M3Slider(
+                    AdaptiveStyledSlider(
                         value = value,
                         onValueChange = onValueChange,
                         onValueChangeFinished = onValueChangeFinished,
                         valueRange = valueRange,
                         enabled = enabled,
-                        colors = M3SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = palette.accent,
-                            inactiveTrackColor = palette.insetSurface,
-                        ),
+                        mode = QingkeUiMode.Glasmio,
+                        palette = palette,
                     )
                 }
             }
@@ -1329,17 +1397,15 @@ fun QingkeSliderPreference(
                         )
                     }
                 }
-                M3Slider(
+                Spacer(Modifier.height(4.dp))
+                AdaptiveStyledSlider(
                     value = value,
                     onValueChange = onValueChange,
                     onValueChangeFinished = onValueChangeFinished,
                     valueRange = valueRange,
                     enabled = enabled,
-                    colors = M3SliderDefaults.colors(
-                        thumbColor = palette.accent,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = palette.insetSurface,
-                    ),
+                    mode = QingkeUiMode.Fluent,
+                    palette = palette,
                 )
             }
         }
@@ -1375,19 +1441,136 @@ fun QingkeSliderPreference(
                         }
                     }
                 }
-                M3Slider(
+                Spacer(Modifier.height(4.dp))
+                AdaptiveStyledSlider(
                     value = value,
                     onValueChange = onValueChange,
                     onValueChangeFinished = onValueChangeFinished,
                     valueRange = valueRange,
                     enabled = enabled,
-                    colors = M3SliderDefaults.colors(
-                        thumbColor = palette.accent,
-                        activeTrackColor = palette.accent,
-                        inactiveTrackColor = palette.insetSurface,
-                    ),
+                    mode = QingkeUiMode.Material,
+                    palette = palette,
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdaptiveStyledSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)?,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    mode: QingkeUiMode,
+    palette: QingkeStylePalette,
+) {
+    val sliderState = rememberSliderState(value = value, trackRange = valueRange)
+    LaunchedEffect(value) {
+        if (!sliderState.isDragging && abs(sliderState.value - value) > 1e-4f) {
+            sliderState.value = value
+        }
+    }
+    val sliderColors = M3SliderDefaults.colors(
+        thumbColor = if (mode == QingkeUiMode.Glasmio) Color.White else palette.accent,
+        activeTrackColor = palette.accent,
+        inactiveTrackColor = if (mode == QingkeUiMode.Fluent) palette.separator else palette.insetSurface,
+    )
+    when (mode) {
+        QingkeUiMode.Glasmio -> {
+            M3Slider(
+                state = sliderState,
+                onValueChange = { next ->
+                    sliderState.value = next
+                    onValueChange(next)
+                },
+                onValueChangeFinished = onValueChangeFinished,
+                enabled = enabled,
+                colors = sliderColors,
+                thumb = {
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .dropShadow(CircleShape, Shadow(radius = 4.dp, color = Color.Black, alpha = 0.22f))
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(0.5.dp, Color.Black.copy(alpha = 0.08f), CircleShape),
+                    )
+                },
+                track = { state ->
+                    val fraction = state.coercedValueAsFraction.coerceIn(0f, 1f)
+                    Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                        val r = CornerRadius(size.height / 2f)
+                        drawRoundRect(color = palette.insetSurface, cornerRadius = r)
+                        if (fraction > 0f) {
+                            drawRoundRect(
+                                color = palette.accent,
+                                size = Size(size.width * fraction, size.height),
+                                cornerRadius = r,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        QingkeUiMode.Fluent -> {
+            M3Slider(
+                state = sliderState,
+                onValueChange = { next ->
+                    sliderState.value = next
+                    onValueChange(next)
+                },
+                onValueChangeFinished = onValueChangeFinished,
+                enabled = enabled,
+                colors = sliderColors,
+                thumb = {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .dropShadow(CircleShape, Shadow(radius = 2.dp, color = Color.Black, alpha = if (palette.dark) 0.35f else 0.14f))
+                            .clip(CircleShape)
+                            .background(palette.cardElevatedSurface)
+                            .border(1.dp, palette.cardBorder, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent),
+                        )
+                    }
+                },
+                track = { state ->
+                    val fraction = state.coercedValueAsFraction.coerceIn(0f, 1f)
+                    val trackBg = if (palette.dark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.16f)
+                    Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                        val r = CornerRadius(size.height / 2f)
+                        drawRoundRect(color = trackBg, cornerRadius = r)
+                        if (fraction > 0f) {
+                            drawRoundRect(
+                                color = palette.accent,
+                                size = Size(size.width * fraction, size.height),
+                                cornerRadius = r,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        else -> {
+            M3Slider(
+                state = sliderState,
+                onValueChange = { next ->
+                    sliderState.value = next
+                    onValueChange(next)
+                },
+                onValueChangeFinished = onValueChangeFinished,
+                enabled = enabled,
+                colors = sliderColors,
+            )
         }
     }
 }
@@ -1430,16 +1613,20 @@ fun QingkeButton(
                     color = palette.accent.copy(alpha = if (palette.dark) 0.20f else 0.13f),
                     disabledColor = palette.accent.copy(alpha = if (palette.dark) 0.10f else 0.07f),
                 )
-                primary -> ButtonDefaults.buttonColorsPrimary()
+                primary -> ButtonDefaults.buttonColors(
+                    color = palette.accent,
+                    disabledColor = palette.accent.copy(alpha = if (palette.dark) 0.40f else 0.44f),
+                )
                 else -> ButtonDefaults.buttonColors()
             }
-            val contentColor = when {
+            val baseContentColor = when {
                 destructive && primary -> Color.White
                 destructive -> palette.danger
                 tonalAccent -> palette.accent
                 primary -> palette.onAccent
                 else -> palette.primaryInk
             }
+            val contentColor = if (enabled) baseContentColor else baseContentColor.copy(alpha = if (primary) 0.78f else 0.50f)
             Button(
                 onClick = onClick,
                 modifier = modifier,
@@ -1521,11 +1708,12 @@ fun QingkeButton(
                 primary -> palette.onAccent
                 else -> palette.primaryInk
             }
-            val stroke = when {
-                primary -> Color.White.copy(alpha = if (palette.dark) 0.12f else 0.20f)
-                destructive -> palette.danger.copy(alpha = 0.35f)
-                tonalAccent -> palette.accent.copy(alpha = 0.32f)
-                else -> palette.cardBorder
+            val elevationBorder = rememberFluentElevationBorderBrush(palette.dark)
+            val borderMod = when {
+                primary -> Modifier.border(1.dp, Color.White.copy(alpha = if (palette.dark) 0.14f else 0.22f), shape)
+                destructive -> Modifier.border(1.dp, palette.danger.copy(alpha = 0.35f), shape)
+                tonalAccent -> Modifier.border(1.dp, palette.accent.copy(alpha = 0.32f), shape)
+                else -> Modifier.border(1.dp, elevationBorder, shape)
             }
             Row(
                 modifier = modifier
@@ -1533,7 +1721,7 @@ fun QingkeButton(
                     .heightIn(min = minHeight)
                     .clip(shape)
                     .background(bg)
-                    .border(1.dp, stroke, shape)
+                    .then(borderMod)
                     .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                     .alpha(if (enabled) 1f else 0.45f)
                     .padding(insideMargin),
@@ -1617,7 +1805,12 @@ fun QingkeTextButton(
     if (mode == QingkeUiMode.Miuix && !destructive) {
         val resolvedRadius = if (cornerRadius != Dp.Unspecified) cornerRadius else palette.buttonRadius
         val colors = when {
-            primary -> ButtonDefaults.textButtonColorsPrimary()
+            primary -> ButtonDefaults.textButtonColors(
+                color = palette.accent,
+                disabledColor = palette.accent.copy(alpha = if (palette.dark) 0.40f else 0.44f),
+                textColor = palette.onAccent,
+                disabledTextColor = palette.onAccent.copy(alpha = 0.78f),
+            )
             tonalAccent -> ButtonDefaults.textButtonColors(
                 color = palette.accent.copy(alpha = if (palette.dark) 0.20f else 0.13f),
                 textColor = palette.accent,
@@ -1893,7 +2086,8 @@ fun QingkeTextField(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .heightIn(min = 50.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (leadingIcon != null) {
@@ -1974,13 +2168,15 @@ fun QingkeSegmentedRow(
                     )
                 }
             } else {
-                TabRowWithContour(
-                    tabs = tabs,
-                    selectedTabIndex = safeIndex,
-                    onTabSelected = onSelect,
-                    modifier = modifier,
-                    height = if (height != Dp.Unspecified) height else 40.dp,
-                )
+                Box(modifier = modifier) {
+                    TabRowWithContour(
+                        tabs = tabs,
+                        selectedTabIndex = safeIndex,
+                        onTabSelected = onSelect,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = if (height != Dp.Unspecified) height else 40.dp,
+                    )
+                }
             }
         }
         QingkeUiMode.Glasmio -> {
@@ -1989,6 +2185,8 @@ fun QingkeSegmentedRow(
                 return
             }
             val itemMinH = if (height != Dp.Unspecified) (height - 6.dp).coerceAtLeast(24.dp) else 32.dp
+            val thumbBg = if (palette.dark) Color(0xFF45454A) else Color.White
+            val thumbRim = if (palette.dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.05f)
             Row(
                 modifier = sizedMod
                     .fillMaxWidth()
@@ -2007,9 +2205,10 @@ fun QingkeSegmentedRow(
                             .then(
                                 if (selected) {
                                     Modifier
-                                        .dropShadow(CircleShape, Shadow(radius = 4.dp, color = Color.Black, alpha = 0.12f))
+                                        .dropShadow(CircleShape, Shadow(radius = 4.dp, color = Color.Black, alpha = if (palette.dark) 0.28f else 0.12f))
                                         .clip(CircleShape)
-                                        .background(palette.cardElevatedSurface)
+                                        .background(thumbBg)
+                                        .border(0.6.dp, thumbRim, CircleShape)
                                 } else {
                                     Modifier.clip(CircleShape)
                                 },
@@ -2430,11 +2629,20 @@ fun QingkeDialog(
                     Column(Modifier.fillMaxWidth(), content = content)
                 }
             } else {
-                WindowDialog(
+                OverlayDialog(
                     show = show,
                     title = title,
                     summary = summary,
+                    backgroundColor = palette.cardElevatedSurface,
                     onDismissRequest = onDismissRequest,
+                    surface = {
+                        val shape = RoundedCornerShape(cornerRadius)
+                        Modifier
+                            .dropShadow(shape, Shadow(radius = 22.dp, color = Color.Black, alpha = if (palette.dark) 0.45f else 0.14f))
+                            .clip(shape)
+                            .background(palette.cardElevatedSurface)
+                            .border(0.6.dp, palette.cardBorder.copy(alpha = if (palette.dark) 0.55f else 0.35f), shape)
+                    },
                 ) {
                     Column(Modifier.fillMaxWidth(), content = content)
                 }
@@ -2787,9 +2995,10 @@ fun QingkeBottomSheet(
                     content = content,
                 )
             } else {
-                WindowBottomSheet(
+                OverlayBottomSheet(
                     show = show,
                     title = title,
+                    backgroundColor = palette.cardElevatedSurface,
                     onDismissRequest = onDismissRequest,
                 ) {
                     content(PaddingValues(horizontal = 16.dp, vertical = 8.dp))
@@ -2798,7 +3007,10 @@ fun QingkeBottomSheet(
         }
         QingkeUiMode.Material, QingkeUiMode.Glasmio, QingkeUiMode.Fluent -> {
             if (!show) return
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            )
             val topRadius = when (mode) {
                 QingkeUiMode.Glasmio -> 34.dp
                 QingkeUiMode.Fluent -> 8.dp
@@ -2828,22 +3040,24 @@ fun QingkeBottomSheet(
                 },
             ) {
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = navBottom + 8.dp),
-                ) {
-                    Text(
-                        text = title,
-                        modifier = Modifier
+                CompositionLocalProvider(LocalContentColor provides palette.primaryInk) {
+                    Column(
+                        Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.primaryInk,
-                        textAlign = if (mode == QingkeUiMode.Glasmio) TextAlign.Center else TextAlign.Start,
-                    )
-                    content(PaddingValues(horizontal = 20.dp, vertical = 6.dp))
+                            .padding(bottom = navBottom + 8.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.primaryInk,
+                            textAlign = if (mode == QingkeUiMode.Glasmio) TextAlign.Center else TextAlign.Start,
+                        )
+                        content(PaddingValues(horizontal = 20.dp, vertical = 6.dp))
+                    }
                 }
             }
         }
@@ -2870,6 +3084,11 @@ fun QingkeTopBar(
     val mode = QingkeAdaptiveTheme.mode
     val miuixVariant = QingkeAdaptiveTheme.miuixVariant
     val palette = QingkeAdaptiveTheme.palette
+    val customBg = LocalQingkeCustomBackground.current
+    val blurEnabled = LocalQingkeBlurEnabled.current
+    val activeBackdrop = backdrop ?: LocalQingkeSurfaceBackdrop.current
+    val canBarBlur = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
+    val flatBarShape = remember { RoundedCornerShape(0.dp) }
     when (mode) {
         QingkeUiMode.Miuix -> {
             if (miuixVariant == MiuixVisualVariant.Os4) {
@@ -2896,10 +3115,31 @@ fun QingkeTopBar(
                     actions = actions,
                 )
             } else {
+                val os3BlurMod = if (customBg && canBarBlur) {
+                    val colors = remember(palette.pageBackground, palette.dark) {
+                        BlurColors(
+                            blendColors = listOf(
+                                BlendColorEntry(
+                                    color = palette.pageBackground.copy(alpha = if (palette.dark) 0.62f else 0.72f),
+                                    mode = BlurBlendMode.SrcOver,
+                                ),
+                            ),
+                        )
+                    }
+                    Modifier.textureBlur(
+                        backdrop = activeBackdrop,
+                        shape = flatBarShape,
+                        blurRadius = 18f,
+                        noiseCoefficient = 0f,
+                        colors = colors,
+                    )
+                } else {
+                    Modifier
+                }
                 SmallTopAppBar(
                     title = title,
-                    modifier = modifier,
-                    color = palette.pageBackground.copy(alpha = 0.94f),
+                    modifier = modifier.then(os3BlurMod),
+                    color = if (customBg && canBarBlur) Color.Transparent else palette.pageBackground.copy(alpha = if (customBg) 0.78f else 0.94f),
                     navigationIcon = {
                         if (onBack != null) {
                             IconButton(
@@ -2923,10 +3163,31 @@ fun QingkeTopBar(
                 return
             }
             val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val barBgMod = if (canBarBlur && (customBg || progressiveBlur)) {
+                val colors = remember(palette.pageBackground, palette.dark) {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = palette.pageBackground.copy(alpha = if (palette.dark) 0.56f else 0.68f),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                    )
+                }
+                Modifier.textureBlur(
+                    backdrop = activeBackdrop,
+                    shape = flatBarShape,
+                    blurRadius = 20f,
+                    noiseCoefficient = 0f,
+                    colors = colors,
+                )
+            } else {
+                Modifier.background(palette.pageBackground.copy(alpha = if (customBg) 0.74f else 0.88f))
+            }
             Column(
                 modifier = modifier
                     .fillMaxWidth()
-                    .background(palette.pageBackground.copy(alpha = 0.88f)),
+                    .then(barBgMod),
             ) {
                 Box(
                     modifier = Modifier
@@ -2972,10 +3233,31 @@ fun QingkeTopBar(
         }
         QingkeUiMode.Fluent -> {
             val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val barBgMod = if (customBg && canBarBlur) {
+                val colors = remember(palette.pageBackground, palette.dark) {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = palette.pageBackground.copy(alpha = if (palette.dark) 0.66f else 0.74f),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                    )
+                }
+                Modifier.textureBlur(
+                    backdrop = activeBackdrop,
+                    shape = flatBarShape,
+                    blurRadius = 20f,
+                    noiseCoefficient = BlurDefaults.NoiseCoefficient,
+                    colors = colors,
+                )
+            } else {
+                Modifier.background(palette.pageBackground.copy(alpha = if (customBg) 0.78f else 0.96f))
+            }
             Column(
                 modifier = modifier
                     .fillMaxWidth()
-                    .background(palette.pageBackground.copy(alpha = 0.96f)),
+                    .then(barBgMod),
             ) {
                 Row(
                     modifier = Modifier
@@ -3019,10 +3301,31 @@ fun QingkeTopBar(
         }
         QingkeUiMode.Material -> {
             val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val barBgMod = if (customBg && canBarBlur) {
+                val colors = remember(palette.pageBackground, palette.dark) {
+                    BlurColors(
+                        blendColors = listOf(
+                            BlendColorEntry(
+                                color = palette.pageBackground.copy(alpha = if (palette.dark) 0.66f else 0.74f),
+                                mode = BlurBlendMode.SrcOver,
+                            ),
+                        ),
+                    )
+                }
+                Modifier.textureBlur(
+                    backdrop = activeBackdrop,
+                    shape = flatBarShape,
+                    blurRadius = 18f,
+                    noiseCoefficient = 0f,
+                    colors = colors,
+                )
+            } else {
+                Modifier.background(palette.pageBackground.copy(alpha = if (customBg) 0.76f else 0.94f))
+            }
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .background(palette.pageBackground.copy(alpha = 0.94f))
+                    .then(barBgMod)
                     .padding(top = topInset)
                     .height(58.dp)
                     .padding(horizontal = 14.dp),

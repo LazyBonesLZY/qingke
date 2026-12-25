@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsNode
@@ -21,10 +23,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeOpaqueSurface
 import cn.lazzyy.qingke.QingkeTheme
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.CARE_TONE_FUN
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.ExamItem
 import cn.lazzyy.qingke.data.GradeItem
 import cn.lazzyy.qingke.data.LessonSlot
@@ -44,8 +49,11 @@ import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.adaptive.QingkeTopBar
+import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
+import cn.lazzyy.qingke.ui.blur.rememberSolidColorBackdrop
 import cn.lazzyy.qingke.ui.campusnet.CampusNetScreen
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.QingkeSideRail
@@ -57,6 +65,9 @@ import cn.lazzyy.qingke.ui.mine.MineScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import cn.lazzyy.qingke.ui.timetable.TimetableScreen
 import cn.lazzyy.qingke.ui.today.TodayScreen
+import java.awt.Color as AwtColor
+import java.awt.GradientPaint
+import java.awt.image.BufferedImage
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
@@ -109,11 +120,14 @@ class FourUiStylesRenderTest {
                     themeScreenHashes[spec.id] = themeBytes.contentHashCode()
                 }
 
-                // 2. 今日页 + 四风格自适应底栏
+                // 2. 今日页 + 四风格自适应底栏（合并根背景与页面内容采样层，还原 App.kt 真实底栏光学效果）
                 renderFrame("style-today-$suffix", snap, width = 412, height = 920) {
-                    val backdrop = rememberQingkeBackdrop()
+                    val pageBackdrop = rememberQingkeBackdrop()
+                    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                        ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                    val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
                     Box(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().qingkeLayer(backdrop)) {
+                        Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
                             TodayScreen(
                                 snapshot = snap,
                                 nav = QingkeNavigator(TabDest.Today),
@@ -124,7 +138,7 @@ class FourUiStylesRenderTest {
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             QingkeBottomBar(
                                 selected = TabDest.Today,
-                                backdrop = backdrop,
+                                backdrop = combinedBackdrop,
                                 floating = true,
                                 blurEnabled = true,
                                 onSelect = {},
@@ -135,9 +149,12 @@ class FourUiStylesRenderTest {
 
                 // 3. 我的设置页 + 四风格自适应底栏（验证分组卡片、分段卡片、开关与标签）
                 renderFrame("style-mine-$suffix", snap, width = 412, height = 960) {
-                    val backdrop = rememberQingkeBackdrop()
+                    val pageBackdrop = rememberQingkeBackdrop()
+                    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                        ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                    val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
                     Box(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().qingkeLayer(backdrop)) {
+                        Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
                             MineScreen(
                                 snapshot = snap,
                                 nav = QingkeNavigator(TabDest.Mine),
@@ -159,7 +176,7 @@ class FourUiStylesRenderTest {
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             QingkeBottomBar(
                                 selected = TabDest.Mine,
-                                backdrop = backdrop,
+                                backdrop = combinedBackdrop,
                                 floating = true,
                                 blurEnabled = true,
                                 onSelect = {},
@@ -169,14 +186,17 @@ class FourUiStylesRenderTest {
                 }
             }
 
-            // 4. 课表页、校园网页、成绩页、实况设置页、宽屏侧栏与确认弹窗（深浅代表态）
+            // 4. 课表页、校园网页、成绩页、实况设置页、壁纸模式、宽屏侧栏与确认弹窗（深浅代表态）
             val lightSnap = sampleSnapshot(themeMode = THEME_LIGHT, uiMode = spec.uiMode, miuixStyle = spec.miuixStyle)
             val darkSnap = sampleSnapshot(themeMode = THEME_DARK, uiMode = spec.uiMode, miuixStyle = spec.miuixStyle)
 
             renderFrame("style-timetable-${spec.id}-light", lightSnap, width = 412, height = 900) {
-                val backdrop = rememberQingkeBackdrop()
+                val pageBackdrop = rememberQingkeBackdrop()
+                val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                    ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().qingkeLayer(backdrop)) {
+                    Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
                         TimetableScreen(
                             snapshot = lightSnap,
                             nav = QingkeNavigator(TabDest.Timetable),
@@ -186,7 +206,59 @@ class FourUiStylesRenderTest {
                     Box(Modifier.align(Alignment.BottomCenter)) {
                         QingkeBottomBar(
                             selected = TabDest.Timetable,
-                            backdrop = backdrop,
+                            backdrop = combinedBackdrop,
+                            floating = true,
+                            blurEnabled = true,
+                            onSelect = {},
+                        )
+                    }
+                }
+            }
+
+            // 4b. 四套风格 × 高反差壁纸回归（零模糊/低遮罩检验卡片通透、分区标题阴影与底栏采样）
+            val wallpaperDarkSnap = darkSnap.copy(
+                settings = darkSnap.settings.copy(
+                    backgroundMode = BACKGROUND_CUSTOM,
+                    wallpaperBlur = 0f,
+                    wallpaperDim = 0.08f,
+                    courseCardStyle = COURSE_STYLE_SOFT_GLASS,
+                ),
+            )
+            renderFrame(
+                name = "style-wallpaper-${spec.id}-dark",
+                snapshot = wallpaperDarkSnap,
+                width = 412,
+                height = 920,
+                backgroundImage = sampleStyleWallpaper(dark = true),
+            ) {
+                val pageBackdrop = rememberQingkeBackdrop()
+                val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                    ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                        MineScreen(
+                            snapshot = wallpaperDarkSnap,
+                            nav = QingkeNavigator(TabDest.Mine),
+                            contentPadding = PaddingValues(bottom = 96.dp),
+                            busy = false,
+                            error = null,
+                            onLogin = { _, _, _ -> },
+                            onSync = {},
+                            onToggleRemind = {},
+                            onPickRemindLead = {},
+                            onPickTermStart = {},
+                            onPickWeek = {},
+                            onLogout = {},
+                            liveTesting = false,
+                            onLiveTest = {},
+                            onStopLiveTest = {},
+                        )
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        QingkeBottomBar(
+                            selected = TabDest.Mine,
+                            backdrop = combinedBackdrop,
                             floating = true,
                             blurEnabled = true,
                             onSelect = {},
@@ -329,16 +401,17 @@ class FourUiStylesRenderTest {
         snapshot: AppSnapshot,
         width: Int,
         height: Int,
+        backgroundImage: ImageBitmap? = null,
         content: @androidx.compose.runtime.Composable () -> Unit,
     ): ByteArray {
         val scene = ImageComposeScene(width = width, height = height, density = Density(1f, 1f)) {
-            QingkeTheme(settings = snapshot.settings) {
+            QingkeTheme(settings = snapshot.settings, backgroundImage = backgroundImage) {
                 content()
             }
         }
         return try {
             var now = 0L
-            repeat(10) {
+            repeat(18) {
                 now += 16L
                 scene.render(now * 1_000_000L).close()
             }
@@ -351,6 +424,25 @@ class FourUiStylesRenderTest {
         } finally {
             scene.close()
         }
+    }
+
+    private fun sampleStyleWallpaper(dark: Boolean): ImageBitmap {
+        val img = BufferedImage(412, 920, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        g.paint = if (dark) {
+            GradientPaint(0f, 0f, AwtColor(0x16, 0x2B, 0x56), 412f, 920f, AwtColor(0x3D, 0x1E, 0x48))
+        } else {
+            GradientPaint(0f, 0f, AwtColor(0x9E, 0xC8, 0xFF), 412f, 920f, AwtColor(0xFF, 0xD1, 0xE2))
+        }
+        g.fillRect(0, 0, 412, 920)
+        g.color = if (dark) AwtColor(0xFF, 0xFF, 0xFF, 0x55) else AwtColor(0xFF, 0xFF, 0xFF, 0x99)
+        g.fillOval(-40, 120, 260, 260)
+        g.color = if (dark) AwtColor(0x4C, 0x9B, 0xFF, 0x66) else AwtColor(0x34, 0x82, 0xFF, 0x55)
+        g.fillOval(180, 420, 280, 280)
+        g.color = if (dark) AwtColor(0xFF, 0x7A, 0x9E, 0x55) else AwtColor(0xFF, 0x8A, 0x65, 0x55)
+        g.fillOval(40, 680, 320, 240)
+        g.dispose()
+        return img.toComposeImageBitmap()
     }
 
     private fun sampleSnapshot(

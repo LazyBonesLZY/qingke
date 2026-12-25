@@ -2,7 +2,6 @@ package cn.lazzyy.qingke.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -290,7 +289,7 @@ fun StatRow(items: List<Pair<String, String>>, onClicks: List<(() -> Unit)?> = e
                             ) {
                                 Text(
                                     value,
-                                    style = MiuixTheme.textStyles.title3,
+                                    style = MiuixTheme.textStyles.title3.copy(fontFeatureSettings = Type.TabularNumerals),
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (click != null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
                                 )
@@ -419,27 +418,22 @@ fun ListGroup(rows: List<ListRow>, modifier: Modifier = Modifier.padding(horizon
                 modifier = modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
             ) {
-                val itemShape = RoundedCornerShape(palette.innerRadius)
+                val itemShape = remember(palette.innerRadius) { RoundedCornerShape(palette.innerRadius) }
                 rows.forEach { row ->
                     ListRowItem(
                         row = row,
-                        itemModifier = Modifier
-                            .clip(itemShape)
-                            .background(palette.cardSurface)
-                            .border(palette.cardBorderWidth, palette.cardBorder, itemShape),
+                        itemModifier = Modifier.adaptiveGroupTileSurface(shape = itemShape, bordered = true),
                     )
                 }
             }
         }
         QingkeUiMode.Material -> {
             QingkeSettingsCard(modifier = modifier.fillMaxWidth()) {
-                val innerShape = RoundedCornerShape(6.dp)
+                val innerShape = remember { RoundedCornerShape(6.dp) }
                 rows.forEach { row ->
                     ListRowItem(
                         row = row,
-                        itemModifier = Modifier
-                            .clip(innerShape)
-                            .background(palette.cardSurface),
+                        itemModifier = Modifier.adaptiveGroupTileSurface(shape = innerShape, bordered = false),
                     )
                 }
             }
@@ -495,9 +489,9 @@ private fun ListRowItem(
                 row.badge,
                 modifier = Modifier.widthIn(max = BadgeMaxWidth),
                 style = when {
-                    big -> MiuixTheme.textStyles.title3
+                    big -> MiuixTheme.textStyles.title3.copy(fontFeatureSettings = Type.TabularNumerals)
                     row.tone == BadgeTone.Muted -> MiuixTheme.textStyles.footnote1
-                    else -> MiuixTheme.textStyles.body2
+                    else -> MiuixTheme.textStyles.body2.copy(fontFeatureSettings = Type.TabularNumerals)
                 },
                 fontWeight = when {
                     big -> FontWeight.SemiBold

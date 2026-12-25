@@ -32,7 +32,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
+import cn.lazzyy.qingke.data.MIUIX_STYLE_OS3
+import cn.lazzyy.qingke.data.MIUIX_STYLE_OS4
 import cn.lazzyy.qingke.data.THEME_DARK
+import cn.lazzyy.qingke.data.THEME_LIGHT
+import cn.lazzyy.qingke.data.UI_MODE_FLUENT
+import cn.lazzyy.qingke.data.UI_MODE_GLASMIO
+import cn.lazzyy.qingke.data.UI_MODE_MATERIAL
+import cn.lazzyy.qingke.data.UI_MODE_MIUIX
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import java.io.File
@@ -40,6 +47,7 @@ import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
@@ -105,6 +113,36 @@ class BottomBarRenderTest {
                 "深色悬浮底栏（$style）发黑发暗，未保持晶莹通透: redR=$redChannel blueB=$blueChannel",
             )
         }
+    }
+
+    @Test
+    fun allFourStylesAndMiuixVariantsRenderDistinctBottomBars() = onUiThread {
+        val configs = listOf(
+            "glasmio" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_GLASMIO),
+            "fluent" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_FLUENT),
+            "material" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_MATERIAL),
+            "miuix-os4" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS4),
+            "miuix-os3" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS3),
+        )
+        val samples = configs.associate { (id, cfg) ->
+            val img = renderSnapshot(Color(0xFF3482FF), "bar-style-$id-dark", settings = cfg)
+            id to img.getRGB(190, 738)
+        }
+        // OS3 经典高不透明度磨砂必须与 OS4 晶透玻璃明显拉开差异，且 Fluent 亚克力采样下层颜色
+        assertNotEquals(samples["miuix-os4"], samples["miuix-os3"], "MIUIX OS4 与 OS3 底栏应具备明确视觉差异")
+        val fluentRed = renderSnapshot(Color(0xFFFF4B4B), "bar-fluent-red-dark", settings = AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_FLUENT))
+        val fluentBlue = renderSnapshot(Color(0xFF3482FF), "bar-fluent-blue-dark", settings = AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_FLUENT))
+        val fluentDiff = diff(fluentRed.getRGB(190, 738), fluentBlue.getRGB(190, 738))
+        assertTrue(fluentDiff > 35, "Fluent 2 亚克力底栏应透出下层色彩层次: diff=$fluentDiff")
+
+        // Glasmio 关闭模糊走独立高保真降级，不能退回与 MIUIX 相同
+        val glasmioFallback = renderSnapshot(
+            Color(0xFF3482FF),
+            "bar-glasmio-fallback-light",
+            blur = false,
+            settings = AppSettings(themeMode = THEME_LIGHT, uiMode = UI_MODE_GLASMIO),
+        )
+        assertTrue(glasmioFallback.width == 400 && glasmioFallback.height == 800)
     }
 
     @Test

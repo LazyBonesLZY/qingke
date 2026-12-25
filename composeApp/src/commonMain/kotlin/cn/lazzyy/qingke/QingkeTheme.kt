@@ -5,6 +5,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,7 @@ import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.material3.rememberDynamicColorScheme
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -203,14 +205,14 @@ fun QingkeTheme(
                 outline = Color(0x1E000000),
             )
             QingkeUiMode.Material -> lightColorScheme(
-                primary = Color(0xFF2863C6),
+                primary = Color(0xFF1E6CEB),
                 onPrimary = Color(0xFFFFFFFF),
-                surface = Color(0xFFECEFF6),
+                surface = Color(0xFFEDF1F8),
                 onSurface = Color(0xFF171C24),
                 surfaceContainer = Color(0xFFFAFBFD),
                 onBackground = Color(0xFF171C24),
-                background = Color(0xFFECEFF6),
-                secondaryVariant = Color(0xFFE1E6F2),
+                background = Color(0xFFEDF1F8),
+                secondaryVariant = Color(0xFFE1E7F4),
                 onSecondaryVariant = Color(0xFF1E2636),
                 onSurfaceContainerVariant = Color(0xFF565E6E),
                 outline = Color(0xFFC8D0DF),
@@ -273,7 +275,7 @@ fun QingkeTheme(
             )
             QingkeUiMode.Miuix -> darkColorScheme(
                 primary = Color(0xFF5DA0FF),
-                onPrimary = Color(0xFF001B44),
+                onPrimary = Color(0xFFFFFFFF),
                 surface = Color(0xFF000000),
                 onSurface = Color(0xFFF5F7FA),
                 surfaceContainer = Color(0xFF14161B),
@@ -316,6 +318,7 @@ fun QingkeTheme(
                 materialSurfaceContainer = materialColorScheme.surfaceContainer,
                 materialSurfaceBright = materialColorScheme.surfaceBright,
                 materialSurfaceHigh = materialColorScheme.surfaceContainerHigh,
+                materialSurfaceHighest = materialColorScheme.surfaceContainerHighest,
                 materialSecondaryContainer = materialColorScheme.secondaryContainer,
                 materialOnSecondaryContainer = materialColorScheme.onSecondaryContainer,
                 materialOutlineVariant = materialColorScheme.outlineVariant,
@@ -324,26 +327,34 @@ fun QingkeTheme(
         val opaqueSurface = stylePalette.pageBackground.copy(alpha = 1f)
         val containerAlpha = if (dark) 0.76f else 0.82f
         val effectiveColors = remember(baseColors, stylePalette, dark, customBg, uiMode) {
-            val synced = if (uiMode == QingkeUiMode.Material) {
+            val synced = if (uiMode != QingkeUiMode.Miuix) {
                 baseColors.copy(
                     primary = stylePalette.accent,
                     onPrimary = stylePalette.onAccent,
                     surface = stylePalette.pageBackground,
+                    onSurface = stylePalette.primaryInk,
                     background = stylePalette.pageBackground,
+                    onBackground = stylePalette.primaryInk,
                     surfaceContainer = stylePalette.cardSurface,
+                    onSurfaceContainer = stylePalette.primaryInk,
                     surfaceContainerHigh = stylePalette.cardElevatedSurface,
+                    onSurfaceContainerVariant = stylePalette.secondaryInk,
                     secondaryVariant = stylePalette.insetSurface,
+                    onSecondaryVariant = stylePalette.primaryInk,
                     outline = stylePalette.cardBorder,
                     dividerLine = stylePalette.separator,
                 )
             } else {
-                baseColors
+                baseColors.copy(
+                    onPrimary = stylePalette.onAccent,
+                )
             }
             if (customBg) {
                 synced.copy(
                     surface = synced.surface.copy(alpha = 0f),
                     background = synced.background.copy(alpha = 0f),
-                    onBackgroundVariant = synced.onBackground.copy(alpha = 0.88f),
+                    onBackgroundVariant = synced.onBackground.copy(alpha = 0.90f),
+                    onSurfaceContainerVariant = if (dark) Color(0xD8E6ECF7) else Color(0xBF1A202C),
                     surfaceContainer = synced.surfaceContainer.copy(alpha = containerAlpha),
                     secondaryVariant = synced.secondaryVariant.copy(alpha = containerAlpha),
                 )
@@ -405,7 +416,7 @@ fun QingkeTheme(
                 val styleUsesBlur = when (uiMode) {
                     QingkeUiMode.Glasmio -> true
                     QingkeUiMode.Miuix -> true
-                    QingkeUiMode.Fluent -> customBg
+                    QingkeUiMode.Fluent -> true
                     QingkeUiMode.Material -> customBg
                 }
                 val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID && styleUsesBlur
@@ -456,8 +467,7 @@ fun QingkeTheme(
                         darkTheme = dark,
                         accentColor = stylePalette.accent,
                         blurEnabled = effectsEnabled,
-                    ) {
-                        Box(Modifier.fillMaxSize()) {
+                        background = {
                             if (needsCardBlurLayer) {
                                 QingkeBackgroundLayer(
                                     spec = cardWallpaperSpec,
@@ -474,6 +484,13 @@ fun QingkeTheme(
                                     .fillMaxSize()
                                     .then(if (needsWallpaperLayer) Modifier.qingkeLayer(wallpaperBackdrop) else Modifier),
                             )
+                        },
+                    ) {
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        ) {
                             content()
                         }
                     }

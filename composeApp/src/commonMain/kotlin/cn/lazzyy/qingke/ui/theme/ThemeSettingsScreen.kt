@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeBackgroundPickerButton
 import cn.lazzyy.qingke.data.AppSettings
@@ -362,6 +362,8 @@ fun ThemeSettingsScreen(
                     CourseTintPreview(settings.copy(courseTintAlpha = alpha, courseCornerRadius = corner))
                     CourseCardStyleSelector(
                         selected = settings.resolvedCourseCardStyle(),
+                        blurEnabled = settings.blurEnabled,
+                        uiMode = uiMode,
                         onSelect = { style -> onUpdate { it.copy(courseCardStyle = style) } },
                     )
                 }
@@ -1002,10 +1004,13 @@ private fun CourseTintPreview(settings: AppSettings) {
 @Composable
 private fun CourseCardStyleSelector(
     selected: String,
+    blurEnabled: Boolean,
+    uiMode: QingkeUiMode,
     onSelect: (String) -> Unit,
 ) {
     val selectedIndex = CourseStyleChoices.indexOfFirst { it.id == selected }.coerceAtLeast(0)
     val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
+    val customBg = LocalQingkeCustomBackground.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1025,10 +1030,15 @@ private fun CourseCardStyleSelector(
             backdrop = surfaceBackdrop,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text(
-            if (selected != COURSE_STYLE_SOLID && !LocalQingkeBlurEnabled.current) {
+        val helperText = when {
+            selected != COURSE_STYLE_SOLID && !blurEnabled ->
                 "液态玻璃模糊已关闭，开启后显示完整材质"
-            } else CourseStyleChoices[selectedIndex].summary,
+            selected != COURSE_STYLE_SOLID && uiMode == QingkeUiMode.Material && !customBg ->
+                "Material 风格在纯色背景下采用 Tonal 动态色阶，开启壁纸后自动呈现透光磨砂"
+            else -> CourseStyleChoices[selectedIndex].summary
+        }
+        Text(
+            helperText,
             style = MiuixTheme.textStyles.footnote1,
             color = Tone.muted(),
         )

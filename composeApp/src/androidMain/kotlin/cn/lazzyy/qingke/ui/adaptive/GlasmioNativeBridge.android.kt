@@ -1,21 +1,38 @@
 package cn.lazzyy.qingke.ui.adaptive
 
 import android.os.Build
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.LocalContentColor as M3LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.preference.GlasmioListPreference
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
@@ -25,12 +42,12 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
-import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioScrollableTabRow
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioTopBar
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 
 @Composable
 private fun useNativeGlasmio(): Boolean =
@@ -63,8 +80,9 @@ actual fun TryNativeGlasmioSegmentedControl(
 ): Boolean {
     if (!useNativeGlasmio() || tabs.isEmpty()) return false
     val safeIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
+    val indexedItems = remember(tabs) { tabs.mapIndexed { idx, label -> idx to label } }
     GlasmioSegmentedControl(
-        items = tabs.mapIndexed { idx, label -> idx to label },
+        items = indexedItems,
         selected = safeIndex,
         onSelected = onSelect,
         modifier = modifier,
@@ -81,8 +99,9 @@ actual fun TryNativeGlasmioScrollableTabRow(
 ): Boolean {
     if (!useNativeGlasmio() || tabs.isEmpty()) return false
     val safeIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
+    val indexedItems = remember(tabs) { tabs.mapIndexed { idx, label -> idx to label } }
     GlasmioScrollableTabRow(
-        items = tabs.mapIndexed { idx, label -> idx to label },
+        items = indexedItems,
         selected = safeIndex,
         onSelected = onSelect,
         modifier = modifier,
@@ -95,7 +114,27 @@ actual fun TryNativeGlasmioActivityIndicator(
     size: Dp,
     color: Color,
     modifier: Modifier,
-): Boolean = false
+): Boolean {
+    if (!useNativeGlasmio()) return false
+    val transition = rememberInfiniteTransition(label = "glasmio-activity")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
+        label = "glasmio-activity-rotation",
+    )
+    val tint = if (color == Color.Unspecified) LocalGlassColors.current.secondaryContent else color
+    SfIcon(
+        systemName = "progress.indicator",
+        contentDescription = null,
+        modifier = modifier
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
+            .graphicsLayer { rotationZ = rotation },
+        tint = tint,
+        size = size,
+    )
+    return true
+}
 
 @Composable
 actual fun TryNativeGlasmioButton(
@@ -120,8 +159,19 @@ actual fun TryNativeGlasmioButton(
         emphasis = if (primary) GlassEmphasis.Prominent else GlassEmphasis.Regular,
         size = size,
         destructive = destructive,
-        content = content,
-    )
+    ) {
+        val foreground = if (primary) {
+            Color.White.copy(alpha = if (enabled) 1f else 0.62f)
+        } else {
+            LocalGlassColors.current.content
+        }
+        CompositionLocalProvider(
+            MiuixLocalContentColor provides foreground,
+            M3LocalContentColor provides foreground,
+        ) {
+            content()
+        }
+    }
     return true
 }
 
@@ -137,8 +187,15 @@ actual fun TryNativeGlasmioIconButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        content = { content() },
-    )
+    ) {
+        val foreground = LocalGlassColors.current.content
+        CompositionLocalProvider(
+            MiuixLocalContentColor provides foreground,
+            M3LocalContentColor provides foreground,
+        ) {
+            content()
+        }
+    }
     return true
 }
 
@@ -172,17 +229,45 @@ actual fun TryNativeGlasmioPreferenceRow(
         modifier = modifier,
         title = { Text(title, style = IosTypography.body, color = colors.content) },
         description = summary?.takeIf { it.isNotBlank() },
-        icon = startAction,
+        icon = startAction?.let { iconContent ->
+            {
+                CompositionLocalProvider(
+                    MiuixLocalContentColor provides colors.content,
+                    M3LocalContentColor provides colors.content,
+                ) {
+                    iconContent()
+                }
+            }
+        },
         trailingContent = when {
             endActions != null && onClick != null -> {
                 {
-                    endActions()
-                    Box(Modifier.padding(start = 6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CompositionLocalProvider(
+                            MiuixLocalContentColor provides colors.secondaryContent,
+                            M3LocalContentColor provides colors.secondaryContent,
+                        ) {
+                            endActions()
+                        }
                         SfIcon("chevron.forward", null, size = 16.dp, tint = colors.tertiaryContent, mirrored = true)
                     }
                 }
             }
-            endActions != null -> endActions
+            endActions != null -> {
+                {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CompositionLocalProvider(
+                            MiuixLocalContentColor provides colors.secondaryContent,
+                            M3LocalContentColor provides colors.secondaryContent,
+                        ) {
+                            endActions()
+                        }
+                    }
+                }
+            }
             onClick != null -> {
                 { SfIcon("chevron.forward", null, size = 16.dp, tint = colors.tertiaryContent, mirrored = true) }
             }
@@ -212,7 +297,16 @@ actual fun TryNativeGlasmioSwitchPreference(
         modifier = modifier,
         title = { Text(title, style = IosTypography.body, color = colors.content) },
         description = summary?.takeIf { it.isNotBlank() },
-        icon = startAction,
+        icon = startAction?.let { iconContent ->
+            {
+                CompositionLocalProvider(
+                    MiuixLocalContentColor provides colors.content,
+                    M3LocalContentColor provides colors.content,
+                ) {
+                    iconContent()
+                }
+            }
+        },
         checked = checked,
         onCheckedChange = onCheckedChange,
         isEnabled = enabled,
@@ -237,22 +331,27 @@ actual fun TryNativeGlasmioDropdownPreference(
     if (!useNativeGlasmio() || items.isEmpty()) return false
     val colors = LocalGlassColors.current
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
-    GlasmioPreferenceEntry(
+    val indexValues = remember(items.size) { items.indices.toList() }
+    GlasmioListPreference(
         modifier = modifier,
         title = { Text(title, style = IosTypography.body, color = colors.content) },
         description = summary?.takeIf { it.isNotBlank() },
-        icon = startAction,
+        icon = startAction?.let { iconContent ->
+            {
+                CompositionLocalProvider(
+                    MiuixLocalContentColor provides colors.content,
+                    M3LocalContentColor provides colors.content,
+                ) {
+                    iconContent()
+                }
+            }
+        },
+        selectedValue = safeIndex,
+        values = indexValues,
+        valueText = { idx -> items.getOrElse(idx) { "" } },
+        onValueSelected = onSelectedIndexChange,
         isEnabled = enabled,
         showTopSeparator = showTopSeparator,
-        trailingContent = {
-            GlasmioPopUpButton(
-                selected = safeIndex,
-                items = items.indices.toList(),
-                onSelected = onSelectedIndexChange,
-                enabled = enabled,
-                label = { items[it] },
-            )
-        },
     )
     return true
 }
@@ -323,9 +422,10 @@ actual fun TryNativeGlasmioTopBar(
     modifier: Modifier,
 ): Boolean {
     if (!useNativeGlasmio()) return false
+    val colors = LocalGlassColors.current
     GlasmioTopBar(
         title = title,
-        modifier = modifier,
+        modifier = modifier.statusBarsPadding(),
         navigation = if (onBack != null) {
             {
                 GlasmioIconButton(onClick = onBack) {
@@ -335,7 +435,14 @@ actual fun TryNativeGlasmioTopBar(
         } else {
             null
         },
-        actions = actions,
+        actions = {
+            CompositionLocalProvider(
+                MiuixLocalContentColor provides colors.content,
+                M3LocalContentColor provides colors.content,
+            ) {
+                actions()
+            }
+        },
     )
     return true
 }

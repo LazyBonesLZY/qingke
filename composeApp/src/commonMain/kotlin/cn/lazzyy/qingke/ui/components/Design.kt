@@ -94,6 +94,8 @@ val LocalQingkeCardBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 /** 全应用统一的轻量弹簧参数：跟手、低过冲、低帧预算。 */
 object QingkeMotion {
     fun <T> contentSpring() = spring<T>(dampingRatio = 0.86f, stiffness = 420f)
+    fun <T> smoothSpring() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 250f)
+    fun pressSpring() = spring<Float>(dampingRatio = 0.70f, stiffness = 700f)
     fun sizeSpring() = spring<IntSize>(dampingRatio = 0.86f, stiffness = 420f)
     fun floatSpring() = spring<Float>(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
     fun colorSpring() = spring<Color>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f)
@@ -206,10 +208,10 @@ fun QingkeCard(
     val interactionSource = if (sinkEnabled) remember { MutableInteractionSource() } else null
     val scaleMod = if (sinkEnabled && interactionSource != null) {
         val pressed by interactionSource.collectIsPressedAsState()
-        val targetScale = if (uiMode == QingkeUiMode.Fluent) 0.99f else 0.975f
+        val targetScale = if (uiMode == QingkeUiMode.Fluent) 0.99f else 0.97f
         val pressScale by animateFloatAsState(
             targetValue = if (pressed) targetScale else 1f,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = QingkeMotion.pressSpring(),
             label = "glass-card-press",
         )
         Modifier.graphicsLayer {
@@ -260,6 +262,8 @@ object Type {
     /** 页面大标题，只给 ScreenHeader 用。 */
     val largeTitle = 28.sp
     val largeTitleLine = 34.sp
+    /** 动态数字等宽字形特性，避免倒计时、成绩与流量刷新时横向抖动。 */
+    const val TabularNumerals = "tnum"
 }
 
 /** 语义色：成功 / 警告 / 危险，自动跟随当前激活的 UI 风格与深浅色主题。 */

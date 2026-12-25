@@ -3,7 +3,7 @@ package cn.lazzyy.qingke.ui.adaptive
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -25,7 +25,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 
-private val LocalGlasmioBottomBarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+private val LocalGlasmioBottomBarBackdrop = compositionLocalOf<Backdrop?> { null }
 
 actual fun isNativeGlasmioBottomBarSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -34,17 +34,21 @@ actual fun GlasmioBottomBarBackdropHost(
     enabled: Boolean,
     content: @Composable (sourceModifier: Modifier) -> Unit,
 ) {
-    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        content(Modifier)
-        return
+    val active = enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val activeBackdrop: Backdrop?
+    val sourceMod: Modifier
+    if (active) {
+        val rootBackdrop = LocalGlassBackdrop.current
+        val pageBackdrop = rememberLayerBackdrop()
+        activeBackdrop = rememberCombinedBackdrop(rootBackdrop, pageBackdrop)
+        sourceMod = Modifier
+            .glassBackdropSource(pageBackdrop)
+            .trackBackdropPosition(pageBackdrop)
+    } else {
+        activeBackdrop = null
+        sourceMod = Modifier
     }
-    val rootBackdrop = LocalGlassBackdrop.current
-    val pageBackdrop = rememberLayerBackdrop()
-    val combinedBackdrop = rememberCombinedBackdrop(rootBackdrop, pageBackdrop)
-    val sourceMod = Modifier
-        .glassBackdropSource(pageBackdrop)
-        .trackBackdropPosition(pageBackdrop)
-    CompositionLocalProvider(LocalGlasmioBottomBarBackdrop provides combinedBackdrop) {
+    CompositionLocalProvider(LocalGlasmioBottomBarBackdrop provides activeBackdrop) {
         content(sourceMod)
     }
 }

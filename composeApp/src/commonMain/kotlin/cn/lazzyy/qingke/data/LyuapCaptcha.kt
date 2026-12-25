@@ -6,7 +6,13 @@ internal data class GrayPng(
     val pixels: IntArray,
 )
 
-private val LyuapCaptchaTemplates = mapOf(
+private data class GlyphSample(
+    val bits: String,
+    val width: Int,
+    val height: Int,
+)
+
+private val LyuapDigitTemplates = mapOf(
     "0" to listOf("011110111111110011110011110001110011111011011110", "011110111111110011110011110011110011111011011110"),
     "1" to listOf("111100111100001100001100001100001100001100111111"),
     "2" to listOf("111110111111000111000111001110011100111000111111"),
@@ -17,20 +23,32 @@ private val LyuapCaptchaTemplates = mapOf(
     "7" to listOf("111111111111000011000111000110001110001110001100"),
     "8" to listOf("011110111111110001111111111111110001110011011110", "011111111111110011111111111111110011111011111111", "011111111111110011111111111111110011111111111111"),
     "9" to listOf("011110111111110011111011111111000011010111011110", "011110111111110011111011111111000011011111011110", "011110111111110011111111111111000011011111011110"),
+)
+
+private val LyuapOperatorTemplates = mapOf(
     "+" to listOf("001100001100001100111111111111001100001100001100"),
     "-" to listOf("111111111111111111111111111111111111111111111111"),
     "*" to listOf("000100110101111111001110001110111111110101000100", "000100110101111111011111011111111111110101000100"),
+)
+
+private val LyuapEqualsTemplates = mapOf(
     "=" to listOf("111111111111111111000000000000000000111111111111"),
 )
 
 internal fun solveLyuapCaptcha(bytes: ByteArray): String? {
     val png = decodePngGray(bytes) ?: return null
+    return solveLyuapCaptchaGray(png)
+}
+
+internal fun solveLyuapCaptchaGray(png: GrayPng): String? {
     val runs = inkColumns(png)
-    if (runs.size < 3) return null
-    val glyphs = runs.map { matchGlyph(png, it) ?: return null }
-    val left = glyphs[0].toIntOrNull() ?: return null
-    val op = glyphs[1]
-    val right = glyphs.getOrNull(2)?.toIntOrNull() ?: return null
+    if (runs.size < 3 || runs.size > 4) return null
+    // 按算术表达式槽位约束候选集：数字位仅匹配 0..9、运算符位仅匹配 +/-/*，
+    // 防止粗体「8」与全 1 减号模板碰撞。
+    val left = matchGlyph(png, runs[0], LyuapDigitTemplates)?.toIntOrNull() ?: return null
+    val op = matchGlyph(png, runs[1], LyuapOperatorTemplates) ?: return null
+    val right = matchGlyph(png, runs[2], LyuapDigitTemplates)?.toIntOrNull() ?: return null
+    if (runs.size == 4 && matchGlyph(png, runs[3], LyuapEqualsTemplates) != "=") return null
     return when (op) {
         "+" -> (left + right).toString()
         "*" -> (left * right).toString()
@@ -57,13 +75,19 @@ private fun inkColumns(png: GrayPng): List<IntRange> {
     return out
 }
 
-private fun matchGlyph(png: GrayPng, xs: IntRange): String? {
-    val bits = glyphBits(png, xs) ?: return null
+private fun matchGlyph(
+    png: GrayPng,
+    xs: IntRange,
+    candidates: Map<String, List<String>>,
+): String? {
+    val sample = glyphSample(png, xs) ?: return null
     var best: String? = null
     var bestDist = Int.MAX_VALUE
-    LyuapCaptchaTemplates.forEach { (label, templates) ->
+    candidates.forEach { (label, templates) ->
+        // 减号必须是扁平横杠，过滤方正笔画避免误匹配。
+        if (label == "-" && sample.height * 2 > sample.width) return@forEach
         templates.forEach { template ->
-            val dist = hamming(bits, template)
+            val dist = hamming(sample.bits, template)
             if (dist < bestDist) {
                 bestDist = dist
                 best = label
@@ -73,7 +97,7 @@ private fun matchGlyph(png: GrayPng, xs: IntRange): String? {
     return if (bestDist <= 10) best else null
 }
 
-private fun glyphBits(png: GrayPng, xs: IntRange, gw: Int = 6, gh: Int = 8): String? {
+private fun glyphSample(png: GrayPng, xs: IntRange, gw: Int = 6, gh: Int = 8): GlyphSample? {
     var y0 = png.height
     var y1 = -1
     for (y in 0 until png.height) {
@@ -111,7 +135,7 @@ private fun glyphBits(png: GrayPng, xs: IntRange, gw: Int = 6, gh: Int = 8): Str
             out.append(if (cells > 0 && ink * 2 >= cells) '1' else '0')
         }
     }
-    return out.toString()
+    return GlyphSample(bits = out.toString(), width = x1 - x0 + 1, height = y1 - y0 + 1)
 }
 
 private fun hamming(left: String, right: String): Int {

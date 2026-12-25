@@ -337,6 +337,65 @@ class GzusKeepAliveEndToEndTest {
         }
     }
 
+    @Test
+    fun silentReloginCooldownSkipDoesNotKickLoggedInUserOnKeepAlive() = runBlocking {
+        val env = MockGzusEnv(channel = GZUS_LOGIN_CAS)
+        try {
+            env.repo.loginAndSync("20240001", "secret-password", captcha = "5", captchaId = "cap-init")
+            // 第 1 阶段：TGT 过期但 JWXT 暂活，同时验证码暂时无法解析 → 记下 30s 冷却时间，但因 JWXT 尚活不踢号
+            env.validTgts.clear()
+            env.casBlankCaptcha.set(true)
+            env.nowMs += 90_000L
+            env.repo.keepAlive()
+            assertTrue(env.repo.state.value.session.loggedIn)
+
+            // 第 2 阶段：10 秒后（仍在 30s 冷却内）JWXT 也过期，再次非强制 keepAlive 命中冷却跳过，绝不能误踢下线
+            env.validJwxtSessions.clear()
+            env.casBlankCaptcha.set(false)
+            env.nowMs += 10_000L
+            env.repo.keepAlive()
+            assertTrue(env.repo.state.value.session.loggedIn)
+            assertEquals(1, env.casLoginCount.get())
+
+            // 第 3 阶段：用户主动 checkSession(force=true) 或过冷却后立即静默续登恢复
+            env.repo.checkSession()
+            assertTrue(env.repo.state.value.session.loggedIn)
+            assertEquals(2, env.casLoginCount.get())
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun staleKeepAliveNeverExpiresNewSessionAfterAccountOrSchoolSwitch() = runBlocking {
+        val env = MockGzusEnv(channel = GZUS_LOGIN_JWXT)
+        try {
+            env.repo.loginAndSync("20240002", "jwxt-pass")
+            env.validJwxtSessions.clear()
+            env.jwxtRequireCaptcha.set(true)
+            env.jwxtMenuDelayMs.set(120)
+            env.nowMs += 90_000L
+
+            // 启动一个会失败的旧 keepAlive，并发在它返回前切换学校/重新登录
+            val staleKeepAlive = async {
+                runCatching { env.repo.keepAlive() }
+            }
+            kotlinx.coroutines.delay(40)
+            env.jwxtRequireCaptcha.set(false)
+            env.jwxtMenuDelayMs.set(0)
+            env.repo.loginAndSync("20240009", "new-pass")
+            staleKeepAlive.await()
+
+            // 旧 keepAlive 不得把刚刚手动重登的新会话与新 Cookie 清空
+            assertTrue(env.repo.state.value.session.loggedIn)
+            assertEquals("20240009", env.repo.state.value.session.studentId)
+            assertEquals("20240009" to "new-pass", env.secrets.load())
+            assertTrue(env.jwxtClient.probeSession())
+        } finally {
+            env.close()
+        }
+    }
+
     private class InMemorySecretStore : ReloginSecretStore {
         private var pair: Pair<String, String>? = null
         override fun save(studentId: String, password: String) {
@@ -361,9 +420,11 @@ class GzusKeepAliveEndToEndTest {
         val casForce503 = AtomicBoolean(false)
         val casRejectCredentials = AtomicBoolean(false)
         val casRequireFirstLogin = AtomicBoolean(false)
+        val casBlankCaptcha = AtomicBoolean(false)
         val jwxtRequireCaptcha = AtomicBoolean(false)
         val jwxtTimetableEmpty = AtomicBoolean(false)
         val casLoginDelayMs = AtomicInteger(0)
+        val jwxtMenuDelayMs = AtomicInteger(0)
         val cookieDisk = AtomicReference("[]")
         val secrets = InMemorySecretStore()
         @Volatile
@@ -439,10 +500,11 @@ class GzusKeepAliveEndToEndTest {
                 sendText(ex, 200, "<html><title>统一身份认证平台</title></html>")
             }
             server.createContext("/lyuapServer/kaptcha") { ex ->
+                val content = if (casBlankCaptcha.get()) "" else captchaPngDataUrl
                 sendText(
                     ex,
                     200,
-                    """{"kaptchaType":"1","uid":"cap-${casLoginCount.get() + 1}","content":"$captchaPngDataUrl"}""",
+                    """{"kaptchaType":"1","uid":"cap-${casLoginCount.get() + 1}","content":"$content"}""",
                 )
             }
             server.createContext("/lyuapServer/v1/tickets") { ex ->
@@ -535,6 +597,8 @@ class GzusKeepAliveEndToEndTest {
 
             // JWXT session-protected pages & AJAX APIs
             server.createContext("/jwglxt/xtgl/index_initMenu.html") { ex ->
+                val delay = jwxtMenuDelayMs.get()
+                if (delay > 0) Thread.sleep(delay.toLong())
                 jwxtMenuHits.incrementAndGet()
                 if (!hasValidJwxtCookie(ex)) {
                     ex.responseHeaders.add("Location", "$origin/jwglxt/xtgl/login_slogin.html")

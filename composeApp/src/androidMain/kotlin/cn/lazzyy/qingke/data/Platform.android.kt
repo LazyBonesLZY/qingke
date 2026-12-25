@@ -221,10 +221,10 @@ internal actual fun saveReloginSecret(studentId: String, password: String) {
 
 internal actual fun loadReloginSecret(): Pair<String, String>? = synchronized(reloginLock) {
     val file = File(QingkeApp.app.filesDir, RELOGIN_FILE)
-    if (!file.exists()) return@synchronized null
-    val key = reloginKey() ?: return@synchronized null
+    // 不提前判 file.exists()：交由 AtomicFile.readFully() 自动从 .bak 恢复崩溃前完整写入的凭据。
     val raw = runCatching { AtomicFile(file).readFully() }.getOrNull() ?: return@synchronized null
     if (raw.size <= 28) return@synchronized null
+    val key = reloginKey() ?: return@synchronized null
     runCatching {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw.copyOfRange(0, 12)))

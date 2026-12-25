@@ -506,16 +506,18 @@ class AppRepository internal constructor(
 
     suspend fun checkSession() {
         if (!_state.value.session.loggedIn) return
+        val expected = stamp()
         val snap = _state.value
         if (snap.settings.school() == School.Gzus) {
-            val ok = activeRequest { ensureGzusSession(force = true) }.getOrElse { failed ->
+            val outcome = activeRequest { ensureGzusSession(expected = expected, force = true) }.getOrElse { failed ->
                 if (failed is JwxtNeedFirstLogin) throw failed
                 if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                 throw failed
             }
-            if (!ok) {
+            if (!_state.value.sameSync(expected)) return
+            if (outcome == GzusSessionOutcome.FAILED) {
                 val shouldExpire = if (snap.settings.gzusUsesCas()) {
-                    activeRequest { shouldExpireWholeSession() }.getOrElse { failed ->
+                    activeRequest { shouldExpireWholeSession(expected) }.getOrElse { failed ->
                         if (failed is JwxtNeedFirstLogin) throw failed
                         if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                         throw failed
@@ -523,6 +525,7 @@ class AppRepository internal constructor(
                 } else {
                     true
                 }
+                if (!_state.value.sameSync(expected)) return
                 if (shouldExpire) {
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
@@ -535,6 +538,7 @@ class AppRepository internal constructor(
                 if (failed is JwxtNeedFirstLogin) throw failed
                 if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                 if (isSessionLost(failed.message.orEmpty())) {
+                    if (!_state.value.sameSync(expected)) return
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
                 }
@@ -547,27 +551,30 @@ class AppRepository internal constructor(
 
     suspend fun keepAlive() {
         if (!_state.value.session.loggedIn) return
+        val expected = stamp()
         val snap = _state.value
         if (snap.settings.school() == School.Gzus) {
-            val ok = activeRequest { ensureGzusSession(force = false) }.getOrElse { failed ->
+            val outcome = activeRequest { ensureGzusSession(expected = expected, force = false) }.getOrElse { failed ->
                 if (failed is JwxtNeedFirstLogin) throw failed
                 if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                 throw failed
             }
-            if (!ok) {
-                val shouldExpire = if (snap.settings.gzusUsesCas()) {
-                    activeRequest { shouldExpireWholeSession() }.getOrElse { failed ->
-                        if (failed is JwxtNeedFirstLogin) throw failed
-                        if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
-                        throw failed
-                    }
-                } else {
-                    true
+            if (!_state.value.sameSync(expected)) return
+            // 仅命中 30 秒静默重登冷却而跳过尝试时，绝不能视作永久失败踢出用户。
+            if (outcome != GzusSessionOutcome.FAILED) return
+            val shouldExpire = if (snap.settings.gzusUsesCas()) {
+                activeRequest { shouldExpireWholeSession(expected) }.getOrElse { failed ->
+                    if (failed is JwxtNeedFirstLogin) throw failed
+                    if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
+                    throw failed
                 }
-                if (shouldExpire) {
-                    markSessionExpired()
-                    error(SESSION_LOST_HINT)
-                }
+            } else {
+                true
+            }
+            if (!_state.value.sameSync(expected)) return
+            if (shouldExpire) {
+                markSessionExpired()
+                error(SESSION_LOST_HINT)
             }
             return
         }
@@ -576,6 +583,7 @@ class AppRepository internal constructor(
                 if (failed is JwxtNeedFirstLogin) throw failed
                 if (isTransientNetwork(failed) || isServerUnavailable(failed)) return
                 if (isSessionLost(failed.message.orEmpty())) {
+                    if (!_state.value.sameSync(expected)) return
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
                 }
@@ -697,7 +705,9 @@ class AppRepository internal constructor(
         val source = portal()
         val manualTerm = snap.settings.manualTermSync
         val calendar = activeRequest { source.fetchTermCalendar() }
-            .onFailure { error -> if (isSessionLost(error.message.orEmpty())) throw error }
+            .onFailure { error ->
+                if (error is JwxtNeedFirstLogin || isSessionLost(error.message.orEmpty())) throw error
+            }
             .getOrNull()
         val synced = fetchTimetableForSync(
             source = source,
@@ -882,25 +892,36 @@ class AppRepository internal constructor(
         }
     }
 
+    private enum class GzusSessionOutcome {
+        ALIVE,
+        COOLDOWN_SKIPPED,
+        FAILED,
+    }
+
     private suspend fun ensureGzusSession(
+        expected: SessionStamp,
         force: Boolean,
         failedAt: Long = 0L,
         minIntervalMs: Long = 60_000L,
-    ): Boolean {
-        val expected = stamp()
-        if (!_state.value.session.loggedIn || _state.value.settings.school() != School.Gzus) return false
+    ): GzusSessionOutcome {
+        if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+        if (!_state.value.session.loggedIn || _state.value.settings.school() != School.Gzus) {
+            return GzusSessionOutcome.FAILED
+        }
         return sessionMutex.withLock {
             if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
             val snap = _state.value
-            if (!snap.session.loggedIn || snap.settings.school() != School.Gzus) return@withLock false
+            if (!snap.session.loggedIn || snap.settings.school() != School.Gzus) {
+                return@withLock GzusSessionOutcome.FAILED
+            }
             val cas = snap.settings.gzusUsesCas()
             val now = clockMillis()
             // 并发合并：已有其他协程在本次失败之后完成了续期，直接复用新会话，防止惊群重登。
             if (failedAt > 0L && lastSessionVerifiedAt > failedAt && (!cas || gzusCas.hasTgt())) {
-                return@withLock true
+                return@withLock GzusSessionOutcome.ALIVE
             }
             if (!force && lastSessionVerifiedAt > 0L && now - lastSessionVerifiedAt < minIntervalMs && (!cas || gzusCas.hasTgt())) {
-                return@withLock true
+                return@withLock GzusSessionOutcome.ALIVE
             }
             val refreshed = if (cas) {
                 activeRequest { gzusCas.refreshTickets(force = force) }.getOrElse { failed ->
@@ -921,15 +942,14 @@ class AppRepository internal constructor(
             if (refreshed) {
                 lastSessionVerifiedAt = clockMillis()
                 lastSilentReloginFailedAt = 0L
-                return@withLock true
+                return@withLock GzusSessionOutcome.ALIVE
             }
-            val relogged = trySilentReloginLocked(expected = expected, cas = cas, force = force)
-            if (relogged) {
+            val relogin = trySilentReloginLocked(expected = expected, cas = cas, force = force)
+            if (relogin == GzusSessionOutcome.ALIVE) {
                 lastSessionVerifiedAt = clockMillis()
                 lastSilentReloginFailedAt = 0L
-                return@withLock true
             }
-            false
+            relogin
         }
     }
 
@@ -937,15 +957,17 @@ class AppRepository internal constructor(
         expected: SessionStamp,
         cas: Boolean,
         force: Boolean,
-    ): Boolean {
+    ): GzusSessionOutcome {
         val snap = _state.value
-        if (!snap.sameSync(expected) || snap.settings.school() != School.Gzus) return false
-        val secret = secretStore.load() ?: return false
+        if (!snap.sameSync(expected) || snap.settings.school() != School.Gzus) {
+            return GzusSessionOutcome.FAILED
+        }
+        val secret = secretStore.load() ?: return GzusSessionOutcome.FAILED
         val currentId = snap.session.studentId.trim()
-        if (currentId.isNotBlank() && secret.first.trim() != currentId) return false
+        if (currentId.isNotBlank() && secret.first.trim() != currentId) return GzusSessionOutcome.FAILED
         val now = clockMillis()
         if (!force && lastSilentReloginFailedAt > 0L && now - lastSilentReloginFailedAt < 30_000L) {
-            return false
+            return GzusSessionOutcome.COOLDOWN_SKIPPED
         }
         return activeRequest {
             if (cas) {
@@ -955,7 +977,7 @@ class AppRepository internal constructor(
             }
             if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
             markLoggedIn(secret.first)
-            true
+            GzusSessionOutcome.ALIVE
         }.getOrElse { failed ->
             if (failed is JwxtNeedFirstLogin) {
                 secretStore.clear()
@@ -967,7 +989,7 @@ class AppRepository internal constructor(
             } else {
                 lastSilentReloginFailedAt = clockMillis()
             }
-            false
+            GzusSessionOutcome.FAILED
         }
     }
 
@@ -979,16 +1001,18 @@ class AppRepository internal constructor(
             (settings.school() == School.Custom && settings.customJwxt.normalizedKind() == "kingosoft")
     }
 
-    private suspend fun shouldExpireWholeSession(): Boolean {
-        val expected = stamp()
+    private suspend fun shouldExpireWholeSession(expected: SessionStamp): Boolean {
+        if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+        val snap = _state.value
+        if (snap.settings.school() != School.Gzus || !snap.settings.gzusUsesCas()) return false
         if (gzusCas.hasTgt()) return false
         val jwxtAlive = activeRequest { gzusCas.probeJwxtOrThrow() }.getOrElse { failed ->
             if (failed is JwxtNeedFirstLogin) throw failed
             if (isTransientNetwork(failed) || isServerUnavailable(failed)) throw failed
             false
         }
-        if (jwxtAlive) return false
         if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+        if (jwxtAlive) return false
         return true
     }
 
@@ -1018,7 +1042,7 @@ class AppRepository internal constructor(
         try {
             val snap = _state.value
             if (probe && snap.session.loggedIn && snap.settings.school() == School.Gzus && snap.settings.gzusUsesCas()) {
-                activeRequest { ensureGzusSession(force = false) }.onFailure { failed ->
+                activeRequest { ensureGzusSession(expected = expected, force = false) }.onFailure { failed ->
                     if (failed is JwxtNeedFirstLogin) throw failed
                 }
             }
@@ -1037,13 +1061,13 @@ class AppRepository internal constructor(
             val isCas = isGzus && _state.value.settings.gzusUsesCas()
             if (isGzus && isSessionLost(message)) {
                 val revived = activeRequest {
-                    ensureGzusSession(force = true, failedAt = attemptStartedAt)
+                    ensureGzusSession(expected = expected, force = true, failedAt = attemptStartedAt)
                 }.getOrElse { err ->
                     if (err is JwxtNeedFirstLogin || isTransientNetwork(err) || isServerUnavailable(err)) {
                         throw err
                     }
-                    false
-                }
+                    GzusSessionOutcome.FAILED
+                } == GzusSessionOutcome.ALIVE
                 checkCurrent()
                 if (revived) {
                     return try {
@@ -1060,7 +1084,8 @@ class AppRepository internal constructor(
                             throw again
                         }
                         if (isSessionLost(again.message.orEmpty())) {
-                            val expire = if (isCas) shouldExpireWholeSession() else true
+                            val expire = if (isCas) shouldExpireWholeSession(expected) else true
+                            checkCurrent()
                             if (expire) {
                                 markSessionExpired()
                                 error(SESSION_LOST_HINT)
@@ -1069,7 +1094,8 @@ class AppRepository internal constructor(
                         throw again
                     }
                 }
-                val expire = if (isCas) shouldExpireWholeSession() else true
+                val expire = if (isCas) shouldExpireWholeSession(expected) else true
+                checkCurrent()
                 if (expire) {
                     markSessionExpired()
                     error(SESSION_LOST_HINT)
@@ -1663,14 +1689,23 @@ internal suspend fun fetchTimetableForSync(
     val primaryResult = activeRequest { source.fetchTimetable(year, term) }
     var fetched = primaryResult.getOrNull()
     val primaryFailure = primaryResult.exceptionOrNull()
-    if (primaryFailure != null && (manualTerm || isSessionLost(primaryFailure.message.orEmpty()) || isTransientNetwork(primaryFailure))) {
+    if (primaryFailure != null && (
+            manualTerm ||
+                primaryFailure is JwxtNeedFirstLogin ||
+                isSessionLost(primaryFailure.message.orEmpty()) ||
+                isTransientNetwork(primaryFailure) ||
+                isServerUnavailable(primaryFailure)
+        )
+    ) {
         throw primaryFailure
     }
     var usedFallback = false
     if (!manualTerm && (fetched == null || (fetched.second.isEmpty() && fetched.third.isEmpty()))) {
         for ((fbYear, fbTerm) in fallbackSyncTerms(year, term, kingosoft, today)) {
             val candidate = activeRequest { source.fetchTimetable(fbYear, fbTerm) }
-                .onFailure { err -> if (isSessionLost(err.message.orEmpty())) throw err }
+                .onFailure { err ->
+                    if (err is JwxtNeedFirstLogin || isSessionLost(err.message.orEmpty())) throw err
+                }
                 .getOrNull()
             if (candidate != null && (candidate.second.isNotEmpty() || candidate.third.isNotEmpty())) {
                 fetched = candidate

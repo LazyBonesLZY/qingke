@@ -180,4 +180,55 @@ class GzusAuthProtocolTest {
         assertFalse(AppSettings(schoolId = School.Gzist.id).needsKeepAlive())
         assertFalse(AppSettings(schoolId = School.Custom.id).needsKeepAlive())
     }
+
+    @Test
+    fun lyuapCaptchaSolvesMinusAndThickEightWithoutCollision() {
+        // 构造合成灰度图：粗体「8」（仅剩 2 个 0 洞） - 「3」 =
+        val thickEight = "111111111111110111111111111111110111111111111111"
+        val digitThree = "111111111111000001001111001111000011110011111111"
+        val equalsBits = "111111111111111111000000000000000000111111111111"
+        val png = buildSyntheticGrayPng(
+            listOf(
+                SyntheticGlyph(bits = thickEight, width = 12, height = 16, yOffset = 4),
+                SyntheticGlyph(bits = "1".repeat(48), width = 12, height = 3, yOffset = 10), // 扁平减号
+                SyntheticGlyph(bits = digitThree, width = 12, height = 16, yOffset = 4),
+                SyntheticGlyph(bits = equalsBits, width = 12, height = 8, yOffset = 8),
+            ),
+        )
+        assertEquals("5", solveLyuapCaptchaGray(png))
+
+        // 若运算符槽位是一个方正全 1 块（非扁平横杠），不得误识别为减号
+        val bogusOp = buildSyntheticGrayPng(
+            listOf(
+                SyntheticGlyph(bits = thickEight, width = 12, height = 16, yOffset = 4),
+                SyntheticGlyph(bits = "1".repeat(48), width = 12, height = 12, yOffset = 6),
+                SyntheticGlyph(bits = digitThree, width = 12, height = 16, yOffset = 4),
+                SyntheticGlyph(bits = equalsBits, width = 12, height = 8, yOffset = 8),
+            ),
+        )
+        assertNull(solveLyuapCaptchaGray(bogusOp))
+    }
+
+    private data class SyntheticGlyph(val bits: String, val width: Int, val height: Int, val yOffset: Int)
+
+    private fun buildSyntheticGrayPng(glyphs: List<SyntheticGlyph>): GrayPng {
+        val gap = 4
+        val totalW = 4 + glyphs.sumOf { it.width + gap }
+        val totalH = 24
+        val pixels = IntArray(totalW * totalH) { 255 }
+        var xCursor = 4
+        for (g in glyphs) {
+            for (y in 0 until g.height) {
+                val gy = (y * 8 / g.height).coerceIn(0, 7)
+                for (x in 0 until g.width) {
+                    val gx = (x * 6 / g.width).coerceIn(0, 5)
+                    if (g.bits[gy * 6 + gx] == '1') {
+                        pixels[(g.yOffset + y) * totalW + (xCursor + x)] = 0
+                    }
+                }
+            }
+            xCursor += g.width + gap
+        }
+        return GrayPng(totalW, totalH, pixels)
+    }
 }

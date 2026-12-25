@@ -2,17 +2,21 @@ package cn.lazzyy.qingke.ui.adaptive
 
 import android.os.Build
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor as M3LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,8 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -31,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.GlasmioListPreference
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
@@ -47,6 +51,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.GlasmioTopBar
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 
 @Composable
@@ -117,22 +124,41 @@ actual fun TryNativeGlasmioActivityIndicator(
 ): Boolean {
     if (!useNativeGlasmio()) return false
     val transition = rememberInfiniteTransition(label = "glasmio-activity")
-    val rotation by transition.animateFloat(
+    val progress by transition.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
-        label = "glasmio-activity-rotation",
+        targetValue = 12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "glasmio-activity-spoke",
     )
+    val activeSpoke = progress.toInt() % 12
     val tint = if (color == Color.Unspecified) LocalGlassColors.current.secondaryContent else color
-    SfIcon(
-        systemName = "progress.indicator",
-        contentDescription = null,
+    Canvas(
         modifier = modifier
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
-            .graphicsLayer { rotationZ = rotation },
-        tint = tint,
-        size = size,
-    )
+            .size(size)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
+    ) {
+        val radius = this.size.minDimension / 2f
+        val innerR = radius * 0.48f
+        val outerR = radius * 0.92f
+        val stroke = (radius * 0.19f).coerceAtLeast(1.4f)
+        for (i in 0 until 12) {
+            val delta = (activeSpoke - i + 12) % 12
+            val alpha = (1f - delta * 0.072f).coerceIn(0.18f, 1f)
+            val rad = (i * 30.0 - 90.0) * PI / 180.0
+            val c = cos(rad).toFloat()
+            val s = sin(rad).toFloat()
+            drawLine(
+                color = tint.copy(alpha = alpha),
+                start = Offset(center.x + innerR * c, center.y + innerR * s),
+                end = Offset(center.x + outerR * c, center.y + outerR * s),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
     return true
 }
 
@@ -252,7 +278,12 @@ actual fun TryNativeGlasmioPreferenceRow(
                         ) {
                             endActions()
                         }
-                        SfIcon("chevron.forward", null, size = 16.dp, tint = colors.tertiaryContent, mirrored = true)
+                        Icon(
+                            imageVector = GlasmioVectors.ChevronForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = colors.tertiaryContent,
+                        )
                     }
                 }
             }
@@ -269,7 +300,14 @@ actual fun TryNativeGlasmioPreferenceRow(
                 }
             }
             onClick != null -> {
-                { SfIcon("chevron.forward", null, size = 16.dp, tint = colors.tertiaryContent, mirrored = true) }
+                {
+                    Icon(
+                        imageVector = GlasmioVectors.ChevronForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = colors.tertiaryContent,
+                    )
+                }
             }
             else -> null
         },
@@ -429,7 +467,12 @@ actual fun TryNativeGlasmioTopBar(
         navigation = if (onBack != null) {
             {
                 GlasmioIconButton(onClick = onBack) {
-                    SfIcon("chevron.backward", contentDescription = "返回", size = 19.dp, mirrored = true)
+                    Icon(
+                        imageVector = GlasmioVectors.ChevronBackward,
+                        contentDescription = "返回",
+                        modifier = Modifier.size(19.dp),
+                        tint = colors.content,
+                    )
                 }
             }
         } else {

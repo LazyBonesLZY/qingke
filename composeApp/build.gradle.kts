@@ -65,7 +65,6 @@ kotlin {
                 implementation(libs.miuix.squircle)
                 implementation(libs.miuix.core)
                 implementation(libs.miuix.glass)
-                implementation(libs.miuix.nav)
                 implementation(libs.ktor.client.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.coroutines.core)
@@ -87,9 +86,6 @@ kotlin {
                 implementation(libs.glasmio.icons)
                 implementation(libs.glasmio.ui)
                 implementation(libs.glasmio.preference)
-                implementation(libs.glasmio.scaffold.get().toString()) {
-                    exclude(group = "top.yukonga.miuix.kmp")
-                }
             }
         }
         val desktopMain by getting {

@@ -57,6 +57,26 @@ android {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
+    androidResources {
+        // 排除 glasmio-icons 内置的 72 MiB SF Symbols 离线分片（assets/glasmio/sfcompose/*）；
+        // 运行时所有 Glasmio 图标已由 QingkeGlasmioIconResolver 与内联矢量直接提供，零磁盘 IO、零崩溃。
+        ignoreAssetsPatterns += listOf(
+            "!.svn",
+            "!.git",
+            "!.ds_store",
+            "!*.scc",
+            ".*",
+            "<dir>_*",
+            "!CVS",
+            "!thumbs.db",
+            "!picasa.ini",
+            "!*~",
+            "<dir>sfcompose",
+            "!*.sfc",
+        )
+        // 裁剪 AndroidX/Compose 附带的 80+ 未使用语言字符串，仅保留中文与英文。
+        localeFilters += listOf("zh-rCN", "zh-rHK", "zh-rTW", "en")
+    }
     packaging {
         // 提取 native 库再装：老设备/第三方安装器对 extractNativeLibs=false 支持参差不齐。
         jniLibs {
@@ -64,10 +84,17 @@ android {
         }
         resources {
             excludes += setOf(
+                "META-INF/LICENSE",
                 "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
                 "META-INF/NOTICE.txt",
                 "META-INF/AL2.0",
                 "META-INF/LGPL2.1",
+                "META-INF/*.version",
+                "META-INF/glasmio/**",
+                "META-INF/Glasmio-Capture-*",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/org/jetbrains/**/LICENSE.txt",
                 "DebugProbesKt.bin",
             )
         }

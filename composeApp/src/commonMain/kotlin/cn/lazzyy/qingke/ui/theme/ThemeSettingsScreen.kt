@@ -101,7 +101,6 @@ import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.courseCardSurface
 import cn.lazzyy.qingke.ui.components.parseCourseHexColor
-import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -273,7 +272,7 @@ fun ThemeSettingsScreen(
                 )
                 QingkeSwitchPreference(
                     title = "悬浮底栏",
-                    summary = if (settings.floatingBottomBar) "悬浮胶囊" else "贴底常驻",
+                    summary = if (settings.floatingBottomBar) "悬浮胶囊，下滑自动收起为紧凑胶囊" else "贴底常驻",
                     checked = settings.floatingBottomBar,
                     onCheckedChange = { v -> onUpdate { it.copy(floatingBottomBar = v) } },
                 )
@@ -364,6 +363,7 @@ fun ThemeSettingsScreen(
                         selected = settings.resolvedCourseCardStyle(),
                         blurEnabled = settings.blurEnabled,
                         uiMode = uiMode,
+                        miuixVariant = miuixVariant,
                         onSelect = { style -> onUpdate { it.copy(courseCardStyle = style) } },
                     )
                 }
@@ -643,12 +643,23 @@ private fun UiStylePreviewTile(
                         radius = 2.8.dp.toPx(),
                         center = Offset(swX + swW - 4.dp.toPx(), 12.dp.toPx()),
                     )
-                    // 底部悬浮液态胶囊
+                    // 底部悬浮中性液态玻璃胶囊 + 无色折射选区 + 主色点缀
                     drawRoundRect(
-                        color = styleAccent.copy(alpha = 0.28f),
-                        topLeft = Offset(size.width * 0.18f, 26.dp.toPx()),
-                        size = Size(size.width * 0.64f, 6.dp.toPx()),
-                        cornerRadius = CornerRadius(3.dp.toPx()),
+                        color = cardFill,
+                        topLeft = Offset(size.width * 0.14f, 25.5.dp.toPx()),
+                        size = Size(size.width * 0.72f, 6.5.dp.toPx()),
+                        cornerRadius = CornerRadius(3.25.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.10f),
+                        topLeft = Offset(size.width * 0.17f, 26.5.dp.toPx()),
+                        size = Size(size.width * 0.24f, 4.5.dp.toPx()),
+                        cornerRadius = CornerRadius(2.25.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = styleAccent,
+                        radius = 1.4.dp.toPx(),
+                        center = Offset(size.width * 0.29f, 28.75.dp.toPx()),
                     )
                 }
                 QingkeUiMode.Fluent -> {
@@ -717,10 +728,21 @@ private fun UiStylePreviewTile(
                         cornerRadius = CornerRadius(6.5.dp.toPx()),
                     )
                     drawRoundRect(
-                        color = styleAccent,
+                        color = cardFill,
                         topLeft = Offset(size.width * 0.14f, 25.5.dp.toPx()),
                         size = Size(size.width * 0.72f, 6.dp.toPx()),
                         cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = if (dark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f),
+                        topLeft = Offset(size.width * 0.17f, 26.5.dp.toPx()),
+                        size = Size(size.width * 0.22f, 4.dp.toPx()),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = styleAccent,
+                        radius = 1.3.dp.toPx(),
+                        center = Offset(size.width * 0.28f, 28.5.dp.toPx()),
                     )
                 }
             }
@@ -770,7 +792,7 @@ private fun CustomizeTabsSheet(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .animateContentSize(QingkeMotion.sizeSpring()),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
@@ -949,9 +971,12 @@ private fun CourseTintPreview(settings: AppSettings) {
     val uiMode = settings.activeUiMode()
     val backdrop = MiuixTheme.colorScheme.surfaceContainer
     val previewShape = remember(settings.courseCornerRadius, uiMode) {
+        val base = settings.resolvedCourseCornerRadius()
         val r = when (uiMode) {
             QingkeUiMode.Fluent -> 4.dp
-            else -> (settings.resolvedCourseCornerRadius() + 2f).coerceAtMost(14f).dp
+            QingkeUiMode.Material -> 12.dp
+            QingkeUiMode.Glasmio -> (base + 5f).coerceIn(12f, 16f).dp
+            QingkeUiMode.Miuix -> (base + 2f).coerceAtMost(14f).dp
         }
         Radius.squircle(r)
     }
@@ -1006,10 +1031,11 @@ private fun CourseCardStyleSelector(
     selected: String,
     blurEnabled: Boolean,
     uiMode: QingkeUiMode,
+    miuixVariant: MiuixVisualVariant,
     onSelect: (String) -> Unit,
 ) {
     val selectedIndex = CourseStyleChoices.indexOfFirst { it.id == selected }.coerceAtLeast(0)
-    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current ?: rememberQingkeBackdrop()
+    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
     val customBg = LocalQingkeCustomBackground.current
     Column(
         modifier = Modifier
@@ -1033,8 +1059,16 @@ private fun CourseCardStyleSelector(
         val helperText = when {
             selected != COURSE_STYLE_SOLID && !blurEnabled ->
                 "液态玻璃模糊已关闭，开启后显示完整材质"
-            selected != COURSE_STYLE_SOLID && uiMode == QingkeUiMode.Material && !customBg ->
+            selected == COURSE_STYLE_SOLID ->
+                CourseStyleChoices[selectedIndex].summary
+            uiMode == QingkeUiMode.Material && !customBg ->
                 "Material 风格在纯色背景下采用 Tonal 动态色阶，开启壁纸后自动呈现透光磨砂"
+            uiMode == QingkeUiMode.Glasmio && selected == COURSE_STYLE_SOFT_GLASS ->
+                "iOS 26/27 液态玻璃通透质感与顶部镜面高光，壁纸下自然透色"
+            uiMode == QingkeUiMode.Fluent && selected == COURSE_STYLE_SOFT_GLASS ->
+                "Windows 11 Acrylic 亚克力通透层与 1dp 竖向微光描边"
+            uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 && selected == COURSE_STYLE_SOFT_GLASS ->
+                "HyperOS 3 柔和磨砂卡片与清爽课程色块，无 OS4 折射边光"
             else -> CourseStyleChoices[selectedIndex].summary
         }
         Text(
@@ -1136,7 +1170,7 @@ private fun ChoiceDialog(
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 360.dp)
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
         ) {
             content()

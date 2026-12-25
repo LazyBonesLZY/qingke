@@ -59,6 +59,7 @@ import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.QingkeSideRail
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import cn.lazzyy.qingke.ui.components.rememberQingkeBottomBarScrollState
 import cn.lazzyy.qingke.ui.grades.GradesScreen
 import cn.lazzyy.qingke.ui.mine.LiveSettingsScreen
 import cn.lazzyy.qingke.ui.mine.MineScreen
@@ -331,6 +332,121 @@ class FourUiStylesRenderTest {
         assertNotEquals(themeScreenHashes["glasmio"], themeScreenHashes["fluent"])
         assertNotEquals(themeScreenHashes["fluent"], themeScreenHashes["material"])
         assertNotEquals(themeScreenHashes["material"], themeScreenHashes["miuix-os4"])
+    }
+
+    @Test
+    fun rendersExpandedAndCompactBottomBarAcrossAllFourStylesAndThemes() = onUiThread {
+        for (spec in allStyles) {
+            for (theme in listOf(THEME_LIGHT, THEME_DARK)) {
+                val snap = sampleSnapshot(themeMode = theme, uiMode = spec.uiMode, miuixStyle = spec.miuixStyle)
+                val expandedBytes = renderFrame("bar-expanded-${spec.id}-$theme", snap, width = 412, height = 900) {
+                    val pageBackdrop = rememberQingkeBackdrop()
+                    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                        ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                    val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
+                    val scrollState = rememberQingkeBottomBarScrollState(initialCompact = false)
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                            TodayScreen(
+                                snapshot = snap,
+                                nav = QingkeNavigator(TabDest.Today),
+                                contentPadding = PaddingValues(bottom = 96.dp),
+                                onSync = {},
+                            )
+                        }
+                        Box(Modifier.align(Alignment.BottomCenter)) {
+                            QingkeBottomBar(
+                                selected = TabDest.Today,
+                                backdrop = combinedBackdrop,
+                                floating = true,
+                                blurEnabled = true,
+                                scrollState = scrollState,
+                                onSelect = {},
+                            )
+                        }
+                    }
+                }
+                val compactBytes = renderFrame("bar-compact-${spec.id}-$theme", snap, width = 412, height = 900) {
+                    val pageBackdrop = rememberQingkeBackdrop()
+                    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                        ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                    val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
+                    val scrollState = rememberQingkeBottomBarScrollState(initialCompact = true)
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                            TodayScreen(
+                                snapshot = snap,
+                                nav = QingkeNavigator(TabDest.Today),
+                                contentPadding = PaddingValues(bottom = 96.dp),
+                                onSync = {},
+                            )
+                        }
+                        Box(Modifier.align(Alignment.BottomCenter)) {
+                            QingkeBottomBar(
+                                selected = TabDest.Today,
+                                backdrop = combinedBackdrop,
+                                floating = true,
+                                blurEnabled = true,
+                                scrollState = scrollState,
+                                onSelect = {},
+                            )
+                        }
+                    }
+                }
+                assertNotEquals(
+                    expandedBytes.contentHashCode(),
+                    compactBytes.contentHashCode(),
+                    "${spec.id}-$theme 展开态与缩小态底栏渲染必须明显不同",
+                )
+            }
+
+            // 高反差深色壁纸下的展开态与缩小态对比渲染
+            val wallpaperSnap = sampleSnapshot(themeMode = THEME_DARK, uiMode = spec.uiMode, miuixStyle = spec.miuixStyle).let { base ->
+                base.copy(
+                    settings = base.settings.copy(
+                        backgroundMode = BACKGROUND_CUSTOM,
+                        wallpaperBlur = 0f,
+                        wallpaperDim = 0.08f,
+                        courseCardStyle = COURSE_STYLE_SOFT_GLASS,
+                    ),
+                )
+            }
+            for ((stateName, isCompact) in listOf("expanded" to false, "compact" to true)) {
+                renderFrame(
+                    name = "bar-wallpaper-$stateName-${spec.id}-dark",
+                    snapshot = wallpaperSnap,
+                    width = 412,
+                    height = 900,
+                    backgroundImage = sampleStyleWallpaper(dark = true),
+                ) {
+                    val pageBackdrop = rememberQingkeBackdrop()
+                    val surfaceBackdrop = LocalQingkeSurfaceBackdrop.current
+                        ?: rememberSolidColorBackdrop(LocalQingkeOpaqueSurface.current)
+                    val combinedBackdrop = rememberCombinedBackdrop(surfaceBackdrop, pageBackdrop)
+                    val scrollState = rememberQingkeBottomBarScrollState(initialCompact = isCompact)
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().qingkeLayer(pageBackdrop)) {
+                            TodayScreen(
+                                snapshot = wallpaperSnap,
+                                nav = QingkeNavigator(TabDest.Today),
+                                contentPadding = PaddingValues(bottom = 96.dp),
+                                onSync = {},
+                            )
+                        }
+                        Box(Modifier.align(Alignment.BottomCenter)) {
+                            QingkeBottomBar(
+                                selected = TabDest.Today,
+                                backdrop = combinedBackdrop,
+                                floating = true,
+                                blurEnabled = true,
+                                scrollState = scrollState,
+                                onSelect = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test

@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,6 +55,7 @@ import cn.lazzyy.qingke.data.CoursePickOffer
 import cn.lazzyy.qingke.data.CoursePickScope
 import cn.lazzyy.qingke.data.CoursePickSection
 import cn.lazzyy.qingke.data.ScheduleShift
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
 import cn.lazzyy.qingke.data.DRIVE_UPDATE_URL
 import cn.lazzyy.qingke.data.FreeRoom
 import cn.lazzyy.qingke.data.LeaveForm
@@ -93,9 +95,11 @@ import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.nav.Transition
 import cn.lazzyy.qingke.nav.resolvedDefaultTab
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
+import cn.lazzyy.qingke.ui.adaptive.GlasmioBottomBarBackdropHost
 import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
 import cn.lazzyy.qingke.ui.adaptive.QingkeTopBar
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.isNativeGlasmioBottomBarSupported
 import cn.lazzyy.qingke.ui.components.LocalQingkeCardBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeFloatingBar
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
@@ -103,10 +107,12 @@ import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
+import cn.lazzyy.qingke.ui.components.QingkeBottomBarScrollState
 import cn.lazzyy.qingke.ui.components.QingkePullRefresh
 import cn.lazzyy.qingke.ui.components.QingkeSideRail
 import cn.lazzyy.qingke.ui.components.QingkeWideFrame
 import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import cn.lazzyy.qingke.ui.components.rememberQingkeBottomBarScrollState
 import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
 import cn.lazzyy.qingke.ui.components.qingkeLayer
 import cn.lazzyy.qingke.ui.blur.rememberCombinedBackdrop
@@ -143,6 +149,7 @@ import kotlinx.datetime.Clock
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 @Composable
 fun App() {
@@ -175,6 +182,8 @@ fun App() {
         val scope = rememberCoroutineScope()
         val requests = remember(scope) { LatestRequests(scope) }
         val tabStates = rememberSaveableStateHolder()
+        val overlayStates = rememberSaveableStateHolder()
+        var suppressNextAutoLoginEffect by remember { mutableStateOf(false) }
         var noticeLoading by remember { mutableStateOf(emptySet<String>()) }
         var calendarDay by remember { mutableStateOf(nowDateTime().date) }
         LaunchedEffect(Unit) {
@@ -320,6 +329,15 @@ fun App() {
         }
 
         LaunchedEffect(snapshot.session.loggedIn) {
+            if (!snapshot.session.loggedIn) {
+                sessionResumeTick = 0
+                return@LaunchedEffect
+            }
+            // 手动 loginAndSync 已完成登录与全量同步，跳过此次并发 checkSession + 二次 sync 竞态。
+            if (suppressNextAutoLoginEffect) {
+                suppressNextAutoLoginEffect = false
+                return@LaunchedEffect
+            }
             if (snapshot.session.loggedIn) {
                 activeRequest { repo.checkSession() }
                     .onFailure { failed ->
@@ -495,7 +513,25 @@ fun App() {
                 LocalQingkeWide provides wide,
                 LocalQingkeFloatingBar provides snapshot.settings.floatingBottomBar,
             ) {
-            val onSelectTab: (TabDest) -> Unit = remember(nav) { { nav.goTab(it) } }
+            val barScrollState = rememberQingkeBottomBarScrollState()
+            val barAutoCompactEnabled = !wide && snapshot.settings.floatingBottomBar && !nav.canPop
+            SideEffect {
+                barScrollState.enabled = barAutoCompactEnabled
+            }
+            LaunchedEffect(wide, snapshot.settings.floatingBottomBar) {
+                if (wide || !snapshot.settings.floatingBottomBar) {
+                    barScrollState.expand()
+                }
+            }
+            LaunchedEffect(nav.tab) {
+                barScrollState.onTabChanged()
+            }
+            val onSelectTab: (TabDest) -> Unit = remember(nav, barScrollState) {
+                {
+                    barScrollState.expand()
+                    nav.goTab(it)
+                }
+            }
             Row(Modifier.fillMaxSize()) {
             if (wide) {
                 SideRailSlot(
@@ -510,17 +546,45 @@ fun App() {
                     .weight(1f)
                     .fillMaxHeight(),
             ) {
-        // 仅在「悬浮底栏 + 开启模糊 + 非 Material 风格」时对主内容挂载实时 pageBackdrop 采样，
-        // Material 底栏不消费实时玻璃背景，经典纯色或贴底模式下也完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
-        val needsLivePageBackdrop = LocalQingkeBlurEnabled.current &&
+        val useGlasmioNativeBarBackdrop = isNativeGlasmioBottomBarSupported() &&
+            LocalQingkeUiMode.current == QingkeUiMode.Glasmio &&
+            LocalQingkeBlurEnabled.current &&
             !wide &&
             snapshot.settings.floatingBottomBar &&
-            LocalQingkeUiMode.current != QingkeUiMode.Material
+            LocalQingkeCardStyle.current != COURSE_STYLE_SOLID
+        LaunchedEffect(nav.current) {
+            if (nav.current !is Route.CoursePick && pickScopes.isNotEmpty()) {
+                requests.cancel("pickScopes")
+                requests.cancel("pickSearch")
+                requests.cancel("pickMore")
+                requests.cancel("pickSections")
+                pickScopes = emptyList()
+                pickOffers = emptyList()
+                pickSections = emptyList()
+                pickChosen = emptyList()
+                pickScopesBusy = false
+                pickSearchBusy = false
+                pickMoreBusy = false
+                pickHasMore = false
+                pickPageOffset = 0
+                pickSectionsBusy = false
+            }
+        }
+
+        // 仅在「悬浮底栏 + 开启模糊 + 支持 RuntimeShader + 非 Material 且非 Glasmio 原生管线」时挂载 Miuix pageBackdrop 采样，
+        // API 26-32 无 shader 消费端时完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
+        val needsLivePageBackdrop = LocalQingkeBlurEnabled.current &&
+            isRuntimeShaderSupported() &&
+            !wide &&
+            snapshot.settings.floatingBottomBar &&
+            LocalQingkeUiMode.current != QingkeUiMode.Material &&
+            !useGlasmioNativeBarBackdrop
         val activeBarBackdrop = if (needsLivePageBackdrop) combinedBarBackdrop else rootSurfaceBackdrop
         OccludableMainLayer(
             nav = nav,
             stackProgress = stackProgress,
         ) {
+        GlasmioBottomBarBackdropHost(enabled = useGlasmioNativeBarBackdrop) { glasmioSourceMod ->
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -534,6 +598,7 @@ fun App() {
                             blurEnabled = LocalQingkeBlurEnabled.current,
                             tabs = visibleTabs,
                             showLabels = snapshot.settings.bottomBarShowLabels,
+                            scrollState = barScrollState,
                             onSelect = onSelectTab,
                         )
                     }
@@ -548,6 +613,8 @@ fun App() {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .nestedScroll(barScrollState.nestedScrollConnection)
+                    .then(glasmioSourceMod)
                     .then(
                         if (needsLivePageBackdrop) {
                             Modifier.qingkeLayer(pageBackdrop)
@@ -677,8 +744,14 @@ fun App() {
                                     return@MineScreen
                                 }
                                 loginError = null
+                                suppressNextAutoLoginEffect = true
                                 runJob(login = true, action = "登录") {
-                                    repo.loginAndSync(id, pwd, code, captcha?.id.orEmpty())
+                                    try {
+                                        repo.loginAndSync(id, pwd, code, captcha?.id.orEmpty())
+                                    } catch (e: Throwable) {
+                                        suppressNextAutoLoginEffect = false
+                                        throw e
+                                    }
                                     firstLogin = false
                                     val after = repo.state.value
                                     val syncedLabel = formatSyncTermLabel(after.settings.yearCode, after.settings.termCode)
@@ -879,6 +952,7 @@ fun App() {
             }
         }
         }
+        }
             // 将二级页栈的 nav.canPop / heldRoute / overlay 读取隔离开，推入或退回二级页绝不触发主 Tab 重组。
             OverlayStackLayer(
                 nav = nav,
@@ -904,14 +978,16 @@ fun App() {
                         },
                         label = "qingke-stack",
                     ) { current ->
+                        overlayStates.SaveableStateProvider(current.toString()) {
                         when (current) {
                             is Route.Tab -> {}
                             is Route.Course -> {
                                 val school = rememberResolvedSchool(snapshot)
+                                val courseDetail = remember(current.courseId, snapshot.slots, snapshot.settings.customSlots, snapshot.grades) {
+                                    resolveCourseDetail(snapshot, current.courseId)
+                                }
                                 CourseDetailScreen(
-                                    detail = remember(current.courseId, snapshot.slots, snapshot.settings.customSlots, snapshot.grades) {
-                                        resolveCourseDetail(snapshot, current.courseId)
-                                    },
+                                    detail = courseDetail,
                                     contentPadding = padding,
                                     hasClock = school.hasPeriodClock,
                                     settings = snapshot.settings,
@@ -925,7 +1001,12 @@ fun App() {
                                     onSaveColor = { courseKey, hex ->
                                         repo.updateSettings { settings ->
                                             val map = settings.courseColors.toMutableMap()
-                                            if (hex.isBlank()) map.remove(courseKey) else map[courseKey] = hex.trim()
+                                            if (hex.isBlank()) {
+                                                map.remove(courseKey)
+                                                courseDetail?.courseName?.takeIf { it.isNotBlank() }?.let { map.remove(it) }
+                                            } else {
+                                                map[courseKey] = hex.trim()
+                                            }
                                             settings.copy(courseColors = map)
                                         }
                                         toast(if (hex.isBlank()) "已恢复自动配色" else "已更新课程颜色")
@@ -933,7 +1014,12 @@ fun App() {
                                     onSaveNote = { courseKey, note ->
                                         repo.updateSettings { settings ->
                                             val map = settings.courseNotes.toMutableMap()
-                                            if (note.isBlank()) map.remove(courseKey) else map[courseKey] = note.trim()
+                                            if (note.isBlank()) {
+                                                map.remove(courseKey)
+                                                courseDetail?.courseName?.takeIf { it.isNotBlank() }?.let { map.remove(it) }
+                                            } else {
+                                                map[courseKey] = note.trim()
+                                            }
                                             settings.copy(courseNotes = map)
                                         }
                                         toast(if (note.isBlank()) "已清空课程备注" else "已保存课程备注")
@@ -1187,12 +1273,22 @@ fun App() {
                                 sectionsBusy = pickSectionsBusy,
                                 error = pickError,
                                 onLoadScopes = {
+                                    requests.cancel("pickSearch")
+                                    requests.cancel("pickMore")
+                                    requests.cancel("pickSections")
+                                    pickSearchBusy = false
+                                    pickMoreBusy = false
+                                    pickHasMore = false
+                                    pickPageOffset = 0
+                                    pickSectionsBusy = false
                                     requests.launch("pickScopes") {
                                         pickScopesBusy = true
                                         pickError = null
                                         activeRequest { repo.loadCoursePickScopes() }
                                             .onSuccess { list ->
                                                 pickScopes = list
+                                                pickOffers = emptyList()
+                                                pickSections = emptyList()
                                                 pickChosen = emptyList()
                                             }
                                             .onFailure { pickError = it.friendlyNetworkMessage() }
@@ -1368,6 +1464,7 @@ fun App() {
                                 contentPadding = padding,
                             )
                         }
+                        }
                     }
                     }
             }
@@ -1458,6 +1555,7 @@ private fun BottomBarSlot(
     blurEnabled: Boolean,
     tabs: List<TabDest>,
     showLabels: Boolean,
+    scrollState: QingkeBottomBarScrollState,
     onSelect: (TabDest) -> Unit,
 ) {
     QingkeBottomBar(
@@ -1467,6 +1565,7 @@ private fun BottomBarSlot(
         blurEnabled = blurEnabled,
         tabs = tabs,
         showLabels = showLabels,
+        scrollState = scrollState,
         onSelect = onSelect,
     )
 }
@@ -1538,7 +1637,10 @@ internal fun OverlayStackLayer(
     val settled by remember(stackProgress, nav) {
         derivedStateOf { nav.canPop && stackProgress.value >= 0.999f }
     }
-    val needsOverlayContentLayer = settled && surface != null && LocalQingkeBlurEnabled.current
+    val needsOverlayContentLayer = settled &&
+        surface != null &&
+        LocalQingkeBlurEnabled.current &&
+        isRuntimeShaderSupported()
     val overlayContentBackdrop = if (needsOverlayContentLayer) rememberQingkeBackdrop() else null
     val activeOverlayBackdrop = if (overlayContentBackdrop != null && surface != null) {
         rememberCombinedBackdrop(surface, overlayContentBackdrop)
@@ -1557,7 +1659,7 @@ internal fun OverlayStackLayer(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.navigationBars),
-                snackbarHost = { SnackbarHost(state = snackbar) },
+                snackbarHost = { if (nav.canPop) SnackbarHost(state = snackbar) },
                 topBar = {
                     QingkeTopBar(
                         title = routeTitle(overlay),

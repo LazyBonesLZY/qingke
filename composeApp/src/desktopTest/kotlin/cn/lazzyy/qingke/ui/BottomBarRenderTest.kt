@@ -3,8 +3,15 @@
 package cn.lazzyy.qingke.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -14,22 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import cn.lazzyy.qingke.QingkeTheme
-import cn.lazzyy.qingke.data.AppSettings
-import cn.lazzyy.qingke.nav.TabDest
-import cn.lazzyy.qingke.nav.resolvedVisibleTabs
-import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
-import cn.lazzyy.qingke.ui.components.QingkeBottomBar
-import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
-import cn.lazzyy.qingke.ui.components.qingkeLayer
-import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.QingkeTheme
+import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.MIUIX_STYLE_OS3
@@ -40,13 +41,25 @@ import cn.lazzyy.qingke.data.UI_MODE_FLUENT
 import cn.lazzyy.qingke.data.UI_MODE_GLASMIO
 import cn.lazzyy.qingke.data.UI_MODE_MATERIAL
 import cn.lazzyy.qingke.data.UI_MODE_MIUIX
+import cn.lazzyy.qingke.nav.TabDest
+import cn.lazzyy.qingke.nav.resolvedVisibleTabs
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.QingkeBottomBar
+import cn.lazzyy.qingke.ui.components.QingkeBottomBarScrollState
+import cn.lazzyy.qingke.ui.components.qingkeLayer
+import cn.lazzyy.qingke.ui.components.rememberQingkeBackdrop
+import cn.lazzyy.qingke.ui.components.rememberQingkeBottomBarScrollState
+import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -143,6 +156,159 @@ class BottomBarRenderTest {
             settings = AppSettings(themeMode = THEME_LIGHT, uiMode = UI_MODE_GLASMIO),
         )
         assertTrue(glasmioFallback.width == 400 && glasmioFallback.height == 800)
+    }
+
+    @Test
+    fun glasmioAndMiuixOs4IndicatorsStayNeutralNonBlue() = onUiThread {
+        // 核验 Glasmio 与 MIUIX OS4 选中滑块均为中性低透明液态玻璃/灰白气泡，绝非蓝色色块
+        val checks = listOf(
+            "glasmio-light" to AppSettings(themeMode = THEME_LIGHT, uiMode = UI_MODE_GLASMIO),
+            "glasmio-dark" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_GLASMIO),
+            "miuix-os4-light" to AppSettings(themeMode = THEME_LIGHT, uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS4),
+            "miuix-os4-dark" to AppSettings(themeMode = THEME_DARK, uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS4),
+        )
+        for ((id, cfg) in checks) {
+            val bg = if (cfg.themeMode == THEME_DARK) Color(0xFF141416) else Color(0xFFF2F2F7)
+            val img = renderSnapshot(bg, "neutral-indicator-$id", settings = cfg)
+            // 第一个 Tab（首页）选中胶囊内靠近左边缘、避开图标与文字的采样点
+            val px = img.getRGB(26, 735)
+            val r = (px shr 16) and 255
+            val g = (px shr 8) and 255
+            val b = px and 255
+            assertTrue(
+                abs(r - b) < 32 && abs(g - b) < 32,
+                "$id 选中指示器不应被染成蓝色厚重色块: rgb=($r,$g,$b)",
+            )
+        }
+    }
+
+    @Test
+    fun scrollDownCompactsBottomBarAndTapOrScrollUpExpands() = onUiThread {
+        val selected = mutableStateOf(TabDest.Today)
+        var capturedState: QingkeBottomBarScrollState? = null
+        val scene = ImageComposeScene(width = 400, height = 800, density = Density(1f)) {
+            val backdrop = rememberQingkeBackdrop()
+            val scrollState = rememberQingkeBottomBarScrollState()
+            capturedState = scrollState
+            QingkeTheme(settings = AppSettings(themeMode = THEME_LIGHT, uiMode = UI_MODE_GLASMIO)) {
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(scrollState.nestedScrollConnection)
+                            .qingkeLayer(backdrop),
+                        contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp),
+                    ) {
+                        items(40, key = { it }) { idx ->
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .height(54.dp)
+                                    .background(if (idx % 2 == 0) Color.White else Color(0xFFE9EEF7)),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text("课程卡片 #$idx", modifier = Modifier.padding(horizontal = 16.dp))
+                            }
+                        }
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        QingkeBottomBar(
+                            selected = selected.value,
+                            backdrop = backdrop,
+                            floating = true,
+                            blurEnabled = true,
+                            scrollState = scrollState,
+                            onSelect = { selected.value = it },
+                        )
+                    }
+                }
+            }
+        }
+        try {
+            var nowMs = 0L
+            fun pump(frames: Int = 24) {
+                repeat(frames) {
+                    nowMs += 16L
+                    scene.render(nowMs * 1_000_000L).close()
+                }
+            }
+            fun verticalDrag(startY: Float, endY: Float, steps: Int = 10, holdBeforeReleaseMs: Long = 0L) {
+                nowMs += 30L
+                scene.sendPointerEvent(PointerEventType.Press, Offset(200f, startY), timeMillis = nowMs, type = PointerType.Touch)
+                scene.render(nowMs * 1_000_000L).close()
+                for (i in 1..steps) {
+                    nowMs += 16L
+                    val y = startY + (endY - startY) * (i.toFloat() / steps)
+                    scene.sendPointerEvent(PointerEventType.Move, Offset(200f, y), timeMillis = nowMs, type = PointerType.Touch)
+                    scene.render(nowMs * 1_000_000L).close()
+                }
+                if (holdBeforeReleaseMs > 0L) {
+                    nowMs += holdBeforeReleaseMs
+                    scene.sendPointerEvent(PointerEventType.Move, Offset(200f, endY), timeMillis = nowMs, type = PointerType.Touch)
+                    scene.render(nowMs * 1_000_000L).close()
+                }
+                nowMs += 16L
+                scene.sendPointerEvent(PointerEventType.Release, Offset(200f, endY), timeMillis = nowMs, type = PointerType.Touch)
+                pump(32)
+            }
+            fun findByContentDesc(substr: String): SemanticsNode? {
+                fun walk(node: SemanticsNode): SemanticsNode? {
+                    val desc = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("").orEmpty()
+                    if (desc.contains(substr)) return node
+                    for (child in node.children) {
+                        walk(child)?.let { return it }
+                    }
+                    return null
+                }
+                return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.unmergedRootSemanticsNode) }
+            }
+
+            pump(16)
+            val state = requireNotNull(capturedState)
+            assertFalse(state.isCompact, "初始底栏应处于展开态")
+            assertTrue(state.compactProgress.value < 0.05f, "初始 compactProgress 应接近 0")
+
+            // 0. 轻慢短距离（< 64dp、无惯性甩滑）试探下滑后松手 -> 保持展开态并回弹（不误触缩小）
+            verticalDrag(startY = 500f, endY = 472f, steps = 6, holdBeforeReleaseMs = 150L)
+            assertFalse(state.isCompact, "滑动距离不足 64dp 时不应误触发底栏缩小")
+            assertTrue(state.scrollHintProgress.value < 0.05f, "松手后预告微缩应平滑回弹归零")
+
+            // 1. 向下滚动超过 64dp -> 底栏自动弹簧缩成紧凑悬浮胶囊
+            verticalDrag(startY = 560f, endY = 260f, steps = 12)
+            assertTrue(state.isCompact, "列表向下滚动超过 64dp 后底栏应自动缩小")
+            assertTrue(state.compactProgress.value > 0.90f, "紧凑态进度应平滑收拢至接近 1: ${state.compactProgress.value}")
+
+            // 截图记录缩小态
+            var compactBytes = ByteArray(0)
+            nowMs += 16L
+            scene.render(nowMs * 1_000_000L).use { compactBytes = it.encodeToData()!!.bytes }
+            val compactOut = File("build/ui-preview/bar-scroll-compact-glasmio.png")
+            compactOut.parentFile.mkdirs()
+            compactOut.writeBytes(compactBytes)
+            assertTrue(compactOut.length() > 1_000)
+
+            // 2. 点击缩小态紧凑胶囊 -> 立即弹簧展开
+            val expandBtn = requireNotNull(findByContentDesc("展开导航栏")) { "缩小态应暴露可点击的展开按钮语义节点" }
+            val center = expandBtn.boundsInRoot.center
+            nowMs += 30L
+            scene.sendPointerEvent(PointerEventType.Press, center, timeMillis = nowMs)
+            scene.render(nowMs * 1_000_000L).close()
+            nowMs += 30L
+            scene.sendPointerEvent(PointerEventType.Release, center, timeMillis = nowMs)
+            pump(36)
+            assertFalse(state.isCompact, "点击缩小态胶囊后应立刻展开")
+            assertTrue(state.compactProgress.value < 0.10f, "展开后 compactProgress 应回到 0: ${state.compactProgress.value}")
+
+            // 3. 再次下滑收缩，然后向上滑动超过 32dp -> 自动展开
+            verticalDrag(startY = 560f, endY = 260f, steps = 12)
+            assertTrue(state.isCompact, "再次下滑后应重新收缩")
+            verticalDrag(startY = 260f, endY = 460f, steps = 10)
+            assertFalse(state.isCompact, "上滑超过 32dp 后底栏应自动展开")
+            assertTrue(state.compactProgress.value < 0.10f, "上滑展开后 compactProgress 应回弹至接近 0")
+        } finally {
+            scene.close()
+        }
     }
 
     @Test

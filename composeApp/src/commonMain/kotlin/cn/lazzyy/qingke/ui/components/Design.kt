@@ -93,6 +93,26 @@ val LocalQingkeCardBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /** 全应用统一的轻量弹簧参数：跟手、低过冲、低帧预算。 */
 object QingkeMotion {
+    private const val TWO_PI = 6.283185307179586
+
+    /** 按物理响应周期（秒）推导刚度：stiffness = (2π / response)^2，对齐 HyperOS 4 Folme 与 iOS 弹簧参数。 */
+    fun folmeSpring(
+        dampingRatio: Float,
+        response: Float,
+        visibilityThreshold: Float = 0.001f,
+    ) = spring(
+        dampingRatio = dampingRatio,
+        stiffness = ((TWO_PI / response) * (TWO_PI / response)).toFloat(),
+        visibilityThreshold = visibilityThreshold,
+    )
+
+    /** 底栏展开/紧凑胶囊形态切换弹簧（damping=0.8f, response=0.3s, stiffness≈438.65f）。 */
+    fun barMorphSpring() = folmeSpring(
+        dampingRatio = 0.8f,
+        response = 0.3f,
+        visibilityThreshold = 1e-4f,
+    )
+
     fun <T> contentSpring() = spring<T>(dampingRatio = 0.86f, stiffness = 420f)
     fun <T> smoothSpring() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 250f)
     fun pressSpring() = spring<Float>(dampingRatio = 0.70f, stiffness = 700f)
@@ -204,11 +224,16 @@ fun QingkeCard(
     }
     val shape = remember(effectiveRadius) { Radius.squircle(effectiveRadius) }
     val materialMod = Modifier.panelSurface(shape)
-    val sinkEnabled = onClick != null && pressFeedbackType == PressFeedbackType.Sink
-    val interactionSource = if (sinkEnabled) remember { MutableInteractionSource() } else null
-    val scaleMod = if (sinkEnabled && interactionSource != null) {
+    val pressScaleEnabled = onClick != null &&
+        (pressFeedbackType == PressFeedbackType.Sink || pressFeedbackType == PressFeedbackType.Tilt)
+    val interactionSource = if (pressScaleEnabled) remember { MutableInteractionSource() } else null
+    val scaleMod = if (pressScaleEnabled && interactionSource != null) {
         val pressed by interactionSource.collectIsPressedAsState()
-        val targetScale = if (uiMode == QingkeUiMode.Fluent) 0.99f else 0.97f
+        val targetScale = when {
+            uiMode == QingkeUiMode.Fluent -> 0.99f
+            pressFeedbackType == PressFeedbackType.Tilt -> 0.978f
+            else -> 0.97f
+        }
         val pressScale by animateFloatAsState(
             targetValue = if (pressed) targetScale else 1f,
             animationSpec = QingkeMotion.pressSpring(),

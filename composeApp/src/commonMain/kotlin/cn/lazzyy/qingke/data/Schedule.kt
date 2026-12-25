@@ -38,7 +38,9 @@ private fun computeWeekSet(raw: String): Set<Int> {
         .replace("—", "-")
         .replace("–", "-")
         .replace("~", "-")
+        .replace("～", "-")
         .replace("到", "-")
+        .replace("至", "-")
     if (text.isBlank()) return emptySet()
     val segments = text.split(",", "，", "、", ";", "；").filter { it.isNotBlank() }
     // 单双周跟着各自那一段走：「2-8(双),9-16」里的 9-16 是每周都上。
@@ -49,14 +51,18 @@ private fun computeWeekSet(raw: String): Set<Int> {
     segments.forEach { segment ->
         val parity = segmentParity(segment) ?: if (bareSingles) tailParity else null
         val piece = segment.filter { it.isDigit() || it == '-' }
-        if (piece.isBlank()) return@forEach
-        // 区间端点只认 1-40：全越界（"0-0""99-100"）直接丢，不凭空产周；
-        // 「1-2-3」这种多段按最小到最大收，不静默丢第三段。
-        val valid = piece.split("-").mapNotNull { it.toIntOrNull() }.filter { it in 1..40 }
-        val weeks = when {
-            valid.isEmpty() -> emptyList()
-            valid.size == 1 -> listOf(valid[0])
-            else -> (valid.min()..valid.max()).toList()
+        if (piece.isBlank() || piece.startsWith("-")) return@forEach
+        // 区间端点先解析再按 1..40 求交集：
+        // - 全越界（"0-0""99-100"）交集为空；
+        // - 单端越界（"0-8""1-45"）保留合法交集 1..8 / 1..40，不截断成单周；
+        // - 「1-2-3」多段按最小到最大收。
+        val endpoints = piece.split("-").mapNotNull { it.toLongOrNull() }
+        val weeks = if (endpoints.isEmpty()) {
+            emptyList()
+        } else {
+            val lo = endpoints.min().coerceAtLeast(1L).toInt()
+            val hi = endpoints.max().coerceAtMost(40L).toInt()
+            if (lo <= hi) (lo..hi).toList() else emptyList()
         }
         out += when (parity) {
             1 -> weeks.filter { it % 2 == 1 }
@@ -285,7 +291,8 @@ private fun knownBlocks(period: String, blocks: List<PeriodBlock>): List<PeriodB
         coversFullPeriod(period, matched) && matched.all { it.start.isNotBlank() && it.end.isNotBlank() }
     }
 
-fun ResolvedSchool.clockKnown(period: String): Boolean = knownBlocks(period, periodBlocks) != null
+fun ResolvedSchool.clockKnown(period: String): Boolean =
+    hasPeriodClock && knownBlocks(period, periodBlocks) != null
 
 private fun PeriodBlock.startFor(span: PeriodSpan?): String {
     val first = parsePeriodSpan(label)?.start ?: return start
@@ -297,27 +304,25 @@ private fun PeriodBlock.endFor(span: PeriodSpan?): String {
     return if (span != null && span.end < last) sectionTime(span.end)?.second ?: end else end
 }
 
-/** 只有全校都没有作息时才回退内置表，部分缺失的节次保持空白。 */
-private fun List<PeriodBlock>.hasAnyClock(): Boolean = any { it.start.isNotBlank() && it.end.isNotBlank() }
-
 fun ResolvedSchool.periodStartOf(period: String): String {
-    val matched = knownBlocks(period, periodBlocks)
-        ?: return if (periodBlocks.hasAnyClock()) "" else periodStart(period)
+    if (!hasPeriodClock) return ""
+    val matched = knownBlocks(period, periodBlocks) ?: return ""
     return matched.first().startFor(parsePeriodSpan(period))
 }
 
 fun ResolvedSchool.periodEndOf(period: String): String {
-    val matched = knownBlocks(period, periodBlocks)
-        ?: return if (periodBlocks.hasAnyClock()) "" else periodEnd(period)
+    if (!hasPeriodClock) return ""
+    val matched = knownBlocks(period, periodBlocks) ?: return ""
     return matched.last().endFor(parsePeriodSpan(period))
 }
 
-fun ResolvedSchool.clockRangeOf(period: String): String = clockRangeIn(period, periodBlocks)
+fun ResolvedSchool.clockRangeOf(period: String): String =
+    if (!hasPeriodClock) "" else clockRangeIn(period, periodBlocks)
 
-/** 选课、倒计时与详情页使用同一组小节边界。只查一次匹配的节次块。 */
+/** 选课、倒计时与详情页使用同一组小节边界；显式传入空时钟节次块列表（如仲恺/广科）时绝不回落广软默认时钟。 */
 fun clockRangeIn(period: String, blocks: List<PeriodBlock>): String {
-    val matched = knownBlocks(period, blocks)
-        ?: return if (blocks.hasAnyClock()) "" else periodClockRange(period)
+    if (blocks.isEmpty()) return periodClockRange(period)
+    val matched = knownBlocks(period, blocks) ?: return ""
     val span = parsePeriodSpan(period)
     return "${matched.first().startFor(span)}-${matched.last().endFor(span)}"
 }
@@ -373,9 +378,9 @@ private fun minutesToClock(total: Int): String =
  * 广生态那种作息不同的学校则能拿到正确值。块里没时间就返回 null，调用方自己回落。
  */
 fun ResolvedSchool.sectionTime(index: Int): Pair<String, String>? =
-    blocksFor(periodBlocks, "$index").firstOrNull()?.sectionTime(index)
+    if (!hasPeriodClock) null else blocksFor(periodBlocks, "$index").firstOrNull()?.sectionTime(index)
 
-private fun PeriodBlock.sectionTime(index: Int): Pair<String, String>? {
+internal fun PeriodBlock.sectionTime(index: Int): Pair<String, String>? {
     val span = parsePeriodSpan(label) ?: return null
     val count = (span.end - span.start + 1).coerceAtLeast(1)
     val from = clockMinutes(start) ?: return null
@@ -839,7 +844,7 @@ fun holidayShiftHints(
     today: LocalDate,
 ): Pair<List<HolidayDay>, List<HolidayDay>> {
     val start = settings.termStartMonday()
-    val end = start?.plus(DatePeriod(days = settings.resolvedWeekCount(slots).coerceIn(1, 30) * 7))
+    val end = start?.plus(DatePeriod(days = settings.resolvedWeekCount(slots).coerceIn(1, 40) * 7))
     fun inTerm(date: LocalDate): Boolean = start == null || (date >= start && (end == null || date < end))
     val offDays = holidays.days.filter { day ->
         day.off && parseIsoDate(day.date)?.let { date ->
@@ -862,24 +867,26 @@ fun List<LessonSlot>.forDate(
     holidays: HolidayCalendar = HolidayCalendar(),
 ): List<LessonSlot> {
     val shifts = resolvedScheduleShifts(settings, adjust, today)
+    val incoming = shifts.filter { parseIsoDate(it.toDate) == date }
     val base = when {
+        incoming.isNotEmpty() -> {
+            incoming.flatMap { shift ->
+                val src = parseIsoDate(shift.fromDate) ?: return@flatMap emptyList()
+                val srcWeek = teachingWeekOn(src, settings, today)
+                if (srcWeek < 1) return@flatMap emptyList()
+                val srcOutgoing = settings.courseAdjustments.filter { parseIsoDate(it.fromDate) == src }
+                forDay(srcWeek, weekdayIndex(src)).filterNot { slot ->
+                    srcOutgoing.any { it.matchesSlot(slot) }
+                }
+            }.distinctBy { "${it.courseId}/${it.period}/${it.weekday}/${it.weeks}" }
+                .sortedBy { periodSortKey(it.period) }
+        }
         shifts.any { parseIsoDate(it.fromDate) == date } -> emptyList()
+        isAdjustOff(date, settings, adjust) -> emptyList()
+        settings.holidaySkipClasses && holidays.lookup(date)?.off == true -> emptyList()
         else -> {
-            val incoming = shifts.filter { parseIsoDate(it.toDate) == date }
-            if (incoming.isNotEmpty()) {
-                incoming.flatMap { shift ->
-                    val src = parseIsoDate(shift.fromDate) ?: return@flatMap emptyList()
-                    forDay(teachingWeekOn(src, settings, today), weekdayIndex(src))
-                }.distinctBy { "${it.courseId}/${it.period}/${it.weekday}/${it.weeks}" }
-                    .sortedBy { periodSortKey(it.period) }
-            } else if (isAdjustOff(date, settings, adjust)) {
-                emptyList()
-            } else if (settings.holidaySkipClasses && holidays.lookup(date)?.off == true) {
-                emptyList()
-            } else {
-                val week = teachingWeekOn(date, settings, today)
-                if (week < 1) emptyList() else forDay(week, weekdayIndex(date))
-            }
+            val week = teachingWeekOn(date, settings, today)
+            if (week < 1) emptyList() else forDay(week, weekdayIndex(date))
         }
     }
     if (settings.courseAdjustments.isEmpty()) return base

@@ -9,8 +9,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
+import io.ktor.http.Url
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 
 class GzistClient(
     private val client: HttpClient = createHttpClient(),
@@ -19,33 +20,72 @@ class GzistClient(
     jwxtOrigin: String = GZIST_JWXT_ORIGIN,
     override val supportsFreeRooms: Boolean = false,
     override val supportsCoursePick: Boolean = false,
+    paths: Map<String, String> = emptyMap(),
     private val jwxt: JwxtClient = JwxtClient(
         origin = jwxtOrigin,
         client = client,
         supportsFreeRooms = supportsFreeRooms,
         supportsCoursePick = false,
+        paths = paths,
     ),
 ) : SchoolPortal by jwxt {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val CAS = casOrigin.trim().trimEnd('/')
+    private val casOriginHeader: String = runCatching {
+        val u = Url(CAS)
+        val defaultPort = u.protocol.defaultPort
+        if (u.port == defaultPort) "${u.protocol.name}://${u.host}"
+        else "${u.protocol.name}://${u.host}:${u.port}"
+    }.getOrDefault(CAS.substringBefore("/lyuapServer").ifBlank { CAS })
     private val service = casService.trim().ifBlank { GZIST_SSO_SERVICE }
     private val jwOrigin = jwxtOrigin.trim().trimEnd('/')
+    @Volatile
+    private var cachedPublicKey: Pair<String, String>? = null
 
     override suspend fun fetchCaptcha(): LoginCaptcha? {
-        client.get("$CAS/login") {
+        val loginResp = client.get("$CAS/login") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             parameter("service", service)
         }
-        val text = client.get("$CAS/kaptcha") {
+        if (loginResp.status.value in 500..599) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${loginResp.status.value}），请稍后再试")
+        }
+        val capResp = client.get("$CAS/kaptcha") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$CAS/login?service=$service")
-        }.bodyAsText()
-        val root = json.parseToJsonElement(text).jsonObject
+        }
+        if (capResp.status.value in 500..599) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${capResp.status.value}），请稍后再试")
+        }
+        val text = capResp.bodyAsText()
+        val root = json.parseToJsonElement(text) as? JsonObject ?: return null
         val uid = root.lyuapStr("uid")
         val content = root.lyuapStr("content")
         val bytes = decodeLyuapCaptcha(content)
         if (uid.isBlank() || bytes.isEmpty()) return null
         return LoginCaptcha(id = uid, bytes = bytes, hint = "算术题得数")
+    }
+
+    private suspend fun resolvePublicKey(): Pair<String, String> {
+        cachedPublicKey?.let { return it }
+        val fetched = requestResult {
+            val resp = client.get("$CAS/common/crypto/public/query") {
+                header(HttpHeaders.UserAgent, QINGKE_UA)
+                header("X-Requested-With", "XMLHttpRequest")
+            }
+            if (resp.status.value !in 200..299) return@requestResult null
+            val root = json.parseToJsonElement(resp.bodyAsText()) as? JsonObject ?: return@requestResult null
+            val data = root["data"] as? JsonObject ?: return@requestResult null
+            val modHex = decimalStringToHex(data.lyuapStr("cryptoModulus")) ?: return@requestResult null
+            val expHex = decimalStringToHex(data.lyuapStr("cryptoPublicExponent")) ?: return@requestResult null
+            if (modHex.length < 128 || expHex.isEmpty()) return@requestResult null
+            modHex to expHex
+        }.getOrNull()
+        if (fetched != null) {
+            cachedPublicKey = fetched
+            return fetched
+        }
+        return LYUAP_MOD to LYUAP_EXP
     }
 
     override suspend fun login(
@@ -55,9 +95,9 @@ class GzistClient(
         captchaId: String,
     ): Result<Unit> = requestResult {
         if (captcha.isBlank() || captchaId.isBlank()) error("这个教务要从门户进，先填验证码")
-        val encrypted = lyuapEncrypt(password, LYUAP_MOD, LYUAP_EXP)
-        val casOriginHeader = CAS.substringBefore("/lyuapServer").ifBlank { CAS }
-        val raw = client.submitForm(
+        val (modHex, expHex) = resolvePublicKey()
+        val encrypted = lyuapEncrypt(password, modHex, expHex)
+        val resp = client.submitForm(
             url = "$CAS/v1/tickets",
             formParameters = Parameters.build {
                 append("username", studentId)
@@ -71,9 +111,18 @@ class GzistClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$CAS/login?service=$service")
             header(HttpHeaders.Origin, casOriginHeader)
-        }.bodyAsText()
+        }
+        val raw = resp.bodyAsText()
         if (isCasFirstLogin(raw)) throw JwxtNeedFirstLogin()
-        val tickets = parseCasTickets(raw, json)
+        if (resp.status.value in 500..599) {
+            throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${resp.status.value}），请稍后再试")
+        }
+        val tickets = try {
+            parseCasTickets(raw, json)
+        } catch (failed: Throwable) {
+            if (failed.message.orEmpty().contains("密码")) cachedPublicKey = null
+            throw failed
+        }
         val ticket = tickets.serviceTicket.ifBlank {
             val tgt = tickets.ticketGrantingTicket
             if (!tgt.startsWith("TGT-")) error("门户没有返回票据")

@@ -88,13 +88,33 @@ fun parseAiScheduleText(raw: String): AiScheduleImportResult {
             warnings += "第 $lineNo 行「$name」星期几无效：${parts.getOrElse(3) { "" }}"
             return@forEachIndexed
         }
-        val startSection = parseSectionNumber(parts.getOrElse(4) { "" })
-        val endSection = parseSectionNumber(parts.getOrElse(5) { "" }) ?: startSection
-        if (startSection == null || endSection == null || startSection !in 0..99 || endSection !in startSection..99) {
-            warnings += "第 $lineNo 行「$name」节次无效：${parts.getOrElse(4) { "" }}-${parts.getOrElse(5) { "" }}"
-            return@forEachIndexed
+        val startSection: Int?
+        val endSection: Int?
+        val rawWeeks: String
+        if (parts.size == 6 && parseSectionNumber(parts[4]) == null) {
+            // 兼容 AI 合并起止节次输出的 6 列格式：课程|教室|教师|星期|3-4|5-12(双)
+            val mergedSpan = parsePeriodSpan(parts[4])
+            if (mergedSpan == null) {
+                warnings += "第 $lineNo 行「$name」节次无效：${parts[4]}"
+                return@forEachIndexed
+            }
+            startSection = mergedSpan.start
+            endSection = mergedSpan.end
+            rawWeeks = parts[5].trim()
+            if (rawWeeks.isBlank()) {
+                warnings += "第 $lineNo 行「$name」缺少周次"
+                return@forEachIndexed
+            }
+        } else {
+            startSection = parseSectionNumber(parts.getOrElse(4) { "" })
+            val rawEnd = parts.getOrElse(5) { "" }.trim()
+            endSection = if (rawEnd.isEmpty()) startSection else parseSectionNumber(rawEnd)
+            if (startSection == null || endSection == null || startSection !in 0..99 || endSection !in startSection..99) {
+                warnings += "第 $lineNo 行「$name」节次无效：${parts.getOrElse(4) { "" }}-${parts.getOrElse(5) { "" }}"
+                return@forEachIndexed
+            }
+            rawWeeks = parts.getOrElse(6) { "1-16" }.ifBlank { "1-16" }
         }
-        val rawWeeks = parts.getOrElse(6) { "1-16" }.ifBlank { "1-16" }
         val parsedWeeks = parseWeekSet(rawWeeks)
         if (parsedWeeks.isEmpty()) {
             warnings += "第 $lineNo 行「$name」周次未能识别：$rawWeeks"
@@ -102,7 +122,7 @@ fun parseAiScheduleText(raw: String): AiScheduleImportResult {
         }
         val normalizedWeeks = formatWeeksLabel(rawWeeks)
         val period = if (startSection == endSection) "$startSection" else "$startSection-$endSection"
-        val idHash = "$name|$weekday|$period|$normalizedWeeks".hashCode().toUInt().toString(16)
+        val idHash = name.trim().hashCode().toUInt().toString(16)
         slots += LessonSlot(
             courseId = "ai-$idHash",
             courseName = name,
@@ -162,12 +182,14 @@ private fun parseAiWeekday(raw: String): Int {
     }
 }
 
+private val AiSingleSection = Regex("""^(?:第\s*)?(\d{1,2})(?:\s*节)?$""")
+
 private fun parseSectionNumber(raw: String): Int? {
     val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
     if (trimmed == "早读" || trimmed == "早自习" || trimmed == "晨读") return 0
-    if (trimmed.startsWith("-")) return null
-    val num = Regex("""\d+""").find(trimmed)?.value?.toIntOrNull() ?: return null
-    return num.takeIf { it in 0..99 }
+    val match = AiSingleSection.matchEntire(trimmed) ?: return null
+    return match.groupValues[1].toIntOrNull()?.takeIf { it in 0..99 }
 }
 
 private fun normalizePeriodBlockLabel(raw: String): String? {

@@ -5,6 +5,7 @@ import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.request
 import io.ktor.http.HttpHeaders
@@ -25,28 +26,29 @@ class ZhkuClient(
     private val host = origin.trim().trimEnd('/').removeSuffix("/jsxsd")
     private val HOST = host
     private val BASE = "$host/jsxsd"
-    private val cookieHost = host.substringAfter("://").substringBefore("/")
+    private val cookieHost = host.substringAfter("://").substringBefore("/").substringBefore(":").lowercase()
 
     override suspend fun login(
         studentId: String,
         password: String,
         captcha: String,
         captchaId: String,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = requestResult {
         var lastBody = loginJsxsd(studentId, password)
         keepZhkuCookie()
-        if (hasZhkuSession()) return@runCatching
+        if (hasZhkuSession()) return@requestResult
         lastBody = loginOfficial(studentId, password).ifBlank { lastBody }
         keepZhkuCookie()
-        if (hasZhkuSession()) return@runCatching
+        if (hasZhkuSession()) return@requestResult
         val home = fetchHome()
         throwZhkuLoginFailure(if (isZhkuLoginPage(home.body)) home.body else lastBody.ifBlank { home.body })
     }
 
     private suspend fun loginJsxsd(studentId: String, password: String): String {
-        client.get("$BASE/") {
+        val initResp = client.get("$BASE/") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
         }
+        checkKingosoftHttpResponse(initResp, allowRedirect = true)
         val result = client.submitForm(
             url = "$BASE/xk/LoginToXk",
             formParameters = Parameters.build {
@@ -60,23 +62,27 @@ class ZhkuClient(
             header(HttpHeaders.Referrer, "$BASE/")
             header(HttpHeaders.Origin, HOST)
         }
+        checkKingosoftHttpResponse(result, allowRedirect = true)
         val body = result.bodyAsText()
         if (isZhkuPasswordChange(body, result.request.url.toString())) throw JwxtNeedFirstLogin()
         return body
     }
 
     private suspend fun loginOfficial(studentId: String, password: String): String {
-        client.get("$HOST/Logon.do?method=logon") {
+        val initResp = client.get("$HOST/Logon.do?method=logon") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
         }
-        val sess = client.submitForm(
+        checkKingosoftHttpResponse(initResp, allowRedirect = true)
+        val sessResp = client.submitForm(
             url = "$HOST/Logon.do?method=logon&flag=sess",
             formParameters = Parameters.build {},
         ) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$HOST/Logon.do?method=logon")
             header(HttpHeaders.Origin, HOST)
-        }.bodyAsText().trim()
+        }
+        checkKingosoftHttpResponse(sessResp, allowRedirect = true)
+        val sess = sessResp.bodyAsText().trim()
         if (sess == "no" || !sess.contains("#")) return ""
         val encoded = zhkuSessEncoded(studentId, password, sess)
         if (encoded.isBlank()) return ""
@@ -92,6 +98,7 @@ class ZhkuClient(
             header(HttpHeaders.Referrer, "$HOST/Logon.do?method=logon")
             header(HttpHeaders.Origin, HOST)
         }
+        checkKingosoftHttpResponse(result, allowRedirect = true)
         val body = result.bodyAsText()
         if (isZhkuPasswordChange(body, result.request.url.toString())) throw JwxtNeedFirstLogin()
         return body
@@ -123,6 +130,7 @@ class ZhkuClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/")
         }
+        checkKingosoftHttpResponse(home, allowRedirect = true)
         return ZhkuPage(home.bodyAsText(), home.request.url.toString())
     }
 
@@ -148,7 +156,7 @@ class ZhkuClient(
         val today = nowDateTime().date
         var current = weeks.firstOrNull { today >= it.monday && today <= it.monday.plus(DatePeriod(days = 6)) }?.week ?: 0
         if (current <= 0) {
-            val home = runCatching { get("$BASE/framework/xsMain_new.jsp") }.getOrDefault("")
+            val home = requestResult { get("$BASE/framework/xsMain_new.jsp") }.getOrDefault("")
             current = parseZhkuCurrentWeek(home)
         }
         val termStart = weeks.firstOrNull { it.week == 1 }?.monday?.toString().orEmpty()
@@ -170,7 +178,7 @@ class ZhkuClient(
         requireZhkuSession(page)
         val weeks = parseZhkuWeeks(page)
         val termStart = weeks.firstOrNull { it.week == 1 }?.monday?.toString().orEmpty()
-        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term)) return null
+        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term, kingosoft = true)) return null
         val today = nowDateTime().date
         val current = weeks.firstOrNull { today >= it.monday && today <= it.monday.plus(DatePeriod(days = 6)) }?.week ?: 0
         return TermCalendar(
@@ -183,43 +191,34 @@ class ZhkuClient(
     }
 
     override suspend fun fetchTimetable(year: String, term: String): Triple<StudentProfile, List<LessonSlot>, List<PracticeCourse>> {
-        val xnxq = zhkuTermId(year, term)
-        val page = if (xnxq.isBlank()) {
-            get("$BASE/xskb/xskb_list.do")
-        } else {
-            post(
-                "$BASE/xskb/xskb_list.do",
-                mapOf(
-                    "xnxq01id" to xnxq,
-                    "zc" to "",
-                    "sfFD" to "1",
-                    "kbjcmsid" to DEFAULT_KBJCMSID,
-                ),
-            )
+        // 先 GET 一次课表页：既确认会话，又能读取目标强智实例自己的默认学期与节次模板（避免对自定义强智硬发仲恺模板 UUID）。
+        val first = get("$BASE/xskb/xskb_list.do")
+        requireZhkuSession(first)
+        val currentTerm = htmlSelectedValue(first, "xnxq01id")
+        val isOfficialZhku = host.contains("zhku.edu.cn", ignoreCase = true) || first.contains(DEFAULT_KBJCMSID)
+        val kbjcmsid = htmlSelectedValue(first, "kbjcmsid").ifBlank {
+            if (isOfficialZhku) DEFAULT_KBJCMSID else ""
         }
-        requireZhkuSession(page)
-        val termId = xnxq.ifBlank { htmlSelectedValue(page, "xnxq01id") }
-        val kbjcmsid = htmlSelectedValue(page, "kbjcmsid").ifBlank { DEFAULT_KBJCMSID }
+        val xnxq = zhkuTermId(year, term)
+        val termId = xnxq.ifBlank { currentTerm }
         suspend fun listWith(template: String): String {
-            val html = post(
-                "$BASE/xskb/xskb_list.do",
-                mapOf(
-                    "xnxq01id" to termId,
-                    "zc" to "",
-                    "sfFD" to "1",
-                    "kbjcmsid" to template,
-                ),
+            val fields = linkedMapOf(
+                "xnxq01id" to termId,
+                "zc" to "",
+                "sfFD" to "1",
             )
+            if (template.isNotBlank()) fields["kbjcmsid"] = template
+            val html = post("$BASE/xskb/xskb_list.do", fields)
             requireZhkuSession(html)
             return html
         }
-        var kbHtml = if (kbjcmsid == DEFAULT_KBJCMSID) page else listWith(kbjcmsid)
-        val courses = runCatching {
+        var kbHtml = if (termId.isBlank() || termId == currentTerm) first else listWith(kbjcmsid)
+        val courses = requestResult {
             parseZhkuCourses(get("$BASE/framework/main_index_loadwdkc.htmlx?xnxq01id=$termId"))
         }.getOrDefault(emptyList())
         var slots = parseZhkuTimetable(kbHtml, courses)
-        // 选中的是白云校区节次模板时，格子常常是空的，课都挂在默认模板下。
-        if (slots.isEmpty() && kbjcmsid != DEFAULT_KBJCMSID) {
+        // 仲恺选中的是白云校区节次模板时，格子常常是空的，课都挂在默认模板下。
+        if (slots.isEmpty() && isOfficialZhku && kbjcmsid != DEFAULT_KBJCMSID) {
             val fallback = listWith(DEFAULT_KBJCMSID)
             val fallbackSlots = parseZhkuTimetable(fallback, courses)
             if (fallbackSlots.isNotEmpty()) {
@@ -227,13 +226,15 @@ class ZhkuClient(
                 slots = fallbackSlots
             }
         }
-        val remarkPage = runCatching {
-            get("$BASE/framework/main_index_loadkb.htmlx?xnxqid=${htmlSelectedValue(kbHtml, "xnxq01id").ifBlank { xnxq }}")
+        requireKingosoftTable(kbHtml, "timetable", "课表", allowEmptyDataHint = false)
+        val resolvedTermId = htmlSelectedValue(kbHtml, "xnxq01id").ifBlank { termId }
+        val remarkPage = requestResult {
+            get("$BASE/framework/main_index_loadkb.htmlx?xnxqid=$resolvedTermId")
         }.getOrDefault("")
         val practices = parseZhkuPractices(kbHtml + remarkPage, courses, slots)
         val profile = parseZhkuProfile(
-            html = runCatching { get("$BASE/grxx/xsxx") }.getOrDefault(""),
-            xnxq = htmlSelectedValue(kbHtml, "xnxq01id").ifBlank { xnxq },
+            html = requestResult { get("$BASE/grxx/xsxx") }.getOrDefault(""),
+            xnxq = resolvedTermId,
             slots = slots,
         ).copy(periodTimes = parseZhkuPeriodTimes(kbHtml))
         return Triple(profile, slots, practices)
@@ -245,6 +246,7 @@ class ZhkuClient(
             mapOf("kksj" to "", "kcxz" to "", "kcsx" to "", "kcmc" to "", "xsfs" to "all"),
         )
         requireZhkuSession(page)
+        requireKingosoftTable(page, "dataList", "成绩")
         return parseZhkuGrades(page)
     }
 
@@ -255,6 +257,7 @@ class ZhkuClient(
             mapOf("xnxqid" to xnxq, "xqlb" to "", "xqlbmc" to ""),
         )
         requireZhkuSession(page)
+        requireKingosoftTable(page, "dataList", "考试")
         return parseZhkuExams(page)
     }
 
@@ -271,9 +274,10 @@ class ZhkuClient(
     override suspend fun fetchNotices(): List<NoticeItem> {
         val inbox = get("$BASE/ggly/ysgg_query")
         requireZhkuSession(inbox)
+        requireKingosoftTable(inbox, "dataList", "通知")
         val fromInbox = parseZhkuNotices(inbox)
         if (fromInbox.isNotEmpty()) return fromInbox
-        val home = runCatching { get("$BASE/framework/main_index_loadtzgg.jsp") }.getOrDefault("")
+        val home = requestResult { get("$BASE/framework/main_index_loadtzgg.jsp") }.getOrDefault("")
         return parseZhkuHomeNotices(home)
     }
 
@@ -294,15 +298,17 @@ class ZhkuClient(
 
     private suspend fun get(url: String): String {
         keepZhkuCookie()
-        return client.get(url) {
+        val resp = client.get(url) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.htmlx")
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp)
+        return resp.bodyAsText()
     }
 
     private suspend fun post(url: String, fields: Map<String, String>): String {
         keepZhkuCookie()
-        return client.submitForm(
+        val resp = client.submitForm(
             url = url,
             formParameters = Parameters.build {
                 fields.forEach { (k, v) -> append(k, v) }
@@ -311,9 +317,65 @@ class ZhkuClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.htmlx")
             header(HttpHeaders.Origin, HOST)
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp)
+        return resp.bodyAsText()
     }
 }
+
+internal fun checkKingosoftHttpResponse(resp: HttpResponse, allowRedirect: Boolean = false) {
+    val status = resp.status.value
+    if (status in 500..599) {
+        throw ServerUnavailableException("教务服务器暂时不可用（HTTP $status），请稍后再试")
+    }
+    if (status == 401 || status == 901) {
+        error(SESSION_LOST_HINT)
+    }
+    if (!allowRedirect && status in 300..399) {
+        val loc = resp.headers[HttpHeaders.Location].orEmpty()
+        if (isZhkuPasswordChange("", loc)) throw JwxtNeedFirstLogin()
+        if (loc.contains("login", ignoreCase = true) || loc.contains("logon", ignoreCase = true)) {
+            error(SESSION_LOST_HINT)
+        }
+        error("教务请求异常（HTTP $status）")
+    }
+    if (!allowRedirect && status !in 200..299) {
+        error("教务请求失败（HTTP $status）")
+    }
+}
+
+internal fun requireKingosoftTable(
+    html: String,
+    tableId: String,
+    scene: String,
+    allowEmptyDataHint: Boolean = true,
+) {
+    val hasTable = Regex(
+        """<table\b[^>]*\bid\s*=\s*["']${Regex.escape(tableId)}["']""",
+        RegexOption.IGNORE_CASE,
+    ).containsMatchIn(html)
+    if (hasTable) return
+    val hasEmptyHint = allowEmptyDataHint && (
+        html.contains("未查询到数据") ||
+            html.contains("未查询到相关") ||
+            html.contains("暂无数据")
+        )
+    if (hasEmptyHint) return
+    if (tableId != "dataList" && html.contains("xnxq01id") && (html.contains("未查询到") || html.contains("暂无"))) {
+        return
+    }
+    throw ServerUnavailableException("教务${scene}页返回异常，可能在维护，请稍后再试")
+}
+
+private val KingosoftClockSegment = Regex("""\d{1,2}[:：]\d{2}(?:\s*[-—–~～到至]\s*\d{1,2}[:：]\d{2})?""")
+
+internal fun stripKingosoftClockRanges(text: String): String =
+    text.replace(KingosoftClockSegment, " ")
+
+internal fun zhkuPeriodLabel(raw: String): String =
+    stripKingosoftClockRanges(zhkuPlain(raw).replace("&nbsp;", " "))
+        .replace(Regex("""\s+"""), " ")
+        .trim()
 
 @OptIn(ExperimentalEncodingApi::class)
 internal fun zhkuEncoded(studentId: String, password: String): String =
@@ -450,7 +512,7 @@ internal fun parseZhkuTimetable(html: String, courses: List<ZhkuCourse>): List<L
     val rows = table.split(Regex("""<tr\b""", RegexOption.IGNORE_CASE)).drop(1)
     for (row in rows) {
         val th = Regex("""<th[^>]*>([\s\S]*?)</th>""", RegexOption.IGNORE_CASE).find(row) ?: continue
-        val periodLabel = zhkuPlain(th.groupValues[1]).replace("&nbsp;", "")
+        val periodLabel = zhkuPeriodLabel(th.groupValues[1])
         if (periodLabel.isBlank() || periodLabel.contains("星期")) continue
         val cells = Regex("""<td\b[^>]*>([\s\S]*?)</td>""", RegexOption.IGNORE_CASE).findAll(row).toList()
         cells.take(7).forEachIndexed { index, cell ->
@@ -610,10 +672,14 @@ private fun zhkuCnNumbers(label: String): List<Int> {
 }
 
 internal fun zhkuPeriodFromLabel(label: String): String {
-    if (label.contains("中午")) return "中午"
+    val clean = stripKingosoftClockRanges(label)
+    if (clean.contains("中午")) return "中午"
     // 阿拉伯数字写法（「1、2节」「第1,2节」）没有歧义，优先按节号区间解析。
-    val arabic = Regex("""\d+""").findAll(label).map { it.value.toInt() }.toList()
-    val nums = arabic.ifEmpty { zhkuCnNumbers(label) }
+    val arabic = Regex("""\d+""").findAll(clean)
+        .mapNotNull { it.value.toIntOrNull() }
+        .filter { it in 0..99 }
+        .toList()
+    val nums = arabic.ifEmpty { zhkuCnNumbers(clean) }
     if (nums.isNotEmpty()) {
         val lo = nums.min()
         val hi = nums.max()
@@ -621,11 +687,11 @@ internal fun zhkuPeriodFromLabel(label: String): String {
     }
     // 数字解析走不到时才看固定写法（正常标签上面已经返回了）。
     return when {
-        label.contains("第一二") || label.contains("一二节") -> "1-2"
-        label.contains("第三四") || label.contains("三四节") -> "3-4"
-        label.contains("第六七") || label.contains("六七节") -> "6-7"
-        label.contains("第八九") || label.contains("八九节") -> "8-9"
-        label.contains("第五节") -> "5"
+        clean.contains("第一二") || clean.contains("一二节") -> "1-2"
+        clean.contains("第三四") || clean.contains("三四节") -> "3-4"
+        clean.contains("第六七") || clean.contains("六七节") -> "6-7"
+        clean.contains("第八九") || clean.contains("八九节") -> "8-9"
+        clean.contains("第五节") -> "5"
         else -> ""
     }
 }
@@ -675,14 +741,18 @@ internal fun parseZhkuProfile(html: String, xnxq: String, slots: List<LessonSlot
         yearName = yearName,
         termCode = term,
         yearCode = year,
-        termLabel = if (term == "2") "第2学期" else "第1学期",
+        termLabel = when (term) {
+            "2" -> "第2学期"
+            "3" -> "第3学期"
+            else -> "第1学期"
+        },
     )
 }
 
 /** 仲恺：节次行在 <table id="timetable"> 的 <th> 里，抄不到时间就返回空表。 */
 internal fun parseZhkuPeriodTimes(html: String): Map<String, String> =
     kingosoftPeriodTimes(html, "timetable") { raw ->
-        val label = zhkuPlain(raw).replace("&nbsp;", "")
+        val label = zhkuPeriodLabel(raw)
         if (label.isBlank() || label.contains("星期")) "" else zhkuPeriodFromLabel(label)
     }
 

@@ -36,7 +36,7 @@ class ZscClient(
     private val host = origin.trim().trimEnd('/').removeSuffix("/jsxsd")
     private val HOST = host
     private val BASE = "$host/jsxsd"
-    private val cookieHost = host.substringAfter("://").substringBefore("/")
+    private val cookieHost = host.substringAfter("://").substringBefore("/").substringBefore(":").lowercase()
 
     override suspend fun login(
         studentId: String,
@@ -46,9 +46,11 @@ class ZscClient(
     ): Result<Unit> = requestResult {
         // 先开登录页拿 JSESSIONID。省掉这步也能登进去，但后面 xskb_list.do 会没有菜单权限
         // 上下文，容易被「非法访问」拦截页顶回来。
-        client.get("$BASE/") {
+        val initResp = client.get("$BASE/") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
-        }.zscText()
+        }
+        checkKingosoftHttpResponse(initResp, allowRedirect = true)
+        initResp.zscText()
         val result = client.submitForm(
             url = "$BASE/xk/LoginToXk",
             formParameters = Parameters.build {
@@ -59,6 +61,7 @@ class ZscClient(
             header(HttpHeaders.Referrer, "$BASE/")
             header(HttpHeaders.Origin, HOST)
         }
+        checkKingosoftHttpResponse(result, allowRedirect = true)
         keepCookie()
         val body = result.zscText()
         // 登录结果判定，两步都不能省：
@@ -92,10 +95,12 @@ class ZscClient(
      */
     override suspend fun keepAlive(): Boolean {
         keepCookie()
-        val body = client.get("$BASE/framework/blankPage.jsp") {
+        val resp = client.get("$BASE/framework/blankPage.jsp") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-        }.zscText()
+        }
+        checkKingosoftHttpResponse(resp)
+        val body = resp.zscText()
         if (isZscLoginPage(body)) error(SESSION_LOST_HINT)
         return true
     }
@@ -129,7 +134,7 @@ class ZscClient(
         requireSession(page)
         val weeks = parseZscWeeks(page)
         val termStart = weeks.firstOrNull { it.week == 1 }?.monday?.toString().orEmpty()
-        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term)) return null
+        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term, kingosoft = true)) return null
         val today = nowDateTime().date
         val current = weeks
             .firstOrNull { today >= it.monday && today <= it.monday.plus(DatePeriod(days = 6)) }
@@ -163,6 +168,7 @@ class ZscClient(
                 mapOf("xnxq01id" to termId, "zc" to "0", "demo" to "", "sfFD" to "1", "cj0701id" to ""),
             ).also { requireSession(it) }
         }
+        requireKingosoftTable(html, "kbtable", "课表", allowEmptyDataHint = false)
         val slots = parseZscTimetable(html)
         val practices = parseZhkuPractices(html, emptyList(), slots)
         val profile = parseZhkuProfile(
@@ -179,6 +185,7 @@ class ZscClient(
             mapOf("kksj" to "", "kcxz" to "", "kcsx" to "", "kcmc" to "", "xsfs" to "all"),
         )
         requireSession(page)
+        requireKingosoftTable(page, "dataList", "成绩")
         return parseZhkuGrades(page)
     }
 
@@ -188,6 +195,7 @@ class ZscClient(
             mapOf("xnxqid" to zhkuTermId(year, term), "xqlb" to "", "xqlbmc" to ""),
         )
         requireSession(page)
+        requireKingosoftTable(page, "dataList", "考试")
         return parseZhkuExams(page)
     }
 
@@ -204,6 +212,7 @@ class ZscClient(
     override suspend fun fetchNotices(): List<NoticeItem> {
         val inbox = get("$BASE/ggly/ysgg_query")
         requireSession(inbox)
+        requireKingosoftTable(inbox, "dataList", "通知")
         val fromInbox = parseZhkuNotices(inbox)
         if (fromInbox.isNotEmpty()) return fromInbox
         val home = requestResult { get("$BASE/framework/main_index_loadtzgg.jsp") }.getOrDefault("")
@@ -228,10 +237,12 @@ class ZscClient(
 
     private suspend fun fetchHome(): String {
         keepCookie()
-        return client.get("$BASE/framework/xsMain.jsp") {
+        val resp = client.get("$BASE/framework/xsMain.jsp") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$HOST/")
-        }.zscText()
+        }
+        checkKingosoftHttpResponse(resp, allowRedirect = true)
+        return resp.zscText()
     }
 
     private suspend fun hasSession(): Boolean {
@@ -246,15 +257,17 @@ class ZscClient(
 
     private suspend fun get(url: String): String {
         keepCookie()
-        return client.get(url) {
+        val resp = client.get(url) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-        }.zscText()
+        }
+        checkKingosoftHttpResponse(resp)
+        return resp.zscText()
     }
 
     private suspend fun post(url: String, fields: Map<String, String>): String {
         keepCookie()
-        return client.submitForm(
+        val resp = client.submitForm(
             url = url,
             formParameters = Parameters.build {
                 fields.forEach { (key, value) -> append(key, value) }
@@ -263,7 +276,9 @@ class ZscClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
             header(HttpHeaders.Origin, HOST)
-        }.zscText()
+        }
+        checkKingosoftHttpResponse(resp)
+        return resp.zscText()
     }
 
     private suspend fun HttpResponse.zscText(): String = decodeUtf8OrGb18030(readRawBytes())
@@ -325,9 +340,15 @@ internal fun zscErrorTip(html: String): String {
         .orEmpty()
 }
 
-private fun requireSession(text: String) {
-    if (isZscLoginPage(text) && text.length < 6_000) error(SESSION_LOST_HINT)
+internal fun requireZscSession(text: String) {
+    if (isZscLoginPage(text)) error(SESSION_LOST_HINT)
+    val plain = zhkuPlain(text)
+    if (plain.length <= 500 && (plain.contains("用户没有登录") || plain.contains("请重新登录") || plain.contains("非法访问"))) {
+        error(SESSION_LOST_HINT)
+    }
 }
+
+private fun requireSession(text: String) = requireZscSession(text)
 
 /**
  * 「我的桌面」周历：每行第一个 <td> 是周次号，后面各格是那周的日期，
@@ -418,15 +439,18 @@ internal fun parseZscTimetable(html: String): List<LessonSlot> {
 
 /** 中山学院把节次写成「第1，2节」「第9，10节」，去掉时间后缀和 &nbsp; 留干净的节次名。 */
 internal fun zscPeriodLabel(raw: String): String =
-    zhkuPlain(raw)
-        .replace(Regex("""\d{1,2}:\d{2}\s*[-—~]\s*\d{1,2}:\d{2}"""), " ")
+    stripKingosoftClockRanges(zhkuPlain(raw))
         .replace(Regex("""\s+"""), " ")
         .trim()
 
 /** 「第1，2节」→ "1-2"，「第9，10节」→ "9-10"，「第5节」→ "5"。 */
 internal fun zscPeriodFromLabel(label: String): String {
-    if (label.contains("中午")) return "中午"
-    val nums = Regex("""\d+""").findAll(label).map { it.value.toInt() }.toList()
+    val clean = stripKingosoftClockRanges(label)
+    if (clean.contains("中午")) return "中午"
+    val nums = Regex("""\d+""").findAll(clean)
+        .mapNotNull { it.value.toIntOrNull() }
+        .filter { it in 0..99 }
+        .toList()
     if (nums.isEmpty()) return ""
     val lo = nums.min()
     val hi = nums.max()

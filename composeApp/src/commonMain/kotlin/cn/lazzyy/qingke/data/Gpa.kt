@@ -11,10 +11,10 @@ fun gpaFromScore(raw: String): Double? {
     // 等级按 numericScore 的折算分（95/85/75/65）走同一条「分数/10-5」公式，
     // 否则「优秀」的绩点比 95 分低 0.5，等级制课程会被系统性压低。
     when (text) {
-        "优秀" -> return 4.5
-        "良好" -> return 3.5
+        "优秀", "优" -> return 4.5
+        "良好", "良" -> return 3.5
         "中等", "中" -> return 2.5
-        "及格" -> return 1.5
+        "及格", "合格", "通过" -> return 1.5
         "不及格", "不合格", "不通过" -> return 0.0
     }
     val score = text.toDoubleOrNull() ?: return null
@@ -26,10 +26,10 @@ fun GradeItem.numericScore(): Double? {
     val text = score.trim()
     if (text.isBlank()) return null
     return when (text) {
-        "优秀" -> 95.0
-        "良好" -> 85.0
+        "优秀", "优" -> 95.0
+        "良好", "良" -> 85.0
         "中等", "中" -> 75.0
-        "及格" -> 65.0
+        "及格", "合格", "通过" -> 65.0
         "不及格", "不合格", "不通过" -> 0.0
         else -> text.toDoubleOrNull()
     }
@@ -100,15 +100,10 @@ fun gradeTermKey(term: String): Pair<Int, Int>? {
     return year to semester
 }
 
-/** 设置里当前学年学期（正方码：学期 3=第一、12=第二、16=第三）；强智等没有码时返回 null。 */
+/** 设置里当前学年学期（正方 3/12/16，强智 1/2/3）；未配置学年学期时返回 null。 */
 fun AppSettings.currentTermKey(): Pair<Int, Int>? {
     val year = yearCode.toIntOrNull() ?: return null
-    val index = when (termCode) {
-        "3", "1" -> 1
-        "12", "2" -> 2
-        "16" -> 3
-        else -> return null
-    }
+    val index = parseTermIndexOrNull(termCode, kingosoft = usesKingosoftTermCodes()) ?: return null
     return year to index
 }
 
@@ -135,13 +130,19 @@ fun AppSnapshot.bestGradeForCourse(courseId: String): GradeItem? {
 }
 
 fun formatGpa(value: Double): String {
-    val scaled = kotlin.math.round(value * 100.0).toInt()
-    return "${scaled / 100}.${(scaled % 100).toString().padStart(2, '0')}"
+    val scaled = kotlin.math.round(value * 100.0).toLong()
+    val neg = scaled < 0
+    val abs = if (neg) -scaled else scaled
+    val text = "${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
+    return if (neg) "-$text" else text
 }
 
 fun formatScore(value: Double): String {
-    val scaled = kotlin.math.round(value * 10.0).toInt()
-    return if (scaled % 10 == 0) "${scaled / 10}" else "${scaled / 10}.${scaled % 10}"
+    val scaled = kotlin.math.round(value * 10.0).toLong()
+    val neg = scaled < 0
+    val abs = if (neg) -scaled else scaled
+    val text = if (abs % 10 == 0L) "${abs / 10}" else "${abs / 10}.${abs % 10}"
+    return if (neg) "-$text" else text
 }
 
 data class ScoreDistribution(
@@ -174,12 +175,17 @@ fun summarizeScoreDistribution(grades: List<GradeItem>): ScoreDistribution {
     val best = grades
         .groupBy { it.courseId.ifBlank { it.courseName } }
         .values
-        .map { rows -> rows.maxBy { row -> row.resolvedGpa() ?: -1.0 } }
+        .map { rows ->
+            rows.maxBy { row ->
+                val g = row.resolvedGpa() ?: -1.0
+                val s = row.numericScore() ?: -1.0
+                g * 1000.0 + s
+            }
+        }
     best.forEach { item ->
         val score = item.numericScore() ?: return@forEach
-        val gpa = item.resolvedGpa()
         when {
-            gpa == 0.0 || score < 60.0 -> fail++
+            score < 60.0 -> fail++
             score >= 90.0 -> exc++
             score >= 80.0 -> good++
             score >= 70.0 -> med++

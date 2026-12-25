@@ -19,11 +19,10 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 class JwxtClient(
     private val origin: String = "https://jwxt.gzus.edu.cn",
@@ -111,8 +110,9 @@ class JwxtClient(
         password: String,
         captcha: String,
     ) {
-        val csrf = Regex("""id="csrftoken"[^>]*value="([^"]+)"""").find(loginPage)?.groupValues?.get(1)
-            ?: error("登录页没有 csrftoken，教务可能在维护")
+        val csrf = htmlInputValueFlexible(loginPage, "csrftoken").ifBlank {
+            error("登录页没有 csrftoken，教务可能在维护")
+        }
         val pkResp = client.get(api("publicKey", "xtgl/login_getPublicKey.html")) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, api("loginPage", "xtgl/login_slogin.html"))
@@ -122,9 +122,7 @@ class JwxtClient(
             throw ServerUnavailableException("教务服务器暂时不可用（HTTP ${pkResp.status.value}），请稍后再试")
         }
         val pkText = pkResp.bodyAsText()
-        val pk = json.parseToJsonElement(pkText).jsonObject
-        val modulus = pk["modulus"]?.jsonPrimitive?.content ?: error("公钥失败")
-        val exponent = pk["exponent"]?.jsonPrimitive?.content ?: "AQAB"
+        val (modulus, exponent) = parseJwxtPublicKey(pkText)
         val encrypted = rsaEncrypt(password, modulus, exponent)
         ignoreRequestFailure {
             client.submitForm(
@@ -135,7 +133,7 @@ class JwxtClient(
             }
         }
         val result = client.submitForm(
-            url = "${api("login", "xtgl/login_slogin.html")}?time=${nowMillis()}",
+            url = appendUrlParam(api("login", "xtgl/login_slogin.html"), "time", nowMillis().toString()),
             formParameters = Parameters.build {
                 append("csrftoken", csrf)
                 append("language", "zh_CN")
@@ -367,70 +365,7 @@ class JwxtClient(
         val text = resp.bodyAsText()
         requireSession(resp, text)
         val root = requireJsonObject(text, emptyHint = "这一学期还没有课表")
-        val xs = root["xsxx"]?.jsonObject ?: JsonObject(emptyMap())
-        val slots = (root["kbList"] as? JsonArray)?.map { el ->
-            val o = el.jsonObject
-            val weekdayName = o.str("xqjmc")
-            LessonSlot(
-                courseId = o.str("kch"),
-                courseName = o.str("kcmc"),
-                credit = o.str("xf"),
-                teacher = o.str("xm"),
-                room = o.str("cdmc"),
-                building = o.str("lh"),
-                campus = o.str("xqmc"),
-                weekday = parseWeekday(o.str("xqj"), weekdayName),
-                weekdayName = weekdayName,
-                period = o.str("jcor").ifBlank { o.str("jcs") },
-                periodLabel = o.str("jc"),
-                weeks = o.str("zcd"),
-                className = o.str("jxbmc"),
-                classId = o.str("jxb_id"),
-                category = o.str("kclb"),
-                required = o.str("kcxz"),
-                assess = o.str("khfsmc"),
-                teachMode = o.str("skfsmc"),
-                hours = o.str("kczxs"),
-            )
-        } ?: emptyList()
-        val practices = (root["sjkList"] as? JsonArray)?.map { el ->
-            val o = el.jsonObject
-            PracticeCourse(
-                name = o.str("kcmc"),
-                weeks = o.str("qsjsz"),
-                teacher = o.str("jsxm"),
-                note = o.str("sjkcgs").ifBlank { o.str("qtkcgs") },
-            )
-        } ?: emptyList()
-        val yearName = xs.str("XNMC").ifBlank {
-            year.toIntOrNull()?.let { "$it-${it + 1}" }.orEmpty()
-        }
-        val termCode = xs.str("XQM").ifBlank { term }
-        val profile = StudentProfile(
-            name = xs.str("XM"),
-            studentId = xs.str("XH"),
-            studentKey = xs.str("XH_ID"),
-            className = xs.str("BJMC"),
-            major = xs.str("ZYMC"),
-            campus = xs.str("XQMC").ifBlank { xs.str("xqmc") }.ifBlank { slots.firstOrNull()?.campus.orEmpty() },
-            yearName = yearName,
-            termCode = termCode,
-            yearCode = xs.str("XNM").ifBlank { year },
-            termLabel = run {
-                // XQMMC 可能是 "2"，也可能是 "第二学期" 甚至 "2024-2025学年第一学期"：
-                // 含年份时数字 2 会误判，必须按学期字精确匹配。
-                val name = xs.str("XQMMC")
-                when {
-                    name.contains("第三学期") || name.contains("第3学期") -> "第3学期"
-                    name.contains("第二学期") || name.contains("第2学期") -> "第2学期"
-                    name.contains("第一学期") || name.contains("第1学期") -> "第1学期"
-                    termCode == "16" || name == "3" -> "第3学期"
-                    termCode == "12" || termCode == "2" || name == "2" -> "第2学期"
-                    else -> "第1学期"
-                }
-            },
-        )
-        return Triple(profile, slots, practices)
+        return parseJwxtTimetableObject(root, year, term)
     }
 
     override suspend fun fetchGrades(): List<GradeItem> {
@@ -441,19 +376,7 @@ class JwxtClient(
             extra = mapOf("queryModel.showCount" to "5000"),
         )
         val root = requireJsonObject(text, emptyHint = "成绩还没出来")
-        val items = root["items"] as? JsonArray ?: return emptyList()
-        return items.map { el ->
-            val o = el.jsonObject
-            GradeItem(
-                courseId = o.str("kch"),
-                courseName = o.str("kcmc"),
-                credit = o.str("xf"),
-                score = o.str("cj"),
-                gpa = o.str("jd"),
-                term = "${o.str("xnmmc")} ${o.str("xqmmc")}",
-                assess = o.str("ksxz"),
-            )
-        }
+        return parseJwxtGradesObject(root)
     }
 
     override suspend fun fetchExams(year: String, term: String): List<ExamItem> {
@@ -462,17 +385,7 @@ class JwxtClient(
             extra = mapOf("xnm" to year, "xqm" to term),
         )
         val root = requireJsonObject(text, emptyHint = "考试还没安排")
-        val items = root["items"] as? JsonArray ?: return emptyList()
-        return items.map { el ->
-            val o = el.jsonObject
-            ExamItem(
-                courseName = o.str("kcmc"),
-                time = o.str("kssj"),
-                room = o.str("cdmc"),
-                seat = o.str("zwh"),
-                status = o.str("ksmc").ifBlank { "已安排" },
-            )
-        }
+        return parseJwxtExamsObject(root)
     }
 
     override suspend fun fetchFreeRooms(year: String, term: String, weekday: String, start: String, end: String): List<FreeRoom> {
@@ -489,17 +402,7 @@ class JwxtClient(
             ),
         )
         val root = requireJsonObject(text, emptyHint = "空教室没有结果")
-        val items = root["items"] as? JsonArray ?: return emptyList()
-        return items.map { el ->
-            val o = el.jsonObject
-            FreeRoom(
-                name = o.str("cdmc"),
-                building = o.str("jxlmc"),
-                campus = o.str("xqmc"),
-                capacity = o.str("zws"),
-                type = o.str("cdlbmc"),
-            )
-        }
+        return parseJwxtFreeRoomsObject(root)
     }
 
     override suspend fun fetchNotices(): List<NoticeItem> {
@@ -593,7 +496,7 @@ class JwxtClient(
             fields["njdm_id"] = njdm
             fields["zyh_id"] = zyh
             val display = postXsxk(
-                "$displayUrl?gnmkdm=$gnmkdm",
+                appendUrlParam(displayUrl, "gnmkdm", gnmkdm, skipIfPresent = true),
                 mapOf(
                     "xkkz_id" to xkkzId,
                     "kklxdm" to kklxdm,
@@ -605,9 +508,17 @@ class JwxtClient(
                 ),
             )
             requireSession(display)
+            fields.remove("xkkz_xh")
+            fields.remove("kklxmc")
             fields.putAll(htmlHiddenFields(display))
-            indexFields["firstXkkzXh"]?.takeIf { it.isNotBlank() }?.let { fields["xkkz_xh"] = it }
-            indexFields["firstKklxmc"]?.takeIf { it.isNotBlank() }?.let { fields["kklxmc"] = it }
+            if (indexNo == 0) {
+                if (fields["xkkz_xh"].isNullOrBlank()) {
+                    indexFields["firstXkkzXh"]?.takeIf { it.isNotBlank() }?.let { fields["xkkz_xh"] = it }
+                }
+                if (fields["kklxmc"].isNullOrBlank()) {
+                    indexFields["firstKklxmc"]?.takeIf { it.isNotBlank() }?.let { fields["kklxmc"] = it }
+                }
+            }
             if (fields["jg_id"].isNullOrBlank()) {
                 fields["jg_id_1"]?.takeIf { it.isNotBlank() }?.let { fields["jg_id"] = it }
             }
@@ -638,7 +549,7 @@ class JwxtClient(
             kspage = (start + 1).toString(),
             jspage = (start + size).toString(),
         )
-        val text = postXsxk("$url?gnmkdm=$gnmkdm", params)
+        val text = postXsxk(appendUrlParam(url, "gnmkdm", gnmkdm, skipIfPresent = true), params)
         return xsxkObjects(text, "tmpList", "courses", "items").map { item ->
             offerFromJson(item, scope)
         }
@@ -654,7 +565,7 @@ class JwxtClient(
             jspage = "200",
             extra = mapOf("kch_id" to offer.courseId),
         )
-        val text = postXsxk("$url?gnmkdm=$gnmkdm", params)
+        val text = postXsxk(appendUrlParam(url, "gnmkdm", gnmkdm, skipIfPresent = true), params)
         return xsxkObjects(text, "tmpList", "data", "courses", "jxbList").map { item ->
             sectionFromJson(item, offer)
         }
@@ -662,7 +573,7 @@ class JwxtClient(
 
     override suspend fun selectCoursePick(offer: CoursePickOffer, section: CoursePickSection): String {
         val gnmkdm = xsxkGnmkdm()
-        val fresh = runCatching { fetchCoursePickSections(offer) }.getOrDefault(emptyList())
+        val fresh = requestResult { fetchCoursePickSections(offer) }.getOrDefault(emptyList())
         val hit = fresh.firstOrNull { row ->
             row.classId.isNotBlank() && (row.classId == section.classId || row.classId == section.doJxbId) ||
                 row.doJxbId.isNotBlank() && (row.doJxbId == section.doJxbId || row.doJxbId == section.classId)
@@ -670,7 +581,10 @@ class JwxtClient(
         val jxbIds = hit.doJxbId.ifBlank { hit.classId }
         if (jxbIds.isBlank()) error("没有拿到教学班编号")
         val url = api("courseSelect", "xsxk/zzxkyzbjk_xkBcZyZzxkYzb.html")
-        val text = postXsxk("$url?gnmkdm=$gnmkdm", selectFields(offer, hit.copy(doJxbId = jxbIds)))
+        val text = postXsxk(
+            appendUrlParam(url, "gnmkdm", gnmkdm, skipIfPresent = true),
+            selectFields(offer, hit.copy(doJxbId = jxbIds)),
+        )
         return parseSelectResult(text)
     }
 
@@ -678,7 +592,7 @@ class JwxtClient(
         val gnmkdm = xsxkGnmkdm()
         val url = api("courseChosen", "xsxk/zzxkyzb_cxZzxkYzbChoosedDisplay.html")
         val params = zzxkRequestParams(scope.params, keyword = "", kspage = "1", jspage = "200")
-        val text = postXsxk("$url?gnmkdm=$gnmkdm", params)
+        val text = postXsxk(appendUrlParam(url, "gnmkdm", gnmkdm, skipIfPresent = true), params)
         return xsxkObjects(text, "tmpList", "courses", "items", "data").map { item ->
             offerFromJson(item, scope).copy(selected = true)
         }
@@ -799,7 +713,7 @@ class JwxtClient(
         requireSession(text)
         val body = text.trim().trim('"')
         if (body == "1") return "选课成功"
-        val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+        val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
         val flag = root?.str("flag").orEmpty()
         val msg = root?.str("msg").orEmpty().ifBlank { root?.str("message").orEmpty() }
         if (flag == "1" || body.contains("\"flag\":\"1\"")) return msg.ifBlank { "选课成功" }
@@ -954,17 +868,162 @@ class JwxtClient(
             requireSession(body)
             error("教务这次没返回数据")
         }
-        return json.parseToJsonElement(body).jsonObject
+        val element = json.parseToJsonElement(body)
+        if (element is JsonNull) error(emptyHint)
+        return element as? JsonObject ?: error("教务这次没返回有效数据")
+    }
+}
+
+internal fun appendUrlParam(
+    url: String,
+    key: String,
+    value: String,
+    skipIfPresent: Boolean = false,
+): String {
+    val hashIdx = url.indexOf('#')
+    val base = if (hashIdx >= 0) url.substring(0, hashIdx) else url
+    val fragment = if (hashIdx >= 0) url.substring(hashIdx) else ""
+    if (skipIfPresent && Regex("""[?&]${Regex.escape(key)}=""").containsMatchIn(base)) {
+        return url
+    }
+    val sep = when {
+        '?' !in base -> "?"
+        base.endsWith("?") || base.endsWith("&") -> ""
+        else -> "&"
+    }
+    return "$base$sep$key=$value$fragment"
+}
+
+internal fun parseJwxtPublicKey(text: String): Pair<String, String> {
+    val root = runCatching { NoticeJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
+        ?: error("教务未返回有效公钥，请稍后再试")
+    val modulus = root.str("modulus").takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        ?: error("教务未返回有效公钥，请稍后再试")
+    val exponent = root.str("exponent").takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        ?: "AQAB"
+    return modulus to exponent
+}
+
+internal fun parseJwxtTimetableObject(
+    root: JsonObject,
+    year: String,
+    term: String,
+): Triple<StudentProfile, List<LessonSlot>, List<PracticeCourse>> {
+    val xs = root["xsxx"] as? JsonObject ?: JsonObject(emptyMap())
+    val slots = (root["kbList"] as? JsonArray)?.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        val weekdayName = o.str("xqjmc")
+        LessonSlot(
+            courseId = o.str("kch"),
+            courseName = o.str("kcmc"),
+            credit = o.str("xf"),
+            teacher = o.str("xm"),
+            room = o.str("cdmc"),
+            building = o.str("lh"),
+            campus = o.str("xqmc"),
+            weekday = parseWeekday(o.str("xqj"), weekdayName),
+            weekdayName = weekdayName,
+            period = o.str("jcor").ifBlank { o.str("jcs") },
+            periodLabel = o.str("jc"),
+            weeks = o.str("zcd"),
+            className = o.str("jxbmc"),
+            classId = o.str("jxb_id"),
+            category = o.str("kclb"),
+            required = o.str("kcxz"),
+            assess = o.str("khfsmc"),
+            teachMode = o.str("skfsmc"),
+            hours = o.str("kczxs"),
+        )
+    } ?: emptyList()
+    val practices = (root["sjkList"] as? JsonArray)?.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        PracticeCourse(
+            name = o.str("kcmc"),
+            weeks = o.str("qsjsz"),
+            teacher = o.str("jsxm"),
+            note = o.str("sjkcgs").ifBlank { o.str("qtkcgs") },
+        )
+    } ?: emptyList()
+    val yearName = xs.str("XNMC").ifBlank {
+        year.toIntOrNull()?.let { "$it-${it + 1}" }.orEmpty()
+    }
+    val termCode = xs.str("XQM").ifBlank { term }
+    val profile = StudentProfile(
+        name = xs.str("XM"),
+        studentId = xs.str("XH"),
+        studentKey = xs.str("XH_ID"),
+        className = xs.str("BJMC"),
+        major = xs.str("ZYMC"),
+        campus = xs.str("XQMC").ifBlank { xs.str("xqmc") }.ifBlank { slots.firstOrNull()?.campus.orEmpty() },
+        yearName = yearName,
+        termCode = termCode,
+        yearCode = xs.str("XNM").ifBlank { year },
+        termLabel = run {
+            val name = xs.str("XQMMC")
+            when {
+                name.contains("第三学期") || name.contains("第3学期") -> "第3学期"
+                name.contains("第二学期") || name.contains("第2学期") -> "第2学期"
+                name.contains("第一学期") || name.contains("第1学期") -> "第1学期"
+                termCode == "16" || name == "3" -> "第3学期"
+                termCode == "12" || termCode == "2" || name == "2" -> "第2学期"
+                else -> "第1学期"
+            }
+        },
+    )
+    return Triple(profile, slots, practices)
+}
+
+internal fun parseJwxtGradesObject(root: JsonObject): List<GradeItem> {
+    val items = root["items"] as? JsonArray ?: return emptyList()
+    return items.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        GradeItem(
+            courseId = o.str("kch"),
+            courseName = o.str("kcmc"),
+            credit = o.str("xf"),
+            score = o.str("cj"),
+            gpa = o.str("jd"),
+            term = "${o.str("xnmmc")} ${o.str("xqmmc")}",
+            assess = o.str("ksxz"),
+        )
+    }
+}
+
+internal fun parseJwxtExamsObject(root: JsonObject): List<ExamItem> {
+    val items = root["items"] as? JsonArray ?: return emptyList()
+    return items.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        ExamItem(
+            courseName = o.str("kcmc"),
+            time = o.str("kssj"),
+            room = o.str("cdmc"),
+            seat = o.str("zwh"),
+            status = o.str("ksmc").ifBlank { "已安排" },
+        )
+    }
+}
+
+internal fun parseJwxtFreeRoomsObject(root: JsonObject): List<FreeRoom> {
+    val items = root["items"] as? JsonArray ?: return emptyList()
+    return items.mapNotNull { el ->
+        val o = el as? JsonObject ?: return@mapNotNull null
+        FreeRoom(
+            name = o.str("cdmc"),
+            building = o.str("jxlmc"),
+            campus = o.str("xqmc"),
+            capacity = o.str("zws"),
+            type = o.str("cdlbmc"),
+        )
     }
 }
 
 private fun JsonObject.str(key: String): String =
-    (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+    (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.trim().orEmpty()
 
 private fun JsonObject.flat(): Map<String, String> {
     val out = linkedMapOf<String, String>()
     for ((key, value) in this) {
-        val primitive = value as? JsonPrimitive ?: continue
+        val primitive = (value as? JsonPrimitive)?.takeUnless { it is JsonNull } ?: continue
         out[key] = primitive.contentOrNull?.trim().orEmpty()
     }
     return out
@@ -1089,7 +1148,7 @@ internal fun jwxtLoginRequiresCaptcha(html: String): Boolean {
         !yzmTag.contains("type='hidden'", ignoreCase = true)
 }
 
-private fun htmlInputValueFlexible(html: String, id: String): String {
+internal fun htmlInputValueFlexible(html: String, id: String): String {
     val tag = Regex(
         """<input\b[^>]*\b(?:id|name)\s*=\s*["']?${Regex.escape(id)}["']?[^>]*>""",
         RegexOption.IGNORE_CASE,
@@ -1269,7 +1328,7 @@ internal fun parseNewsList(html: String): List<NoticeItem> =
 internal fun parseNewsJson(text: String): List<NoticeItem> {
     val body = text.trim()
     if (body.isEmpty() || body == "null" || body.startsWith("<")) return emptyList()
-    val root = runCatching { NoticeJson.parseToJsonElement(body).jsonObject }
+    val root = runCatching { NoticeJson.parseToJsonElement(body) as? JsonObject }
         .getOrNull() ?: return emptyList()
     val items = root["items"] as? JsonArray ?: return emptyList()
     return items.mapNotNull { el ->
@@ -1294,7 +1353,7 @@ internal fun parseNewsJson(text: String): List<NoticeItem> {
 internal fun parseDbsyJson(text: String): List<NoticeItem> {
     val body = text.trim()
     if (body.isEmpty() || body == "null" || body.startsWith("<")) return emptyList()
-    val root = runCatching { NoticeJson.parseToJsonElement(body).jsonObject }
+    val root = runCatching { NoticeJson.parseToJsonElement(body) as? JsonObject }
         .getOrNull() ?: return emptyList()
     val items = root["items"] as? JsonArray ?: return emptyList()
     return items.mapNotNull { el ->

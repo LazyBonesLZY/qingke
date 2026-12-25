@@ -31,7 +31,7 @@ class GdstyClient(
     private val AIC = aicOrigin.trim().trimEnd('/')
     private val JW = jwOrigin.trim().trimEnd('/')
     private val BASE = "$JW/jsxsd"
-    private val cookieHost = JW.substringAfter("://").substringBefore("/")
+    private val cookieHost = JW.substringAfter("://").substringBefore("/").substringBefore(":").lowercase()
 
     // 验证码和 __VIEWSTATE 是同一张登录页的产物：重开页面会让用户刚填的码作废，
     // 所以这两样必须一起留到提交那一刻。按 captchaId 分桶存：并发两次登录
@@ -42,9 +42,11 @@ class GdstyClient(
 
     @OptIn(ExperimentalEncodingApi::class)
     override suspend fun fetchCaptcha(): LoginCaptcha? {
-        val html = client.get("$AIC$AIC_LOGIN_PATH") {
+        val resp = client.get("$AIC$AIC_LOGIN_PATH") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp, allowRedirect = true)
+        val html = resp.bodyAsText()
         val viewState = hiddenField(html, "__VIEWSTATE")
         val viewStateGen = hiddenField(html, "__VIEWSTATEGENERATOR")
         val encoded = AIC_CAPTCHA.find(html)?.groupValues?.get(1) ?: return null
@@ -63,7 +65,7 @@ class GdstyClient(
         password: String,
         captcha: String,
         captchaId: String,
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = requestResult {
         if (captcha.isBlank()) error("这所学校要从综合系统进，先填验证码")
         val pending = pendingLogins[captchaId]
         if (pending == null) {
@@ -87,6 +89,7 @@ class GdstyClient(
             header(HttpHeaders.Referrer, "$AIC$AIC_LOGIN_PATH")
             header(HttpHeaders.Origin, AIC)
         }
+        checkKingosoftHttpResponse(response, allowRedirect = true)
         val body = response.bodyAsText()
         // AIC 登录成功回的是 302，跳到 index.aspx 再进 Default.aspx。Ktor 的
         // HttpRedirectConfig.checkHttpMethod 默认只放 GET/HEAD 过，POST 的 302 会
@@ -94,7 +97,7 @@ class GdstyClient(
         // 会被当成失败。失败时是 200 加一段 alert 脚本。
         val location = response.headers[HttpHeaders.Location].orEmpty()
         if (response.status.value !in 300..399 || location.contains("login.aspx", ignoreCase = true)) {
-            throw error(gdstyLoginTip(body).ifBlank { "学号或密码不正确" })
+            error(gdstyLoginTip(body).ifBlank { "学号或密码不正确" })
         }
         pendingLogins = pendingLogins - captchaId
         lastStudentId = studentId
@@ -127,14 +130,17 @@ class GdstyClient(
     }
 
     /** slogin.aspx 返回的页面里，跳转地址写在 meta refresh 的 content 里。 */
-    private suspend fun fetchTicket(): String =
-        client.get("$AIC$AIC_SLOGIN_PATH") {
+    private suspend fun fetchTicket(): String {
+        val resp = client.get("$AIC$AIC_SLOGIN_PATH") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$AIC/")
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp, allowRedirect = true)
+        return resp.bodyAsText()
             .let { AIC_TICKET.find(it)?.groupValues?.get(1).orEmpty() }
             .replace("&amp;", "&")
             .trim()
+    }
 
     override suspend fun ensureSession() {
         keepJwCookie()
@@ -147,10 +153,12 @@ class GdstyClient(
      */
     override suspend fun keepAlive(): Boolean {
         keepJwCookie()
-        val body = client.get("$BASE/framework/blankPage.jsp") {
+        val resp = client.get("$BASE/framework/blankPage.jsp") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp)
+        val body = resp.bodyAsText()
         if (isGdstyLoginPage(body)) error(SESSION_LOST_HINT)
         return true
     }
@@ -184,7 +192,7 @@ class GdstyClient(
         requireGdstySession(page)
         val weeks = parseGdstyWeeks(page)
         val termStart = weeks.firstOrNull { it.week == 1 }?.monday?.toString().orEmpty()
-        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term)) return null
+        if (termStart.isBlank() || !termStartMatchesTerm(termStart, year, term, kingosoft = true)) return null
         val today = nowDateTime().date
         val current = weeks
             .firstOrNull { today >= it.monday && today <= it.monday.plus(DatePeriod(days = 6)) }
@@ -217,12 +225,13 @@ class GdstyClient(
                 mapOf("xnxq01id" to termId, "zc" to "", "sfFD" to "1", "kbjcmsid" to template),
             ).also { requireGdstySession(it) }
         }
+        requireKingosoftTable(html, "kbtable", "课表", allowEmptyDataHint = false)
         // 教务没有课程目录页（main_index_loadwdkc 是错误页），学分学时只在成绩表里，
         // 课表格子本身不带，所以这里不编一个目录出来。
         val slots = parseGdstyTimetable(html)
         val practices = parseZhkuPractices(html, emptyList(), slots)
         val profile = parseGdstyProfile(
-            html = runCatching { get("$BASE/grxx/xsxx") }.getOrDefault(""),
+            html = requestResult { get("$BASE/grxx/xsxx") }.getOrDefault(""),
             xnxq = htmlSelectedValue(html, "xnxq01id").ifBlank { termId },
         ).copy(periodTimes = parseGdstyPeriodTimes(html))
         return Triple(profile, slots, practices)
@@ -234,6 +243,7 @@ class GdstyClient(
             mapOf("kksj" to "", "kcxz" to "", "kcsx" to "", "kcmc" to "", "xsfs" to "all"),
         )
         requireGdstySession(page)
+        requireKingosoftTable(page, "dataList", "成绩")
         return parseZhkuGrades(page)
     }
 
@@ -243,6 +253,7 @@ class GdstyClient(
             mapOf("xnxqid" to zhkuTermId(year, term), "xqlb" to "", "xqlbmc" to ""),
         )
         requireGdstySession(page)
+        requireKingosoftTable(page, "dataList", "考试")
         return parseZhkuExams(page)
     }
 
@@ -259,6 +270,7 @@ class GdstyClient(
     override suspend fun fetchNotices(): List<NoticeItem> {
         val page = get("$BASE/ggly/ysgg_query")
         requireGdstySession(page)
+        requireKingosoftTable(page, "dataList", "通知")
         return parseZhkuNotices(page)
     }
 
@@ -298,10 +310,12 @@ class GdstyClient(
 
     private suspend fun fetchHome(): String {
         keepJwCookie()
-        return client.get("$BASE/framework/xsMain.jsp") {
+        val resp = client.get("$BASE/framework/xsMain.jsp") {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$JW/")
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp, allowRedirect = true)
+        return resp.bodyAsText()
     }
 
     private suspend fun keepJwCookie() {
@@ -310,15 +324,17 @@ class GdstyClient(
 
     private suspend fun get(url: String): String {
         keepJwCookie()
-        return client.get(url) {
+        val resp = client.get(url) {
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp)
+        return resp.bodyAsText()
     }
 
     private suspend fun post(url: String, fields: Map<String, String>): String {
         keepJwCookie()
-        return client.submitForm(
+        val resp = client.submitForm(
             url = url,
             formParameters = Parameters.build {
                 fields.forEach { (key, value) -> append(key, value) }
@@ -327,7 +343,9 @@ class GdstyClient(
             header(HttpHeaders.UserAgent, QINGKE_UA)
             header(HttpHeaders.Referrer, "$BASE/framework/xsMain.jsp")
             header(HttpHeaders.Origin, JW)
-        }.bodyAsText()
+        }
+        checkKingosoftHttpResponse(resp)
+        return resp.bodyAsText()
     }
 
     private fun hiddenField(html: String, name: String): String =
@@ -455,21 +473,26 @@ private fun normalizeGdstyCell(piece: String): String {
  * 所以这里只留「1、2节」这种干净的节次名。
  */
 internal fun gdstyPeriodLabel(raw: String): String =
-    zhkuPlain(raw)
-        .replace(Regex("""\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}"""), " ")
+    stripKingosoftClockRanges(zhkuPlain(raw))
         .replace(Regex("""\s+"""), " ")
         .trim()
 
 /** 节次行的写法是「1、2节 08:30-09:50」，单节是「5节」，中午那行没有编号。 */
 internal fun gdstyPeriodFromLabel(label: String): String {
-    if (label.contains("中午")) return "中午"
-    val span = Regex("""(\d+)\s*[、,，\-－～~—到]\s*(\d+)""").find(label)
-    if (span != null) return "${span.groupValues[1]}-${span.groupValues[2]}"
-    val single = Regex("""(?:第\s*)?(\d+)\s*节""").find(label) ?: return ""
-    return single.groupValues[1]
+    val clean = stripKingosoftClockRanges(label)
+    if (clean.contains("中午")) return "中午"
+    val span = Regex("""(\d+)\s*[、,，\-－～~—到]\s*(\d+)""").find(clean)
+    if (span != null) {
+        val a = span.groupValues[1].toIntOrNull()?.takeIf { it in 0..99 }
+        val b = span.groupValues[2].toIntOrNull()?.takeIf { it in 0..99 }
+        if (a != null && b != null) return "$a-$b"
+    }
+    val single = Regex("""(?:第\s*)?(\d+)\s*节""").find(clean) ?: return ""
+    val n = single.groupValues[1].toIntOrNull()?.takeIf { it in 0..99 } ?: return ""
+    return "$n"
 }
 
-private val ClockRange = Regex("""(\d{1,2}:\d{2})\s*[-—~～]\s*(\d{1,2}:\d{2})""")
+private val ClockRange = Regex("""(\d{1,2}[:：]\d{2})\s*[-—–~～到至]\s*(\d{1,2}[:：]\d{2})""")
 
 /**
  * 从强智课表的节次行抄时间。表头写法各校不同，但都长这样：
@@ -491,7 +514,9 @@ internal fun kingosoftPeriodTimes(
             val key = keyOf(raw)
             if (key.isBlank()) continue
             val hit = ClockRange.find(zhkuPlain(raw)) ?: continue
-            out[key] = "${hit.groupValues[1]}-${hit.groupValues[2]}"
+            val start = normalizeClock(hit.groupValues[1]) ?: continue
+            val end = normalizeClock(hit.groupValues[2]) ?: continue
+            if (end > start) out[key] = "$start-$end"
         }
         return out
     }
@@ -534,7 +559,11 @@ internal fun parseGdstyProfile(html: String, xnxq: String): StudentProfile {
         yearName = yearName,
         termCode = term,
         yearCode = year,
-        termLabel = if (term == "2") "第2学期" else "第1学期",
+        termLabel = when (term) {
+            "2" -> "第2学期"
+            "3" -> "第3学期"
+            else -> "第1学期"
+        },
     )
 }
 

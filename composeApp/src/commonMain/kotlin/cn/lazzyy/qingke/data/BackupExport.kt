@@ -5,11 +5,12 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
 
 const val BACKUP_FORMAT_VERSION = 1
 
@@ -95,6 +96,7 @@ data class BackupSettings(
     val tomorrowReminderEnabled: Boolean = false,
     val dailyCareEnabled: Boolean = true,
     val careToneMode: String = CARE_TONE_FUN,
+    val customJwxt: CustomJwxt = CustomJwxt(),
 )
 
 data class BackupPreview(
@@ -182,6 +184,7 @@ fun AppSnapshot.toBackupV1(nowMillis: Long = Clock.System.now().toEpochMilliseco
             tomorrowReminderEnabled = settings.tomorrowReminderEnabled,
             dailyCareEnabled = settings.dailyCareEnabled,
             careToneMode = settings.resolvedCareToneMode(),
+            customJwxt = settings.customJwxt,
         ),
     )
 
@@ -193,7 +196,7 @@ fun exportBackupJson(
 fun parseBackupJson(raw: String): Result<BackupPreview> = runCatching {
     val text = raw.trim()
     require(text.isNotEmpty()) { "备份文件为空" }
-    val root = backupJson.parseToJsonElement(text).jsonObject
+    val root = backupJson.parseToJsonElement(text) as? JsonObject ?: error("不是有效的青课备份文件")
     val backup = if ("formatVersion" in root) {
         val decoded = backupJson.decodeFromString(QingkeBackupV1.serializer(), text)
         require(decoded.formatVersion in 1..BACKUP_FORMAT_VERSION) {
@@ -214,9 +217,14 @@ fun parseBackupJson(raw: String): Result<BackupPreview> = runCatching {
     } else {
         ""
     }
+    val label = if (school == School.Custom && backup.settings.customJwxt.name.isNotBlank()) {
+        backup.settings.customJwxt.name.trim()
+    } else {
+        school?.label ?: backup.schoolId.ifBlank { School.Default.label }
+    }
     BackupPreview(
         backup = backup,
-        schoolLabel = school?.label ?: backup.schoolId.ifBlank { School.Default.label },
+        schoolLabel = label,
         courseCount = uniqueCourses(backup.slots).size,
         slotCount = backup.slots.size,
         customSlotCount = backup.settings.customSlots.size,
@@ -233,17 +241,32 @@ fun applyBackup(
 ): AppSnapshot {
     val bs = backup.settings
     val validSchoolId = School.entries.firstOrNull { it.id == backup.schoolId }?.id ?: current.settings.schoolId
+    val schoolChanged = validSchoolId != current.settings.schoolId
+    val currentStudent = current.session.studentId.trim().ifBlank { current.profile.studentId.trim() }
+    val backupStudent = backup.profile.studentId.trim()
+    val accountChanged = currentStudent.isNotBlank() && backupStudent.isNotBlank() && currentStudent != backupStudent
+    val customPortalChanged = validSchoolId == School.Custom.id &&
+        bs.customJwxt != CustomJwxt() &&
+        (bs.customJwxt.originClean() != current.settings.customJwxt.originClean() ||
+            bs.customJwxt.normalizedKind() != current.settings.customJwxt.normalizedKind())
+    val effectiveReset = resetSession || schoolChanged || accountChanged || customPortalChanged
     val mergedProfile = backup.profile.copy(
-        studentKey = if (resetSession) "" else current.profile.studentKey,
+        studentKey = if (effectiveReset) "" else current.profile.studentKey,
     )
+    val nextCustomJwxt = if (validSchoolId == School.Custom.id || bs.customJwxt != CustomJwxt()) {
+        bs.customJwxt
+    } else {
+        current.settings.customJwxt
+    }
     val nextSettings = current.settings.copy(
         schoolId = validSchoolId,
+        customJwxt = nextCustomJwxt,
         yearCode = bs.yearCode,
         termCode = bs.termCode,
         manualTermSync = bs.manualTermSync,
-        currentWeek = bs.currentWeek.coerceIn(1, 30),
+        currentWeek = bs.currentWeek.coerceIn(1, 40),
         termStart = bs.termStart,
-        weekCount = bs.weekCount.coerceIn(0, 30),
+        weekCount = bs.weekCount.coerceIn(0, 40),
         customSlots = bs.customSlots,
         courseAliases = bs.courseAliases,
         roomAliases = bs.roomAliases,
@@ -319,27 +342,31 @@ fun applyBackup(
             CARE_TONE_CALM, CARE_TONE_MESUGAKI -> bs.careToneMode
             else -> CARE_TONE_FUN
         },
-        coursePickQueue = if (resetSession) emptyList() else current.settings.coursePickQueue,
-        coursePickOwner = if (resetSession) "" else current.settings.coursePickOwner,
+        coursePickQueue = if (effectiveReset) emptyList() else current.settings.coursePickQueue,
+        coursePickOwner = if (effectiveReset) "" else current.settings.coursePickOwner,
+        utilityBind = if (effectiveReset) UtilityBind() else current.settings.utilityBind,
+        utilityBuilding = if (effectiveReset) "" else current.settings.utilityBuilding,
+        utilityRoom = if (effectiveReset) "" else current.settings.utilityRoom,
     )
     return current.copy(
         profile = mergedProfile,
         slots = backup.slots,
         practices = backup.practices,
         settings = nextSettings,
-        session = if (resetSession) SessionState() else current.session,
-        grades = if (resetSession) emptyList() else current.grades,
-        exams = if (resetSession) emptyList() else current.exams,
-        notices = if (resetSession) emptyList() else current.notices,
-        hall = if (resetSession) HallSnapshot() else current.hall,
-        rooms = if (resetSession) emptyList() else current.rooms,
+        session = if (effectiveReset) SessionState() else current.session,
+        grades = if (effectiveReset) emptyList() else current.grades,
+        exams = if (effectiveReset) emptyList() else current.exams,
+        notices = if (effectiveReset) emptyList() else current.notices,
+        hall = if (effectiveReset) HallSnapshot() else current.hall,
+        utility = if (effectiveReset) UtilitySnapshot() else current.utility,
+        rooms = if (effectiveReset) emptyList() else current.rooms,
         syncWarnings = emptyList(),
     )
 }
 
 /**
  * 导出标准 RFC 5545 (.ics) 日历文件。
- * 按学期每一天经 [forDate] 展开，自动生效单双周、节假日放假、学校云调休及手动调课。
+ * 按学期每一天及窗外调课目标日经 [forDate] 展开，自动生效单双周、节假日放假、学校云调休及手动调课。
  */
 fun exportScheduleIcs(
     snapshot: AppSnapshot,
@@ -348,7 +375,7 @@ fun exportScheduleIcs(
 ): IcsExportResult {
     val allSlots = snapshot.allSlots()
     val settings = snapshot.settings
-    val weekCount = settings.resolvedWeekCount(allSlots).coerceIn(1, 30)
+    val weekCount = settings.resolvedWeekCount(allSlots).coerceIn(1, 40)
     val startMonday = settings.termStartMonday()
         ?: termStartFromCurrentWeek(today, resolvedCurrentWeek(settings, today).coerceAtLeast(1))
     val school = snapshot.resolved()
@@ -378,37 +405,25 @@ fun exportScheduleIcs(
         "END:VTIMEZONE",
     )
 
+    val termDates = (0 until (weekCount * 7)).map { startMonday.plus(DatePeriod(days = it)) }
+    val minExportDate = startMonday.minus(DatePeriod(days = 365))
+    val maxExportDate = startMonday.plus(DatePeriod(days = weekCount * 7 + 365))
+    val extraDates = buildList {
+        resolvedScheduleShifts(settings, snapshot.scheduleAdjust, today).forEach { shift ->
+            parseIsoDate(shift.toDate)?.let(::add)
+        }
+        settings.courseAdjustments.forEach { adj ->
+            if (!adj.cancelled) parseIsoDate(adj.toDate)?.let(::add)
+        }
+    }.filter { it >= minExportDate && it <= maxExportDate }
+    val exportDates = (termDates + extraDates).distinct().sorted()
+
     var eventCount = 0
-    for (dayOffset in 0 until (weekCount * 7)) {
-        val date = startMonday.plus(DatePeriod(days = dayOffset))
+    for (date in exportDates) {
         val daySlots = allSlots.forDate(date, settings, today, snapshot.scheduleAdjust, snapshot.holidays)
         if (daySlots.isEmpty()) continue
         daySlots.forEachIndexed { index, slot ->
-            val range = school.clockRangeOf(slot.period).takeIf { it.contains("-") }
-                ?: if (school.hasPeriodClock) "" else periodClockRange(slot.period)
-            val fallbackSpan = parsePeriodSpan(slot.period)
-            val defaultStart = when {
-                fallbackSpan == null -> "09:00"
-                fallbackSpan.start == 0 -> "07:30"
-                fallbackSpan.start >= 17 -> "22:00"
-                else -> "09:00"
-            }
-            val startClock = normalizeClock(range.substringBefore("-"))
-                ?: (if (school.hasPeriodClock) "" else periodStart(slot.period)).ifBlank { defaultStart }
-            val rawEndClock = normalizeClock(range.substringAfter("-", ""))
-                ?: (if (school.hasPeriodClock) "" else periodEnd(slot.period))
-            val startMin = startClock.substringBefore(":").toInt() * 60 + startClock.substringAfter(":").toInt()
-            val rawEndMin = rawEndClock.takeIf { it.contains(":") }?.let {
-                it.substringBefore(":").toInt() * 60 + it.substringAfter(":").toInt()
-            }
-            // 严禁写出 DTEND <= DTSTART 的非法 RFC 5545 日历事件（例如 15-18 跨未设时钟节次）
-            val endClock = if (rawEndMin != null && rawEndMin > startMin) {
-                rawEndClock
-            } else {
-                val durMin = if (fallbackSpan?.start == 0 && fallbackSpan.end == 0) 45 else 80
-                val clamped = (startMin + durMin).coerceAtMost(23 * 60 + 55)
-                "${(clamped / 60).toString().padStart(2, '0')}:${(clamped % 60).toString().padStart(2, '0')}"
-            }
+            val (startClock, endClock) = resolveIcsClockRange(slot.period, school)
             val location = when {
                 slot.room.isBlank() -> slot.building
                 slot.building.isBlank() || slot.building in slot.room -> slot.room
@@ -461,6 +476,85 @@ fun suggestedBackupFileName(date: LocalDate = nowDateTime().date): String =
 
 fun suggestedIcsFileName(date: LocalDate = nowDateTime().date): String =
     "qingke-schedule-${formatIcsDate(date)}.ics"
+
+private fun icsClockMinutes(hm: String): Int? {
+    val clean = normalizeClock(hm) ?: return null
+    return clean.substringBefore(":").toInt() * 60 + clean.substringAfter(":").toInt()
+}
+
+private fun icsMinutesToClock(total: Int): String {
+    val clamped = total.coerceIn(0, 23 * 60 + 59)
+    return "${(clamped / 60).toString().padStart(2, '0')}:${(clamped % 60).toString().padStart(2, '0')}"
+}
+
+/**
+ * 为 .ics 导出推算单门课的起止时钟：
+ * 1. 优先使用学校完整已知作息 [ResolvedSchool.clockRangeOf]；
+ * 2. 若仅部分小节已知（如广软 15-18 / 0-2），取已知端点并按节数顺推，不再错排到 09:00-10:20；
+ * 3. 若超出该校预设末节（如中山学院/生态 13-14、广软 17-18），从该校最晚已知节次向后顺推；
+ * 4. 其余未设时钟的 1..16 常规节次按内置节次表估算，并严格保证 DTEND > DTSTART。
+ */
+internal fun resolveIcsClockRange(period: String, school: ResolvedSchool): Pair<String, String> {
+    val exact = school.clockRangeOf(period)
+    if (exact.contains("-")) {
+        val s = normalizeClock(exact.substringBefore("-"))
+        val e = normalizeClock(exact.substringAfter("-"))
+        if (s != null && e != null && e > s) return s to e
+    }
+    val span = parsePeriodSpan(period)
+        ?: return if (period.contains("中午")) "12:30" to "13:50" else "09:00" to "10:20"
+
+    val knownBlocks = if (school.hasPeriodClock) {
+        school.periodBlocks.mapNotNull { block ->
+            val bSpan = parsePeriodSpan(block.label) ?: return@mapNotNull null
+            val bEnd = icsClockMinutes(block.end) ?: return@mapNotNull null
+            bSpan to bEnd
+        }
+    } else {
+        emptyList()
+    }
+    val prevBlock = knownBlocks
+        .filter { (bSpan, _) -> bSpan.end >= 1 && bSpan.end < span.start }
+        .maxByOrNull { (bSpan, _) -> bSpan.end }
+
+    val builtinStartMin = icsClockMinutes(periodStart("${span.start}"))
+    val knownStartMin = school.sectionTime(span.start)?.first?.let(::icsClockMinutes)
+    val extrapolatedStartMin = prevBlock?.let { (bSpan, bEndMin) ->
+        bEndMin + 10 + (span.start - bSpan.end - 1).coerceAtLeast(0) * 45
+    }
+
+    var startMin = when {
+        knownStartMin != null -> knownStartMin
+        span.start == 0 -> 7 * 60 + 30
+        span.start >= 17 -> maxOf(extrapolatedStartMin ?: (22 * 60), 22 * 60)
+        extrapolatedStartMin != null && (builtinStartMin == null || extrapolatedStartMin > builtinStartMin) ->
+            extrapolatedStartMin
+        builtinStartMin != null -> builtinStartMin
+        else -> 9 * 60
+    }
+
+    val knownEndMin = school.sectionTime(span.end)?.second?.let(::icsClockMinutes)
+    val builtinEndMin = icsClockMinutes(periodEnd("${span.end}"))
+    val sectionCount = (span.end - span.start + 1).coerceAtLeast(1)
+    val estimatedDur = if (span.start == 0 && span.end == 0) 45 else (sectionCount * 40).coerceIn(45, 240)
+    var endMin = when {
+        knownEndMin != null && knownEndMin > startMin -> knownEndMin
+        extrapolatedStartMin != null && (builtinStartMin == null || extrapolatedStartMin > builtinStartMin) ->
+            startMin + estimatedDur
+        builtinEndMin != null && builtinEndMin > startMin && span.end <= 16 -> builtinEndMin
+        else -> startMin + estimatedDur
+    }
+
+    // 严禁写出 DTEND <= DTSTART 或跨日超过 23:55 的非法 RFC 5545 事件
+    if (startMin > 23 * 60 + 10) {
+        startMin = 23 * 60 + 10
+    }
+    endMin = endMin.coerceAtMost(23 * 60 + 55)
+    if (endMin <= startMin) {
+        endMin = (startMin + 45).coerceAtMost(23 * 60 + 55)
+    }
+    return icsMinutesToClock(startMin) to icsMinutesToClock(endMin)
+}
 
 private fun formatIcsDate(date: LocalDate): String =
     "${date.year.toString().padStart(4, '0')}${date.monthNumber.toString().padStart(2, '0')}${date.dayOfMonth.toString().padStart(2, '0')}"

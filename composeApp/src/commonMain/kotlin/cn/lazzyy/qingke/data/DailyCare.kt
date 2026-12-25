@@ -228,9 +228,10 @@ fun dailyCareHint(
         )
     }
     val lastEnd = lastClassEndMinutes(today, school)
-    val eveningReady = nowMinutes >= maxOf(19 * 60, lastEnd ?: 0)
+    val hasUnclockedToday = school.hasPeriodClock && today.any { !school.clockKnown(it.period) }
+    val eveningReady = !hasUnclockedToday && nowMinutes >= maxOf(19 * 60, lastEnd ?: 0)
     if (eveningReady && tomorrow != null) return tomorrow
-    if (upcoming != null && upcoming.room.isNotBlank() && school.clockKnown(upcoming.period)) {
+    if (school.hasPeriodClock && upcoming != null && upcoming.room.isNotBlank() && school.clockKnown(upcoming.period)) {
         val nextStart = careClockMinutes(school.periodStartOf(upcoming.period))
         if (nextStart != null && nextStart - nowMinutes in 0..35) {
             val lastRoom = today.asSequence()
@@ -309,7 +310,7 @@ fun smartDailyCareHint(
     }
 
     // 2. 连堂换教室（仅课间/课前 35 分钟内触发）
-    if (!inClass && hero != null && hero.room.isNotBlank() && school.clockKnown(hero.period)) {
+    if (!inClass && school.hasPeriodClock && hero != null && hero.room.isNotBlank() && school.clockKnown(hero.period)) {
         val nextStart = careClockMinutes(school.periodStartOf(hero.period))
         if (nextStart != null && nextStart - nowMinutes in 0..35) {
             val prevDifferentRoom = todaySlots.asSequence()
@@ -455,7 +456,8 @@ fun smartDailyCareHint(
     }
 
     // 7. 晚间明日剧透：必须在 19:00 之后 且 今日所有课程（含晚课）都已结束后才展示！
-    val afterAllTodayClasses = todaySlots.isEmpty() || allFinished || (lastEnd != null && nowMinutes >= lastEnd)
+    //    有作息学校存在未设时钟课程时严格尊重 !hasUnclockedToday；无作息学校 19:00 后直接允许次日预告。
+    val afterAllTodayClasses = todaySlots.isEmpty() || allFinished || !school.hasPeriodClock
     if (nowMinutes >= 19 * 60 && afterAllTodayClasses) {
         return tomorrowCareHint(snapshot, now.date, tone = tone)
     }

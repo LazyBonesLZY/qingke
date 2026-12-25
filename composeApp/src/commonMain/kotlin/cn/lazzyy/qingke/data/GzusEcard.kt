@@ -78,7 +78,7 @@ class GzusEcardClient(
         val row = if (bind.readyToQuery()) {
             null
         } else {
-            runCatching { rooms() }.getOrDefault(emptyList()).firstOrNull { it.matchesBind(bind) }
+            requestResult { rooms() }.getOrDefault(emptyList()).firstOrNull { it.matchesBind(bind) }
         }
         val query = bind.mergeWith(row)
         val fields = balanceFields(query)
@@ -95,7 +95,7 @@ class GzusEcardClient(
         var refused = ""
         var failure: Throwable? = null
         for (implType in ECARD_IMPL_TYPES) {
-            val root = runCatching { post("powerfee/getBalance", fields + ("implType" to implType)) }
+            val root = requestResult { post("powerfee/getBalance", fields + ("implType" to implType)) }
                 .onFailure { failure = it }
                 .getOrNull() ?: continue
             if (ecardDenied(root)) continue
@@ -112,8 +112,8 @@ class GzusEcardClient(
         }
         power = power.ifBlank { row?.power.orEmpty() }
         val ready = power.isNotBlank() || cold.isNotBlank() || hot.isNotBlank()
-        // 一条都没查成而且是网络问题，就照实说，别糊成"没查到读数"。
-        if (!ready) failure?.let { if (isTransientNetwork(it)) throw it }
+        // 一条都没查成而且是网络或服务不可用问题，就照实说，别糊成"没查到读数"。
+        if (!ready) failure?.let { if (isTransientNetwork(it) || isServerUnavailable(it)) throw it }
         return UtilitySnapshot(
             ready = ready,
             building = listOf(query.areaName, query.buildingName).filter { it.isNotBlank() }.joinToString(" "),
@@ -129,14 +129,14 @@ class GzusEcardClient(
     private suspend fun fetchRooms(): List<EcardRoomRow> {
         var last: Throwable? = null
         for (implType in ECARD_IMPL_TYPES) {
-            val root = runCatching { post("powerfee/getRoomInfo", mapOf("implType" to implType)) }
+            val root = requestResult { post("powerfee/getRoomInfo", mapOf("implType" to implType)) }
                 .onFailure { last = it }
                 .getOrNull() ?: continue
             if (ecardDenied(root)) continue
             val rows = parseRoomRows(root)
             if (rows.isNotEmpty()) return rows
         }
-        last?.let { if (isTransientNetwork(it)) throw it }
+        last?.let { if (isTransientNetwork(it) || isServerUnavailable(it)) throw it }
         return emptyList()
     }
 
@@ -153,15 +153,18 @@ class GzusEcardClient(
     }
 
     private suspend fun post(path: String, fields: Map<String, String>): JsonObject {
-        val text = client.submitForm(
+        val resp = client.submitForm(
             url = "$GZUS_ECARD_ORIGIN/$path",
             formParameters = Parameters.build {
                 fields.forEach { (key, value) -> if (value.isNotBlank()) append(key, value) }
             },
         ) {
             ecardHeaders(wechat = true)
-        }.bodyAsText()
-        return parseEcardJson(text)
+        }
+        if (resp.status.value in 500..599) {
+            throw ServerUnavailableException("校园卡服务暂时不可用（HTTP ${resp.status.value}），请稍后再试")
+        }
+        return parseEcardJson(resp.bodyAsText())
     }
 }
 
@@ -502,16 +505,27 @@ internal fun JsonObject.toUtilityBind(): UtilityBind {
     )
 }
 
+/**
+ * 合并用户本地绑定宿舍与一卡通 memberInfo 宿舍：
+ * - 用户未绑定宿舍时，自动采用一卡通返回的宿舍；
+ * - 用户已手动绑定宿舍时，严禁被一卡通旧宿舍覆写，仅在两者指向同一宿舍时补齐缺失编号。
+ */
 internal fun mergeUtilityBind(local: UtilityBind, ecard: UtilityBind): UtilityBind {
+    if (!local.hasRoom()) {
+        if (!ecard.hasRoom()) return local
+        return ecard.copy(roomName = ecard.roomName.ifBlank { ecard.roomId })
+    }
     if (!ecard.hasRoom()) return local
-    return UtilityBind(
-        areaId = ecard.areaId.ifBlank { local.areaId },
-        areaName = ecard.areaName.ifBlank { local.areaName },
-        buildingId = ecard.buildingId.ifBlank { local.buildingId },
-        buildingName = ecard.buildingName.ifBlank { local.buildingName },
-        roomId = ecard.roomId.ifBlank { local.roomId },
-        roomName = ecard.roomName.ifBlank { local.roomName }.ifBlank { ecard.roomId },
+    val sameRoom = matchesRoomBind(
+        local,
+        areaId = ecard.areaId,
+        areaName = ecard.areaName,
+        buildingId = ecard.buildingId,
+        buildingName = ecard.buildingName,
+        roomId = ecard.roomId,
+        roomName = ecard.roomName,
     )
+    return if (sameRoom) local.fillIdsFrom(ecard) else local
 }
 
 internal fun foldRoomKey(text: String): String = buildString(text.length) {

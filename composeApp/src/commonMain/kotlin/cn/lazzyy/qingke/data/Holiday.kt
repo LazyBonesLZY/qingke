@@ -26,11 +26,12 @@ fun weekDateLabel(date: LocalDate, monday: LocalDate): String =
     else "${date.monthNumber}/${date.dayOfMonth}"
 
 fun holidayYearsNeeded(snapshot: AppSnapshot, today: LocalDate): List<Int> {
-    val start = snapshot.settings.termStartMonday() ?: today
-    val weeks = snapshot.settings.resolvedWeekCount(snapshot.slots).coerceIn(1, 30)
+    val rawStart = snapshot.settings.termStartMonday()
+    val start = rawStart?.takeIf { kotlin.math.abs(it.year - today.year) <= 2 } ?: today
+    val weeks = snapshot.settings.resolvedWeekCount(snapshot.allSlots()).coerceIn(1, 40)
     val end = start.plus(DatePeriod(days = weeks * 7 + 7))
-    val lo = minOf(start.year, today.year, end.year)
-    val hi = maxOf(start.year, today.year, end.year)
+    val lo = minOf(start.year, today.year, end.year).coerceAtLeast(today.year - 2)
+    val hi = maxOf(start.year, today.year, end.year).coerceAtMost(today.year + 2)
     return (lo..hi).toList()
 }
 

@@ -197,17 +197,18 @@ fun normalizeTermCodeForSchool(termIndex: Int, kingosoft: Boolean): String = whe
 }
 
 /** 识别正方（3/12/16）或强智（1/2/3）学期代码对应的学期序号（1/2/3），空或非法返回 null。 */
-fun parseTermIndexOrNull(termCode: String): Int? = when (termCode.trim()) {
-    "3", "1" -> 1
-    "12", "2" -> 2
+fun parseTermIndexOrNull(termCode: String, kingosoft: Boolean = false): Int? = when (termCode.trim()) {
+    "1" -> 1
+    "2", "12" -> 2
+    "3" -> if (kingosoft) 3 else 1
     "16" -> 3
     else -> null
 }
 
-/** 格式化展示学年学期（如 2026 + 3 → "2026-2027 第1学期"）。 */
-fun formatSyncTermLabel(yearCode: String, termCode: String): String {
+/** 格式化展示学年学期（如 2026 + 3 → "2026-2027 第1学期"；强智 3 → "第3学期"）。 */
+fun formatSyncTermLabel(yearCode: String, termCode: String, kingosoft: Boolean = false): String {
     val start = yearCode.trim().toIntOrNull() ?: return ""
-    val idx = parseTermIndexOrNull(termCode) ?: return "$start-${start + 1}"
+    val idx = parseTermIndexOrNull(termCode, kingosoft = kingosoft) ?: return "$start-${start + 1}"
     return "$start-${start + 1} 第${idx}学期"
 }
 
@@ -223,10 +224,15 @@ fun selectableAcademicYears(
 }
 
 /** 判断本地保存的开学周一日期是否落在目标学年学期的合理月份窗口内，防止错位学期的开学日误报「学期未开始」。 */
-fun termStartMatchesTerm(termStart: String, yearCode: String, termCode: String): Boolean {
+fun termStartMatchesTerm(
+    termStart: String,
+    yearCode: String,
+    termCode: String,
+    kingosoft: Boolean = false,
+): Boolean {
     val date = runCatching { LocalDate.parse(termStart.trim()) }.getOrNull() ?: return true
     val startYear = yearCode.trim().toIntOrNull() ?: return true
-    val idx = parseTermIndexOrNull(termCode) ?: return true
+    val idx = parseTermIndexOrNull(termCode, kingosoft = kingosoft) ?: return true
     return when (idx) {
         1 -> date.year == startYear && date.monthNumber in 7..11
         2 -> date.year == startYear + 1 && date.monthNumber in 1..5
@@ -236,14 +242,19 @@ fun termStartMatchesTerm(termStart: String, yearCode: String, termCode: String):
 }
 
 /** 判断教务周历返回的学年学期是否与目标同步学年学期一致。 */
-fun calendarMatchesTerm(calendar: TermCalendar?, yearCode: String, termCode: String): Boolean {
+fun calendarMatchesTerm(
+    calendar: TermCalendar?,
+    yearCode: String,
+    termCode: String,
+    kingosoft: Boolean = false,
+): Boolean {
     if (calendar == null) return false
     val calY = calendar.yearCode.trim()
     val targetY = yearCode.trim()
     if (calY.isBlank() || targetY.isBlank()) return true
     if (calY != targetY) return false
-    val calIdx = parseTermIndexOrNull(calendar.termCode)
-    val targetIdx = parseTermIndexOrNull(termCode)
+    val calIdx = parseTermIndexOrNull(calendar.termCode, kingosoft = kingosoft)
+    val targetIdx = parseTermIndexOrNull(termCode, kingosoft = kingosoft)
     if (calIdx == null || targetIdx == null) return true
     return calIdx == targetIdx
 }
@@ -259,21 +270,21 @@ fun fallbackSyncTerms(
     today: LocalDate = nowDateTime().date,
 ): List<Pair<String, String>> {
     val reqYear = requestedYear.trim().toIntOrNull()
-    val reqIdx = parseTermIndexOrNull(requestedTerm)
+    val reqIdx = parseTermIndexOrNull(requestedTerm, kingosoft = kingosoft)
     val candidates = mutableListOf<Pair<String, String>>()
 
     fun addCandidate(year: Int, termIndex: Int) {
         val y = year.toString()
         val t = normalizeTermCodeForSchool(termIndex, kingosoft)
         if (reqYear == year && reqIdx == termIndex) return
-        if (candidates.none { it.first == y && parseTermIndexOrNull(it.second) == termIndex }) {
+        if (candidates.none { it.first == y && parseTermIndexOrNull(it.second, kingosoft = kingosoft) == termIndex }) {
             candidates += y to t
         }
     }
 
     // 1. 优先尝试当前自然日期对应的真实在读学期（如 12 月默认第 1 学期，而非提前切换的第 2 学期）
     val todayYear = defaultZfYearCode(today).toIntOrNull() ?: today.year
-    val todayIdx = parseTermIndexOrNull(defaultZfTermCode(today)) ?: 1
+    val todayIdx = parseTermIndexOrNull(defaultZfTermCode(today), kingosoft = false) ?: 1
     addCandidate(todayYear, todayIdx)
 
     // 2. 再尝试紧邻的上一学期
@@ -469,15 +480,43 @@ fun CustomJwxt.pathMap(): Map<String, String> =
         if (key.isBlank() || value.isBlank()) null else key to value
     }.toMap()
 
+private val NonHttpSchemePrefix = Regex("""^[A-Za-z][A-Za-z0-9+.-]*:""")
+private val HostWithPortPrefix = Regex("""^[^/\s]+:\d+(?:/|$)""")
+
 fun CustomJwxt.originClean(): String {
-    val raw = origin.trim()
+    var raw = origin.trim()
         .substringBefore("?")
         .substringBefore("#")
-        .substringBefore("/jwglxt")
-        .substringBefore("/jsxsd")
-        .trimEnd('/')
-    if (raw.isBlank() || "://" in raw) return raw
-    return "https://$raw"
+        .trim()
+    if (raw.isBlank()) return ""
+    if ("://" in raw) {
+        val scheme = raw.substringBefore("://").lowercase()
+        if (scheme != "http" && scheme != "https") return ""
+    } else {
+        if (NonHttpSchemePrefix.containsMatchIn(raw) && !HostWithPortPrefix.containsMatchIn(raw)) {
+            return ""
+        }
+        raw = "https://$raw"
+    }
+    val scheme = raw.substringBefore("://").lowercase()
+    val afterScheme = raw.substringAfter("://")
+    val hostPart = afterScheme.substringBefore("/").trim()
+    if (hostPart.isBlank() || hostPart.startsWith(":") || hostPart.any { it.isWhitespace() }) return ""
+    val pathPart = afterScheme.substringAfter("/", "")
+    val cleanedPath = if (pathPart.isEmpty()) {
+        ""
+    } else {
+        val withSlash = "/$pathPart"
+        val cutIdx = listOf("/jwglxt", "/jsxsd", "/sso/", "/logon.do", "/login_slogin")
+            .mapNotNull { marker ->
+                val idx = withSlash.indexOf(marker, ignoreCase = true)
+                if (idx >= 0) idx else null
+            }
+            .minOrNull()
+        val trimmed = (if (cutIdx != null) withSlash.substring(0, cutIdx) else withSlash).trimEnd('/')
+        if (trimmed.equals("/sso", ignoreCase = true)) "" else trimmed
+    }
+    return "$scheme://$hostPart$cleanedPath"
 }
 
 /**

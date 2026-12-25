@@ -28,7 +28,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 class GzusCasClient(
@@ -56,7 +55,9 @@ class GzusCasClient(
     private val casHost = runCatching { Url(cas).host.lowercase() }.getOrDefault("cas.gzus.edu.cn")
     private val jwxtHost = runCatching { Url(jwxtOrigin).host.lowercase() }.getOrDefault("jwxt.gzus.edu.cn")
     private val ehall = ehallOrigin.trimEnd('/')
+    private val ehallHost = runCatching { Url(ehall).host.lowercase() }.getOrDefault("ehall.gzus.edu.cn")
     private val ecardBase = ecardOrigin.trimEnd('/')
+    private val ecardHost = runCatching { Url(ecardBase).host.lowercase() }.getOrDefault("ecarduser.gzus.edu.cn")
     private val keepMutex = Mutex()
     @Volatile
     private var cachedTgt = ""
@@ -81,7 +82,7 @@ class GzusCasClient(
             throw ServerUnavailableException("门户服务器暂时不可用（HTTP ${captchaResp.status.value}），请稍后再试")
         }
         val text = captchaResp.bodyAsText()
-        val root = json.parseToJsonElement(text).jsonObject
+        val root = json.parseToJsonElement(text) as? JsonObject ?: return null
         val uid = root.lyuapStr("uid")
         val bytes = decodeLyuapCaptcha(root.lyuapStr("content"))
         if (uid.isBlank() || bytes.isEmpty()) return null
@@ -163,6 +164,9 @@ class GzusCasClient(
             forgetTickets()
             throw failed
         }
+        // 新登录成功后清掉办事大厅与一卡通的旧子系统 Cookie，防止换号后沿用上一账号的会话。
+        if (ehallHost.isNotBlank()) cookieStorage.removeHostCookies(ehallHost, name = "customsid")
+        if (ecardHost.isNotBlank()) cookieStorage.removeHostCookies(ecardHost, name = "ECARDSID")
         lastKeepAliveAt = nowProvider()
     }
 
@@ -328,7 +332,11 @@ class GzusCasClient(
     }
 
     override suspend fun fetchUtility(bind: UtilityBind, sno: String): UtilitySnapshot {
-        // 余额接口是公开的，先按绑定直接查；门户会话只用来认出本人宿舍。
+        // 用户已手动绑定完整宿舍编号时直接查询，不被一卡通 memberInfo 旧宿舍覆盖；
+        // 未绑定或仅填名称时再尝试从一卡通认出本人宿舍并仅补缺字段。
+        if (bind.hasRoom() && bind.readyToQuery()) {
+            return ecard.balance(bind)
+        }
         val member = requestResult {
             ensureEcard()
             ecardMemberRoot()
@@ -938,21 +946,9 @@ class GzusCasClient(
         return parseHallJson(resp.bodyAsText())
     }
 
-    private fun parseHallJson(text: String): JsonObject {
-        if (text.contains("未登录") || text.contains("lyuapServer/login")) {
-            return JsonObject(mapOf("denied" to JsonPrimitive(true)))
-        }
-        return runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
-            ?: JsonObject(emptyMap())
-    }
+    private fun parseHallJson(text: String): JsonObject = parseHallJsonResponse(text, json)
 
-    private fun hallDenied(root: JsonObject): Boolean {
-        if (root["denied"] is JsonPrimitive) return true
-        val message = (root["meta"] as? JsonObject)?.lyuapStr("message").orEmpty() +
-            root.lyuapStr("message") +
-            root.lyuapStr("msg")
-        return message.contains("未登录") || message.contains("登录") && message.contains("过期")
-    }
+    private fun hallDenied(root: JsonObject): Boolean = isHallDenied(root)
 
     private fun ehallCsrf(): Pair<String, String> {
         val ts = nowProvider().toString()
@@ -1057,6 +1053,36 @@ private fun JsonObject.hallObjects(): List<JsonObject> {
     return arrays.flatMap { arr -> arr.mapNotNull { it as? JsonObject } }.distinct()
 }
 
+private val HallJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+internal fun parseHallJsonResponse(text: String, json: Json = HallJson): JsonObject {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return JsonObject(emptyMap())
+    if (trimmed.startsWith("<")) {
+        if (trimmed.contains("lyuapServer/login") || trimmed.contains("未登录")) {
+            return JsonObject(mapOf("denied" to JsonPrimitive(true)))
+        }
+        return JsonObject(emptyMap())
+    }
+    val parsed = runCatching { json.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+    if (parsed != null) return parsed
+    if (trimmed.contains("未登录") || trimmed.contains("lyuapServer/login")) {
+        return JsonObject(mapOf("denied" to JsonPrimitive(true)))
+    }
+    return JsonObject(emptyMap())
+}
+
+internal fun isHallDenied(root: JsonObject): Boolean {
+    if (root["denied"] is JsonPrimitive) return true
+    val meta = root["meta"] as? JsonObject
+    val code = root.lyuapStr("code").ifBlank { meta?.lyuapStr("code").orEmpty() }
+    if (code == "401" || code == "403" || code == "901") return true
+    val message = meta?.lyuapStr("message").orEmpty() +
+        root.lyuapStr("message") +
+        root.lyuapStr("msg")
+    return message.contains("未登录") || (message.contains("登录") && message.contains("过期"))
+}
+
 private fun extractTgtFromLocation(location: String): String =
     Regex("""TGT-[A-Za-z0-9._-]+""").find(location)?.value.orEmpty()
 
@@ -1067,7 +1093,14 @@ internal fun resolveRedirect(from: String, location: String): String {
     if (loc.startsWith("//")) return "${base.protocol.name}:$loc"
     val hostPort = if (base.port == base.protocol.defaultPort) base.host else "${base.host}:${base.port}"
     if (loc.startsWith("/")) return "${base.protocol.name}://$hostPort$loc"
-    return from.substringBeforeLast('/') + "/" + loc
+    val baseWithoutQuery = from.substringBefore('#').substringBefore('?')
+    val schemeEnd = baseWithoutQuery.indexOf("://")
+    val lastSlash = baseWithoutQuery.lastIndexOf('/')
+    return if (schemeEnd >= 0 && lastSlash > schemeEnd + 2) {
+        baseWithoutQuery.substring(0, lastSlash + 1) + loc
+    } else {
+        "${base.protocol.name}://$hostPort/$loc"
+    }
 }
 
 private fun JsonObject.hallBag(): JsonObject {

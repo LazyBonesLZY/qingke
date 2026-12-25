@@ -110,6 +110,7 @@ class AppRepository internal constructor(
                 casService = cfg.casService.trim(),
                 jwxtOrigin = origin,
                 supportsFreeRooms = cfg.supportsFreeRooms,
+                paths = cfg.pathMap(),
             )
             else -> JwxtClient(
                 origin = origin,
@@ -122,7 +123,9 @@ class AppRepository internal constructor(
         return created
     }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    @Volatile
     private var sessionGeneration = 0L
+    private fun bumpSessionGeneration(): Long = platformSynchronized(commitLock) { ++sessionGeneration }
     private fun stamp() = _state.value.sessionStamp(sessionGeneration)
     private fun AppSnapshot.sameSync(expected: SessionStamp) = sessionStamp(sessionGeneration) == expected
     private val _state = MutableStateFlow(initialSnapshot ?: load())
@@ -256,9 +259,19 @@ class AppRepository internal constructor(
     fun importBackup(backup: QingkeBackupV1) {
         val current = _state.value
         val nextSchool = School.entries.firstOrNull { it.id == backup.schoolId }
-        val switchingSchool = nextSchool != null && nextSchool.id != current.settings.schoolId
-        if (switchingSchool) {
-            ++sessionGeneration
+        val targetSchoolId = nextSchool?.id ?: current.settings.schoolId
+        val switchingSchool = targetSchoolId != current.settings.schoolId
+        val currentStudent = current.session.studentId.trim().ifBlank { current.profile.studentId.trim() }
+        val backupStudent = backup.profile.studentId.trim()
+        val switchingAccount = currentStudent.isNotBlank() && backupStudent.isNotBlank() && currentStudent != backupStudent
+        val switchingCustomPortal = targetSchoolId == School.Custom.id &&
+            backup.settings.customJwxt != CustomJwxt() &&
+            (backup.settings.customJwxt.originClean() != current.settings.customJwxt.originClean() ||
+                backup.settings.customJwxt.normalizedKind() != current.settings.customJwxt.normalizedKind())
+        val shouldResetSession = switchingSchool || switchingAccount || switchingCustomPortal
+        if (shouldResetSession) {
+            bumpSessionGeneration()
+            cachedCustomPortal = null
             resetSessionTracking()
             secretStore.clear()
             wipeCookiesAction()
@@ -266,7 +279,7 @@ class AppRepository internal constructor(
             _captchaError.value = null
             cancelLiveClass()
         }
-        commit { snap -> applyBackup(snap, backup, resetSession = switchingSchool) }
+        commit { snap -> applyBackup(snap, backup, resetSession = shouldResetSession) }
         refreshLive()
     }
 
@@ -303,7 +316,7 @@ class AppRepository internal constructor(
 
     fun setSchool(school: School) {
         if (school.id == _state.value.settings.schoolId) return
-        ++sessionGeneration
+        bumpSessionGeneration()
         resetSessionTracking()
         secretStore.clear()
         wipeCookiesAction()
@@ -364,16 +377,31 @@ class AppRepository internal constructor(
                 oldCustom.loginUrl != cleaned.loginUrl
         )
         if (changesActivePortal) {
-            ++sessionGeneration
+            bumpSessionGeneration()
+            cachedCustomPortal = null
             resetSessionTracking()
             secretStore.clear()
             wipeCookiesAction()
             _captcha.value = null
             _captchaError.value = null
             cancelLiveClass()
+            val kingosoft = cleaned.normalizedKind() == "kingosoft"
             commit { old ->
-                AppSnapshot(settings = old.settings.copy(customJwxt = cleaned, coursePickQueue = emptyList(), coursePickOwner = ""),
-                    holidays = old.holidays, scheduleAdjust = old.scheduleAdjust)
+                AppSnapshot(
+                    settings = old.settings.copy(
+                        customJwxt = cleaned,
+                        yearCode = if (kingosoft) "" else defaultZfYearCode(),
+                        termCode = if (kingosoft) "" else defaultZfTermCode(),
+                        manualTermSync = false,
+                        currentWeek = 1,
+                        termStart = "",
+                        weekCount = 0,
+                        coursePickQueue = emptyList(),
+                        coursePickOwner = "",
+                    ),
+                    holidays = old.holidays,
+                    scheduleAdjust = old.scheduleAdjust,
+                )
             }
         } else {
             updateSettings { it.copy(customJwxt = cleaned) }
@@ -387,7 +415,7 @@ class AppRepository internal constructor(
         val next = if (channel == GZUS_LOGIN_CAS) GZUS_LOGIN_CAS else GZUS_LOGIN_JWXT
         val snap = _state.value
         if (snap.settings.school() == School.Gzus && snap.settings.gzusLoginChannel == next) return
-        ++sessionGeneration
+        bumpSessionGeneration()
         resetSessionTracking()
         secretStore.clear()
         wipeCookiesAction()
@@ -424,35 +452,57 @@ class AppRepository internal constructor(
     }
 
     suspend fun loginAndSync(studentId: String, password: String, captcha: String = "", captchaId: String = "") {
-        ++sessionGeneration
+        bumpSessionGeneration()
         val expected = stamp()
         val source = portal()
+        val normalizedId = studentId.trim()
+        var shouldRefreshCaptcha = false
+        val activeStamp: SessionStamp
+        val canSaveSecret: Boolean
         try {
-            source.login(studentId, password, captcha, captchaId).getOrThrow()
+            sessionMutex.withLock {
+                if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+                val previousId = _state.value.session.studentId.trim().ifBlank { _state.value.profile.studentId.trim() }
+                val switchingAccount = previousId.isNotBlank() && normalizedId.isNotBlank() && previousId != normalizedId
+                try {
+                    source.login(studentId, password, captcha, captchaId).getOrThrow()
+                } catch (failed: Throwable) {
+                    if (failed is kotlinx.coroutines.CancellationException) throw failed
+                    if (failed !is JwxtNeedFirstLogin && _state.value.sameSync(expected)) {
+                        shouldRefreshCaptcha = true
+                    }
+                    throw failed
+                }
+                if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+                _captcha.value = null
+                markLoggedIn(studentId)
+                activeStamp = stamp()
+                lastSessionVerifiedAt = clockMillis()
+                lastSilentReloginFailedAt = 0L
+                canSaveSecret = _state.value.settings.school() == School.Gzus
+                if (!canSaveSecret || switchingAccount) secretStore.clear()
+            }
         } catch (failed: Throwable) {
-            if (failed is kotlinx.coroutines.CancellationException) throw failed
-            if (failed !is JwxtNeedFirstLogin && _state.value.sameSync(expected)) {
+            if (shouldRefreshCaptcha && _state.value.sameSync(expected)) {
                 activeRequest { refreshCaptcha() }
             }
             throw failed
         }
-        if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
-        _captcha.value = null
-        markLoggedIn(studentId)
-        val activeStamp = stamp()
-        lastSessionVerifiedAt = clockMillis()
-        lastSilentReloginFailedAt = 0L
-        val canSaveSecret = _state.value.settings.school() == School.Gzus
-        if (!canSaveSecret) secretStore.clear()
         activeRequest { pullRemote(studentId = studentId, keepGradesIfFail = false) }
             .onFailure { error ->
                 val message = error.message.orEmpty()
                 if (error is JwxtNeedFirstLogin || isFirstLoginSignal(message)) {
                     // 首次登录需改密时立即回滚登录态与会话，绝不落盘密码或留下假登录态。
-                    resetSessionTracking()
-                    secretStore.clear()
-                    wipeCookiesAction()
-                    commit { it.copy(session = SessionState(studentId = studentId.trim())) }
+                    if (_state.value.sameSync(activeStamp)) {
+                        sessionMutex.withLock {
+                            if (_state.value.sameSync(activeStamp)) {
+                                resetSessionTracking()
+                                secretStore.clear()
+                                wipeCookiesAction()
+                                commit { it.copy(session = SessionState(studentId = normalizedId)) }
+                            }
+                        }
+                    }
                     throw if (error is JwxtNeedFirstLogin) error else JwxtNeedFirstLogin()
                 }
                 // 登录本身已成功且非首登改密：即便首次同步因空学期或网络抖动失败，
@@ -476,12 +526,28 @@ class AppRepository internal constructor(
     private fun markLoggedIn(studentId: String) {
         val normalized = studentId.trim()
         commit { previous ->
-            val oldStudent = previous.session.studentId.trim()
+            val oldStudent = previous.session.studentId.trim().ifBlank { previous.profile.studentId.trim() }
             val switchedAccount = oldStudent.isNotBlank() && normalized.isNotBlank() && oldStudent != normalized
+            val kingosoft = previous.settings.usesKingosoftTermCodes()
             val nextSettings = if (switchedAccount) previous.settings.copy(
-                coursePickQueue = emptyList(), coursePickOwner = "",
-                scheduleShifts = emptyList(), courseAliases = emptyMap(), roomAliases = emptyMap(),
-                utilityBind = UtilityBind(), utilityBuilding = "", utilityRoom = "",
+                coursePickQueue = emptyList(),
+                coursePickOwner = "",
+                scheduleShifts = emptyList(),
+                courseAdjustments = emptyList(),
+                customSlots = emptyList(),
+                courseAliases = emptyMap(),
+                roomAliases = emptyMap(),
+                courseColors = emptyMap(),
+                courseNotes = emptyMap(),
+                utilityBind = UtilityBind(),
+                utilityBuilding = "",
+                utilityRoom = "",
+                manualTermSync = false,
+                yearCode = if (kingosoft) "" else defaultZfYearCode(),
+                termCode = if (kingosoft) "" else defaultZfTermCode(),
+                termStart = "",
+                currentWeek = 1,
+                weekCount = 0,
             ) else previous.settings
             previous.copy(
                 settings = nextSettings,
@@ -494,6 +560,7 @@ class AppRepository internal constructor(
                 rooms = if (switchedAccount) emptyList() else previous.rooms,
                 hall = if (switchedAccount) HallSnapshot() else previous.hall,
                 utility = if (switchedAccount) UtilitySnapshot() else previous.utility,
+                syncWarnings = if (switchedAccount) emptyList() else previous.syncWarnings,
                 session = SessionState(
                     loggedIn = true,
                     cookies = emptyMap(),
@@ -602,13 +669,19 @@ class AppRepository internal constructor(
                 val resolvedYear = yearCode.trim().ifBlank {
                     current.yearCode.trim().ifBlank { defaultZfYearCode() }
                 }
-                val idx = parseTermIndexOrNull(termCode) ?: parseTermIndexOrNull(current.termCode)
+                val idx = parseTermIndexOrNull(termCode, kingosoft = kingosoft)
+                    ?: parseTermIndexOrNull(current.termCode, kingosoft = kingosoft)
                     ?: (parseTermIndexOrNull(defaultZfTermCode()) ?: 1)
                 val resolvedTerm = normalizeTermCodeForSchool(idx, kingosoft)
+                val changed = current.yearCode.trim() != resolvedYear ||
+                    parseTermIndexOrNull(current.termCode, kingosoft = kingosoft) != idx
                 current.copy(
                     manualTermSync = true,
                     yearCode = resolvedYear,
                     termCode = resolvedTerm,
+                    termStart = if (changed) "" else current.termStart,
+                    currentWeek = if (changed) 1 else current.currentWeek,
+                    weekCount = if (changed) 0 else current.weekCount,
                 )
             }
         }
@@ -671,6 +744,7 @@ class AppRepository internal constructor(
                         defaultCalendar = calendar,
                         targetYear = snap.settings.yearCode,
                         targetTerm = snap.settings.termCode,
+                        kingosoft = snap.settings.usesKingosoftTermCodes(),
                     )
                 } else {
                     calendar
@@ -704,6 +778,7 @@ class AppRepository internal constructor(
         val school = stamp()
         val source = portal()
         val manualTerm = snap.settings.manualTermSync
+        val kingosoft = snap.settings.usesKingosoftTermCodes()
         val calendar = activeRequest { source.fetchTermCalendar() }
             .onFailure { error ->
                 if (error is JwxtNeedFirstLogin || isSessionLost(error.message.orEmpty())) throw error
@@ -728,6 +803,7 @@ class AppRepository internal constructor(
             defaultCalendar = calendar,
             targetYear = finalYear,
             targetTerm = finalTerm,
+            kingosoft = kingosoft,
         )
         val gradeResult = activeRequest { source.fetchGrades() }
         val grades = gradeResult.getOrElse {
@@ -746,17 +822,20 @@ class AppRepository internal constructor(
         commit {
             if (!it.sameSync(school)) return@commit it
             val mergedSettings = it.settings.mergeCalendar(calendarForSyncedTerm, keepTermCodes = manualTerm)
-            val cleanedTermStart = if (
-                calendarForSyncedTerm == null &&
+            val termChanged = it.settings.yearCode.isNotBlank() && it.settings.termCode.isNotBlank() && (
+                it.settings.yearCode != finalYear ||
+                    parseTermIndexOrNull(it.settings.termCode, kingosoft = kingosoft) !=
+                    parseTermIndexOrNull(finalTerm, kingosoft = kingosoft)
+                )
+            val staleTermStart = calendarForSyncedTerm == null &&
                 mergedSettings.termStart.isNotBlank() &&
-                !termStartMatchesTerm(mergedSettings.termStart, finalYear, finalTerm)
-            ) {
-                ""
-            } else {
-                mergedSettings.termStart
-            }
+                !termStartMatchesTerm(mergedSettings.termStart, finalYear, finalTerm, kingosoft = kingosoft)
+            val clearStaleCalendar = calendarForSyncedTerm == null && (staleTermStart || termChanged)
+            val cleanedTermStart = if (clearStaleCalendar) "" else mergedSettings.termStart
+            val cleanedCurrentWeek = if (clearStaleCalendar) 1 else mergedSettings.currentWeek
+            val cleanedWeekCount = if (clearStaleCalendar) 0 else mergedSettings.weekCount
             val finalYearName = finalYear.toIntOrNull()?.let { "$it-${it + 1}" } ?: profile.yearName
-            val finalTermLabel = parseTermIndexOrNull(finalTerm)?.let { "第${it}学期" } ?: profile.termLabel
+            val finalTermLabel = parseTermIndexOrNull(finalTerm, kingosoft = kingosoft)?.let { "第${it}学期" } ?: profile.termLabel
             it.copy(
                 profile = profile.copy(
                     studentId = studentId.ifBlank { profile.studentId },
@@ -774,6 +853,8 @@ class AppRepository internal constructor(
                     yearCode = finalYear,
                     termCode = finalTerm,
                     termStart = cleanedTermStart,
+                    currentWeek = cleanedCurrentWeek,
+                    weekCount = cleanedWeekCount,
                 ),
                 session = SessionState(
                     loggedIn = true,
@@ -975,7 +1056,10 @@ class AppRepository internal constructor(
             } else {
                 gzus.loginSilent(secret.first, secret.second).getOrThrow()
             }
-            if (!_state.value.sameSync(expected)) throw kotlinx.coroutines.CancellationException("Account changed")
+            if (!_state.value.sameSync(expected)) {
+                gzusCas.forgetTickets()
+                throw kotlinx.coroutines.CancellationException("Account changed")
+            }
             markLoggedIn(secret.first)
             GzusSessionOutcome.ALIVE
         }.getOrElse { failed ->
@@ -1120,7 +1204,7 @@ class AppRepository internal constructor(
     }
 
     private fun markSessionExpired() {
-        ++sessionGeneration
+        bumpSessionGeneration()
         resetSessionTracking()
         wipeCookiesAction()
         cancelLiveClass()
@@ -1134,21 +1218,25 @@ class AppRepository internal constructor(
     }
 
     suspend fun logout() {
-        val source = portal()
-        ++sessionGeneration
-        resetSessionTracking()
-        activeRequest { source.logout() }
-        secretStore.clear()
-        wipeCookiesAction()
-        commit {
-            it.copy(
-                session = SessionState(studentId = it.session.studentId),
-                settings = it.settings.copy(coursePickQueue = emptyList(), coursePickOwner = ""),
-                grades = emptyList(),
-                exams = emptyList(),
-                rooms = emptyList(),
-                hall = HallSnapshot(),
-            )
+        bumpSessionGeneration()
+        val source = requestResult { portal() }.getOrNull()
+        sessionMutex.withLock {
+            resetSessionTracking()
+            if (source != null) {
+                ignoreRequestFailure { source.logout() }
+            }
+            secretStore.clear()
+            wipeCookiesAction()
+            commit {
+                it.copy(
+                    session = SessionState(studentId = it.session.studentId),
+                    settings = it.settings.copy(coursePickQueue = emptyList(), coursePickOwner = ""),
+                    grades = emptyList(),
+                    exams = emptyList(),
+                    rooms = emptyList(),
+                    hall = HallSnapshot(),
+                )
+            }
         }
         cancelLiveClass()
     }
@@ -1737,6 +1825,7 @@ internal fun matchCalendarForTerm(
     targetYear: String,
     targetTerm: String,
     today: kotlinx.datetime.LocalDate = nowDateTime().date,
+    kingosoft: Boolean = false,
 ): TermCalendar? {
     if (calendar == null) return null
     val rawStart = calendar.termStart.trim()
@@ -1746,8 +1835,9 @@ internal fun matchCalendarForTerm(
     }
     val startDate = parseIsoDate(effectiveStart)
     val normalizedStart = startDate?.toString().orEmpty()
-    val startMatches = normalizedStart.isNotBlank() && termStartMatchesTerm(normalizedStart, targetYear, targetTerm)
-    if (calendarMatchesTerm(calendar, targetYear, targetTerm)) {
+    val startMatches = normalizedStart.isNotBlank() &&
+        termStartMatchesTerm(normalizedStart, targetYear, targetTerm, kingosoft = kingosoft)
+    if (calendarMatchesTerm(calendar, targetYear, targetTerm, kingosoft = kingosoft)) {
         if (normalizedStart.isNotBlank() && !startMatches) return null
         return calendar.copy(
             yearCode = targetYear,
@@ -1776,13 +1866,14 @@ internal suspend fun resolveCalendarForSyncedTerm(
     targetYear: String,
     targetTerm: String,
     today: kotlinx.datetime.LocalDate = nowDateTime().date,
+    kingosoft: Boolean = false,
 ): TermCalendar? {
-    matchCalendarForTerm(defaultCalendar, targetYear, targetTerm, today)?.let { return it }
+    matchCalendarForTerm(defaultCalendar, targetYear, targetTerm, today, kingosoft = kingosoft)?.let { return it }
     if (targetYear.isBlank() || targetTerm.isBlank()) return null
     val termSpecific = activeRequest { source.fetchTermCalendar(targetYear, targetTerm) }
         .onFailure { err -> if (isSessionLost(err.message.orEmpty())) throw err }
         .getOrNull()
-    return matchCalendarForTerm(termSpecific, targetYear, targetTerm, today)
+    return matchCalendarForTerm(termSpecific, targetYear, targetTerm, today, kingosoft = kingosoft)
 }
 
 private fun AppSettings.mergeCalendar(

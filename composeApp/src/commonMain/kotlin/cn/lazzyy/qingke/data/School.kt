@@ -66,7 +66,8 @@ enum class School(
 
     val periodBlocks: List<PeriodBlock>
         get() = when (this) {
-            Gzus, Gzist, Custom -> MajorPeriods
+            Gzus -> MajorPeriods
+            Gzist, Custom -> MajorPeriodsUnclocked
             Zhku -> ZhkuPeriods
             Gdsty -> GdstyPeriods
             Zsc -> ZscPeriods
@@ -92,6 +93,9 @@ enum class School(
         fun of(id: String): School = entries.firstOrNull { it.id == id } ?: Default
     }
 }
+
+val MajorPeriodsUnclocked: List<PeriodBlock> =
+    MajorPeriods.map { it.copy(start = "", end = "") }
 
 val ZhkuPeriods = listOf(
     PeriodBlock(1, "1-2", "", "", "上午"),
@@ -251,7 +255,11 @@ private fun AppSettings.resolvedBase(): ResolvedSchool {
                 else -> ""
             }
         },
-        periodBlocks = if (kind == "kingosoft") ZhkuPeriods else MajorPeriods,
+        periodBlocks = when {
+            kind == "kingosoft" -> ZhkuPeriods
+            cfg.hasPeriodClock -> MajorPeriods
+            else -> MajorPeriodsUnclocked
+        },
         kind = kind,
         origin = origin,
         loginName = cfg.name.trim().ifBlank { "自定义教务" },
@@ -290,43 +298,73 @@ private fun parseClockPair(raw: String?): Pair<String, String>? {
     return if (end > start) start to end else null
 }
 
-private fun lookupTimeForBlock(times: Map<String, String>, blockLabel: String): Pair<String, String>? {
-    parseClockPair(times[blockLabel])?.let { return it }
-    val blockCanonical = canonicalPeriodLabel(blockLabel)
-    for ((k, v) in times) {
-        if (canonicalPeriodLabel(k) == blockCanonical) {
-            parseClockPair(v)?.let { return it }
+private fun PeriodBlock.splitExcluding(exclude: PeriodSpan): List<PeriodBlock> {
+    val bSpan = parsePeriodSpan(label) ?: return listOf(this)
+    if (exclude.end < bSpan.start || exclude.start > bSpan.end) return listOf(this)
+    val hasClock = start.isNotBlank() && end.isNotBlank()
+    val out = mutableListOf<PeriodBlock>()
+    fun addSlice(rStart: Int, rEnd: Int) {
+        val sliceLabel = if (rStart == rEnd) "$rStart" else "$rStart-$rEnd"
+        val sliceStart: String
+        val sliceEnd: String
+        if (hasClock) {
+            val s = if (rStart == bSpan.start) start else sectionTime(rStart)?.first.orEmpty()
+            val e = if (rEnd == bSpan.end) end else sectionTime(rEnd)?.second.orEmpty()
+            if (s.isNotBlank() && e.isNotBlank() && e > s) {
+                sliceStart = s
+                sliceEnd = e
+            } else {
+                sliceStart = ""
+                sliceEnd = ""
+            }
+        } else {
+            sliceStart = ""
+            sliceEnd = ""
         }
+        out += PeriodBlock(
+            index = 0,
+            label = sliceLabel,
+            start = sliceStart,
+            end = sliceEnd,
+            band = inferBandForPeriod(sliceLabel, sliceStart),
+        )
     }
-    return null
+    if (bSpan.start < exclude.start) addSlice(bSpan.start, minOf(bSpan.end, exclude.start - 1))
+    if (bSpan.end > exclude.end) addSlice(maxOf(bSpan.start, exclude.end + 1), bSpan.end)
+    return out
 }
 
 /**
  * 动态扩展节次块：
- * 1. 先以学校预设节次块为底；
- * 2. 若 [times] 中存在预设未覆盖的节次键（如 "0"/"早读"、"17-18"、"19"），自动补齐对应块；
- * 3. 若 [extraPeriods]（实际课程或调课目标）中存在 0 节或超出当前最大节次的节次，
- *    自动向前补「第 0 节（早读）」、向后按需连续补齐大节块（不限死 0–16）。
+ * 1. 先按 [times] 显式作息键更新、拆分或新增节次块（支持单节、3 节、跨边界、自定义强智大节及「中午」等命名块）；
+ * 2. 再按 [extraPeriods]（实际课程或调课目标）补齐第 0 节（早读）、稀疏空洞与任意超出上限的节次块。
  */
 private fun ResolvedSchool.expandBlocks(
     times: Map<String, String> = emptyMap(),
     extraPeriods: Iterable<String> = emptyList(),
-): ResolvedSchool {
+): Pair<ResolvedSchool, Boolean> {
     val merged = periodBlocks.toMutableList()
+    var appliedClock = false
+    var structureChanged = false
+
     fun coveredSections(): Set<Int> = merged.flatMap { b ->
         val span = parsePeriodSpan(b.label)
         if (span != null) (span.start..span.end).toList() else emptyList()
     }.toSet()
 
-    // 1. 先按显式作息键补块（支持用户或教务自定义任意起止节次，如 "0"、"17"、"17-18"、"19-21"）；
-    //    仅吸纳带合法起止时间的作息项，避免无效字符串凭空造出幽灵空块。
+    // 1. 先按显式作息键更新/拆分/补块；仅吸纳带合法起止时间的作息项，避免无效字符串凭空造出幽灵空块。
     for ((rawKey, rawVal) in times) {
         val pair = parseClockPair(rawVal) ?: continue
         val canonical = canonicalPeriodLabel(rawKey)
-        val span = parsePeriodSpan(canonical) ?: continue
-        val covered = coveredSections()
-        val overlaps = (span.start..span.end).any { it in covered }
-        if (!overlaps) {
+        if (canonical.isBlank()) continue
+        val exactIdx = merged.indexOfFirst { canonicalPeriodLabel(it.label) == canonical }
+        if (exactIdx >= 0) {
+            merged[exactIdx] = merged[exactIdx].copy(start = pair.first, end = pair.second)
+            appliedClock = true
+            continue
+        }
+        val span = parsePeriodSpan(canonical)
+        if (span == null) {
             merged += PeriodBlock(
                 index = 0,
                 label = canonical,
@@ -334,16 +372,39 @@ private fun ResolvedSchool.expandBlocks(
                 end = pair.second,
                 band = inferBandForPeriod(canonical, pair.first),
             )
+            appliedClock = true
+            structureChanged = true
+            continue
         }
+        val next = ArrayList<PeriodBlock>(merged.size + 2)
+        for (block in merged) {
+            next += block.splitExcluding(span)
+        }
+        next += PeriodBlock(
+            index = 0,
+            label = canonical,
+            start = pair.first,
+            end = pair.second,
+            band = inferBandForPeriod(canonical, pair.first),
+        )
+        merged.clear()
+        merged += next
+        appliedClock = true
+        structureChanged = true
     }
 
-    // 2. 再按实际课程与调课目标补足缺口（含第 0 节早读、稀疏自定义作息留下的中间空洞与任意超上限节次）
+    // 2. 再按实际课程与调课目标补足缺口（含第 0 节早读、「中午」命名块、稀疏自定义作息空洞与任意超上限节次）
+    if (extraPeriods.any { it.trim() == "中午" } && merged.none { it.label.trim() == "中午" }) {
+        merged += PeriodBlock(index = 0, label = "中午", start = "", end = "", band = "中午")
+        structureChanged = true
+    }
     val neededSpans = extraPeriods.mapNotNull(::parsePeriodSpan)
     if (neededSpans.isNotEmpty()) {
         val covered = coveredSections().toMutableSet()
         if (neededSpans.any { it.start == 0 } && 0 !in covered) {
             merged += PeriodBlock(index = 0, label = "0", start = "", end = "", band = "早读")
             covered += 0
+            structureChanged = true
         }
         val missingSections = neededSpans
             .flatMap { s -> (s.start..s.end).asSequence().filter { it > 0 && it !in covered }.toList() }
@@ -362,41 +423,32 @@ private fun ResolvedSchool.expandBlocks(
                 end = "",
                 band = inferBandForPeriod(label, ""),
             )
+            structureChanged = true
             idx += if (canPair) 2 else 1
         }
     }
 
-    if (merged.size == periodBlocks.size) return this
+    if (!appliedClock && !structureChanged) return this to false
     val sorted = merged
         .sortedBy { periodSortKey(it.label) }
         .mapIndexed { idx, b -> b.copy(index = idx + 1) }
-    return copy(periodBlocks = sorted)
+    return copy(periodBlocks = sorted) to appliedClock
 }
 
 /**
- * 把 "HH:mm-HH:mm" 形式的节次时间套到节次块上（同时自动吸纳预设之外的新增节次块）。返回是否真的改到了东西。
+ * 把 "HH:mm-HH:mm" 形式的节次时间套到节次块上（同时自动吸纳或按差集拆分重排节次块）。返回是否真的改到了东西。
  */
 private fun ResolvedSchool.applyPeriodTimes(times: Map<String, String>): Pair<ResolvedSchool, Boolean> {
     if (times.isEmpty()) return this to false
-    // 若学校原本不自带作息（如广科/未勾作息的自定义学校），先清空占位预设里的广软时钟，
-    // 防止仅添加一个早读或单节时间时意外把其余 1-16 节泄露成广软时间。
+    // 若学校原本不自带作息（如广科/未勾作息的自定义学校），先清空占位预设里的时钟，
+    // 防止仅添加一个早读或单节时间时意外把其余 1-16 节泄露成默认时钟。
     val base = if (hasPeriodClock) {
         this
     } else {
         copy(periodBlocks = periodBlocks.map { it.copy(start = "", end = "") })
     }
-    val expanded = base.expandBlocks(times = times)
-    var appliedClock = false
-    val patched = expanded.periodBlocks.map { block ->
-        val pair = lookupTimeForBlock(times, block.label)
-        if (pair == null) {
-            block
-        } else {
-            appliedClock = true
-            block.copy(start = pair.first, end = pair.second)
-        }
-    }
-    return if (appliedClock) expanded.copy(periodBlocks = patched) to true else this to false
+    val (expanded, appliedClock) = base.expandBlocks(times = times)
+    return if (appliedClock) expanded to true else this to false
 }
 
 /**
@@ -426,7 +478,7 @@ fun ResolvedSchool.withDynamicPeriods(
         slots.forEach { if (it.period.isNotBlank()) add(it.period) }
         adjustments.forEach { if (it.toPeriod.isNotBlank()) add(it.toPeriod) }
     }
-    return expandBlocks(extraPeriods = extra)
+    return expandBlocks(extraPeriods = extra).first
 }
 
 /** 只看学校预设，不叠加任何覆盖。 */
@@ -487,6 +539,7 @@ fun zhkuTermId(year: String, term: String): String {
     val compact = year.trim()
     val half = when (term.trim()) {
         "12", "2" -> "2"
+        "16", "3" -> "3"
         else -> "1"
     }
     val parts = compact.split("-").filter { it.isNotBlank() }

@@ -99,26 +99,60 @@ actual fun syncCourseQuiet(
                 saved = saved,
             )
             // 先落盘恢复基线，再动系统音量/勿扰：哪怕中间被杀也能在课后恢复。
-            if (action.nextState != saved) {
+            var persistedState = action.nextState
+            if (persistedState != saved) {
                 prefs.edit()
-                    .putString(QUIET_STATE_KEY, quietJson.encodeToString(QuietSavedState.serializer(), action.nextState))
+                    .putString(QUIET_STATE_KEY, quietJson.encodeToString(QuietSavedState.serializer(), persistedState))
                     .apply()
             }
-            // 先调勿扰再调响铃模式，防止部分 ROM 切勿扰时联动重置 ringerMode。
+            // 先调勿扰再调响铃模式，防止部分 ROM 切勿扰时联动重置 ringerMode；
+            // 完全勿扰（DND_FILTER_NONE）进入阶段不会同时下发 setRingerMode，避免与系统互相覆盖。
+            var dndFailed = false
             action.setDndFilter?.let { filter ->
                 if (hasDnd) {
                     runCatching { nm.setInterruptionFilter(filter) }
-                        .onFailure { Log.w(QUIET_TAG, "Apply DND filter $filter failed", it) }
+                        .onFailure {
+                            dndFailed = true
+                            Log.w(QUIET_TAG, "Apply DND filter $filter failed", it)
+                        }
                 }
             }
+            var ringerFailed = false
             action.setRingerMode?.let { ringer ->
-                runCatching { audio.ringerMode = ringer }
-                    .onFailure { Log.w(QUIET_TAG, "Apply ringer mode $ringer failed", it) }
+                // 避免在完全勿扰生效期间再次覆写 ringerMode 破坏 INTERRUPTION_FILTER_NONE
+                val skipForTotalDnd = persistedState.active && action.setDndFilter == DND_FILTER_NONE && !dndFailed
+                if (!skipForTotalDnd) {
+                    runCatching { audio.ringerMode = ringer }
+                        .onFailure {
+                            ringerFailed = true
+                            Log.w(QUIET_TAG, "Apply ringer mode $ringer failed", it)
+                        }
+                }
             }
+            var mediaFailed = false
             action.setMediaVolume?.let { vol ->
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, vol.coerceIn(0, max), 0) }
-                    .onFailure { Log.w(QUIET_TAG, "Apply media volume $vol failed", it) }
+                    .onFailure {
+                        mediaFailed = true
+                        Log.w(QUIET_TAG, "Apply media volume $vol failed", it)
+                    }
+            }
+            if (persistedState.active && (dndFailed || ringerFailed || mediaFailed)) {
+                val adjusted = persistedState.copy(
+                    savedDndFilter = if (dndFailed) null else persistedState.savedDndFilter,
+                    appliedDndFilter = if (dndFailed) null else persistedState.appliedDndFilter,
+                    savedRingerMode = if (ringerFailed || (dndFailed && action.setRingerMode == null)) null else persistedState.savedRingerMode,
+                    appliedRingerMode = if (ringerFailed || (dndFailed && action.setRingerMode == null)) null else persistedState.appliedRingerMode,
+                    savedMediaVolume = if (mediaFailed) null else persistedState.savedMediaVolume,
+                    appliedMediaVolume = if (mediaFailed) null else persistedState.appliedMediaVolume,
+                )
+                if (adjusted != persistedState) {
+                    persistedState = adjusted
+                    prefs.edit()
+                        .putString(QUIET_STATE_KEY, quietJson.encodeToString(QuietSavedState.serializer(), adjusted))
+                        .apply()
+                }
             }
         }.onFailure { Log.w(QUIET_TAG, "Sync course quiet failed", it) }
     }

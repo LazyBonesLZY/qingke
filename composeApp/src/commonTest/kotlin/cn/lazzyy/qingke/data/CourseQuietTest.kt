@@ -112,6 +112,109 @@ class CourseQuietTest {
             enter.nextState,
         )
         assertEquals(DND_FILTER_ALL, leave.setDndFilter)
+        assertEquals(AUDIO_RINGER_NORMAL, leave.setRingerMode)
         assertFalse(leave.nextState.active)
+    }
+
+    @Test
+    fun vibrateWithTotalDndDoesNotOverwriteAndRestoresRingerAndDndOnClassEnd() {
+        val policy = QuietPolicy(
+            enabled = true,
+            mode = QUIET_MODE_VIBRATE,
+            dnd = true,
+            muteMedia = true,
+            totalDnd = true,
+        )
+        val initial = DeviceAudioState(
+            ringerMode = AUDIO_RINGER_NORMAL,
+            dndFilter = DND_FILTER_ALL,
+            mediaVolume = 8,
+            hasDndAccess = true,
+        )
+        val enter = reconcileCourseQuiet(policy, "高数:10000", initial, QuietSavedState())
+        assertEquals(DND_FILTER_NONE, enter.setDndFilter)
+        // 完全勿扰下不再额外写 ringerMode=VIBRATE，避免与 INTERRUPTION_FILTER_NONE 互相覆盖。
+        assertNull(enter.setRingerMode)
+        assertEquals(0, enter.setMediaVolume)
+        assertEquals(AUDIO_RINGER_NORMAL, enter.nextState.savedRingerMode)
+        assertEquals(DND_FILTER_ALL, enter.nextState.savedDndFilter)
+
+        // Android 设 INTERRUPTION_FILTER_NONE 后系统将 ringerMode 联动置为 SILENT；
+        // 下一分钟校对不得误判为用户手动修改而丢弃恢复基线。
+        val duringCoupled = DeviceAudioState(
+            ringerMode = AUDIO_RINGER_SILENT,
+            dndFilter = DND_FILTER_NONE,
+            mediaVolume = 0,
+            hasDndAccess = true,
+        )
+        val tick = reconcileCourseQuiet(policy, "高数:10000", duringCoupled, enter.nextState)
+        assertFalse(tick.hasDeviceMutation)
+        assertEquals(AUDIO_RINGER_NORMAL, tick.nextState.savedRingerMode)
+        assertEquals(DND_FILTER_ALL, tick.nextState.savedDndFilter)
+        assertEquals(8, tick.nextState.savedMediaVolume)
+
+        // 下课后同时恢复勿扰、铃声与媒体音量。
+        val leave = reconcileCourseQuiet(policy, null, duringCoupled, tick.nextState)
+        assertEquals(DND_FILTER_ALL, leave.setDndFilter)
+        assertEquals(AUDIO_RINGER_NORMAL, leave.setRingerMode)
+        assertEquals(8, leave.setMediaVolume)
+        assertFalse(leave.nextState.active)
+    }
+
+    @Test
+    fun totalDndHandlesUncoupledOemRingerAndRespectsManualDndExit() {
+        val policy = QuietPolicy(
+            enabled = true,
+            mode = QUIET_MODE_VIBRATE,
+            dnd = true,
+            muteMedia = false,
+            totalDnd = true,
+        )
+        val initial = DeviceAudioState(AUDIO_RINGER_NORMAL, DND_FILTER_ALL, 5, hasDndAccess = true)
+        val enter = reconcileCourseQuiet(policy, "大物:11000", initial, QuietSavedState())
+
+        // 部分 OEM 下设 INTERRUPTION_FILTER_NONE 不改 ringerMode：基线保留，下课仅恢复勿扰不重复写铃声。
+        val uncoupled = DeviceAudioState(AUDIO_RINGER_NORMAL, DND_FILTER_NONE, 5, hasDndAccess = true)
+        val tick = reconcileCourseQuiet(policy, "大物:11000", uncoupled, enter.nextState)
+        assertEquals(DND_FILTER_ALL, tick.nextState.savedDndFilter)
+        val leave = reconcileCourseQuiet(policy, null, uncoupled, tick.nextState)
+        assertEquals(DND_FILTER_ALL, leave.setDndFilter)
+        assertNull(leave.setRingerMode)
+
+        // 若用户课中手动关闭完全勿扰，则放弃勿扰与铃声恢复权。
+        val userExited = DeviceAudioState(AUDIO_RINGER_NORMAL, DND_FILTER_ALL, 5, hasDndAccess = true)
+        val afterUserExit = reconcileCourseQuiet(policy, "大物:11000", userExited, enter.nextState)
+        assertNull(afterUserExit.nextState.savedDndFilter)
+        assertNull(afterUserExit.nextState.savedRingerMode)
+        val leaveAfterManual = reconcileCourseQuiet(policy, null, userExited, afterUserExit.nextState)
+        assertNull(leaveAfterManual.setDndFilter)
+        assertNull(leaveAfterManual.setRingerMode)
+    }
+
+    @Test
+    fun vibrateWithTotalDndStartingFromVibrateRestoresVibrateOnClassEnd() {
+        val policy = QuietPolicy(
+            enabled = true,
+            mode = QUIET_MODE_VIBRATE,
+            dnd = true,
+            muteMedia = false,
+            totalDnd = true,
+        )
+        val enter = reconcileCourseQuiet(
+            policy,
+            "计网:12000",
+            DeviceAudioState(AUDIO_RINGER_VIBRATE, DND_FILTER_ALL, 4, hasDndAccess = true),
+            QuietSavedState(),
+        )
+        assertEquals(DND_FILTER_NONE, enter.setDndFilter)
+        assertNull(enter.setRingerMode)
+        assertEquals(AUDIO_RINGER_VIBRATE, enter.nextState.savedRingerMode)
+
+        val during = DeviceAudioState(AUDIO_RINGER_SILENT, DND_FILTER_NONE, 4, hasDndAccess = true)
+        val tick = reconcileCourseQuiet(policy, "计网:12000", during, enter.nextState)
+        assertEquals(AUDIO_RINGER_VIBRATE, tick.nextState.savedRingerMode)
+        val leave = reconcileCourseQuiet(policy, null, during, tick.nextState)
+        assertEquals(DND_FILTER_ALL, leave.setDndFilter)
+        assertEquals(AUDIO_RINGER_VIBRATE, leave.setRingerMode)
     }
 }

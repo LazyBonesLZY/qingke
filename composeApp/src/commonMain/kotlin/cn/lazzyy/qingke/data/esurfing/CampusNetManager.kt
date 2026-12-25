@@ -364,6 +364,7 @@ class CampusNetManager(
                     }
                 }
                 is ESurfingHeartbeatOutcome.NetworkError -> {
+                    _state.update { it.copy(statusDetail = "心跳网络异常：${hb.message}") }
                     appendLog("心跳网络异常：${hb.message}", isError = true)
                 }
                 is ESurfingHeartbeatOutcome.Rejected -> {
@@ -456,6 +457,14 @@ class CampusNetManager(
                     _state.update { it.copy(nextHeartbeatMillis = targetMs) }
                     delay(waitSec * 1000L)
                     if (!isActive || !_state.value.config.autoKeepAlive || _state.value.session?.ticket != sessionTicket) break
+
+                    val wifiNow = runCatching { client.wifiInfo() }.getOrDefault(ESurfingWifiInfo())
+                    _state.update { it.copy(wifi = wifiNow) }
+                    if (!wifiNow.connected) {
+                        appendLog("当前未连接校园 Wi-Fi，跳过本次保活（不走蜂窝网络）", isError = true)
+                        waitSec = current.keepRetrySec.coerceAtLeast(30)
+                        continue
+                    }
 
                     var succeeded = false
                     var rejected: ESurfingHeartbeatOutcome.Rejected? = null

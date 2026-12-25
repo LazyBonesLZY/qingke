@@ -22,11 +22,14 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import cn.lazzyy.qingke.MainActivity
+import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.LiveLesson
 import cn.lazzyy.qingke.data.PeriodBlock
 import cn.lazzyy.qingke.data.ResolvedSchool
+import cn.lazzyy.qingke.data.THEME_DARK
+import cn.lazzyy.qingke.data.THEME_LIGHT
 import cn.lazzyy.qingke.data.WeekdayNames
 import cn.lazzyy.qingke.data.adjustDayLabel
 import cn.lazzyy.qingke.data.clockKnown
@@ -49,6 +52,7 @@ import cn.lazzyy.qingke.data.readSnapshotStore
 import cn.lazzyy.qingke.data.resolved
 import cn.lazzyy.qingke.data.resolvedCourseCornerRadius
 import cn.lazzyy.qingke.data.resolvedCurrentWeek
+import cn.lazzyy.qingke.data.resolvedThemeMode
 import cn.lazzyy.qingke.data.shortCourseName
 import cn.lazzyy.qingke.data.visibleTimetableDays
 import cn.lazzyy.qingke.data.weekDateLabel
@@ -206,6 +210,17 @@ object QingkeWidgets {
         return WidgetRange.Day
     }
 
+    fun hasAnyWidget(context: Context): Boolean {
+        val manager = AppWidgetManager.getInstance(context)
+        return listOf(
+            DayWidgetReceiver::class.java,
+            TodayTomorrowWidgetReceiver::class.java,
+            WeekWidgetReceiver::class.java,
+            MonthWidgetReceiver::class.java,
+            SquareWidgetReceiver::class.java,
+        ).any { cls -> manager.getAppWidgetIds(ComponentName(context, cls)).isNotEmpty() }
+    }
+
     fun refreshAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val targets = listOf(
@@ -217,16 +232,38 @@ object QingkeWidgets {
         ).flatMap { (cls, range) ->
             manager.getAppWidgetIds(ComponentName(context, cls)).map { id -> id to range }
         }
-        if (targets.isEmpty()) return
+        if (targets.isEmpty()) {
+            cancelNextTick(context)
+            return
+        }
         val snap = snapshot(context)
         targets.forEach { (id, range) -> update(context, manager, id, range, snap) }
         scheduleNextTick(context, snap)
     }
 
+    fun cancelNextTick(context: Context) {
+        ignoreRequestFailure {
+            val alarms = context.getSystemService(AlarmManager::class.java) ?: return@ignoreRequestFailure
+            val intent = Intent(context, WidgetTickReceiver::class.java).setAction(ACTION_TICK)
+            val pending = PendingIntent.getBroadcast(
+                context,
+                0,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            ) ?: return@ignoreRequestFailure
+            alarms.cancel(pending)
+            pending.cancel()
+        }
+    }
+
     fun scheduleNextTick(context: Context, snap: AppSnapshot = snapshot(context)) {
         ignoreRequestFailure {
             val alarms = context.getSystemService(AlarmManager::class.java) ?: return@ignoreRequestFailure
-            val at = nextWidgetBoundaryMillis(snap, System.currentTimeMillis()) ?: return@ignoreRequestFailure
+            val at = nextWidgetBoundaryMillis(snap, System.currentTimeMillis())
+            if (at == null) {
+                cancelNextTick(context)
+                return@ignoreRequestFailure
+            }
             val intent = Intent(context, WidgetTickReceiver::class.java).setAction(ACTION_TICK)
             val pending = PendingIntent.getBroadcast(
                 context,
@@ -270,6 +307,7 @@ object QingkeWidgets {
         widthDp: Float,
         heightDp: Float,
         snap: AppSnapshot = snapshot(context),
+        darkOverride: Boolean? = null,
     ): Bitmap {
         val density = context.resources.displayMetrics.density.coerceIn(1f, 3f)
         val spec = WidgetLayoutEngine.computeBitmapSpec(
@@ -278,7 +316,7 @@ object QingkeWidgets {
             variantCount = 1,
             totalPixelBudget = 480_000L,
         )
-        return render(context, range, style, spec, snap)
+        return render(context, range, style, spec, snap, darkOverride)
     }
 
     private fun buildRemoteViews(context: Context, id: Int, bitmap: Bitmap): RemoteViews {
@@ -343,15 +381,25 @@ object QingkeWidgets {
 
     internal fun snapshot(context: Context): AppSnapshot = readSnapshotStore() ?: AppSnapshot()
 
+    internal fun resolveWidgetDark(context: Context, settings: AppSettings): Boolean {
+        val systemDark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        return when (settings.resolvedThemeMode()) {
+            THEME_LIGHT -> false
+            THEME_DARK -> true
+            else -> systemDark
+        }
+    }
+
     private fun render(
         context: Context,
         range: WidgetRange,
         style: WidgetStyle,
         spec: WidgetBitmapSpec,
         snap: AppSnapshot,
+        darkOverride: Boolean? = null,
     ): Bitmap {
-        val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
+        val dark = darkOverride ?: resolveWidgetDark(context, snap.settings)
         val palette = resolvePalette(context, dark, snap.settings.useMonet)
         val textScale = WidgetLayoutEngine.textScaleFor(context.resources.configuration.fontScale)
         val m = RenderMetrics(
@@ -2009,6 +2057,13 @@ abstract class QingkeWidgetReceiver : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         QingkeWidgets.clear(context, ids)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        if (!QingkeWidgets.hasAnyWidget(context)) {
+            QingkeWidgets.cancelNextTick(context)
+        }
     }
 }
 

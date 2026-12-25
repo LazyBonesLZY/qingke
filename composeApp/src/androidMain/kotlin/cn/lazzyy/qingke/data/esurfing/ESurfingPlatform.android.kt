@@ -26,7 +26,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import javax.net.SocketFactory
+import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.coroutines.coroutineContext
@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 private const val CAMPUS_SECRET_ALIAS = "qingke_esurfing_secret_v1"
 private const val CAMPUS_SECRET_FILE = "campus_net_secret.bin"
 private const val MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024
+private val campusSecretLock = Any()
 
 internal actual fun esurfingAesEcb(key16: ByteArray, data: ByteArray, encrypt: Boolean): ByteArray {
     val cipher = Cipher.getInstance("AES/ECB/NoPadding")
@@ -78,9 +79,15 @@ internal actual fun esurfingDes3Cbc(key24: ByteArray, iv8: ByteArray, data: Byte
 
 internal actual fun randomBytes(size: Int): ByteArray = ByteArray(size).also { SecureRandom().nextBytes(it) }
 
-private fun campusSecretKey(): SecretKey? = runCatching {
+private fun campusSecretKey(recreate: Boolean = false): SecretKey? = runCatching {
     val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getKey(CAMPUS_SECRET_ALIAS, null) as? SecretKey)?.let { return@runCatching it }
+    if (recreate && store.containsAlias(CAMPUS_SECRET_ALIAS)) {
+        store.deleteEntry(CAMPUS_SECRET_ALIAS)
+    }
+    if (!recreate) {
+        (store.getEntry(CAMPUS_SECRET_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey?.let { return@runCatching it }
+        (store.getKey(CAMPUS_SECRET_ALIAS, null) as? SecretKey)?.let { return@runCatching it }
+    }
     val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
     gen.init(
         KeyGenParameterSpec.Builder(
@@ -99,49 +106,58 @@ internal actual fun saveCampusNetSecret(account: String, password: String) {
     if (!QingkeApp.ready()) return
     val id = account.replace("\r", "").replace("\n", "").trim()
     if (id.isBlank() || password.isEmpty()) return
-    val key = campusSecretKey() ?: return
-    try {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
-        val atomic = AtomicFile(File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE))
-        val out = atomic.startWrite()
-        try {
-            out.write(packed)
-            atomic.finishWrite(out)
-        } catch (t: Throwable) {
-            atomic.failWrite(out)
-            throw t
+    synchronized(campusSecretLock) {
+        val payload = "$id\n$password".toByteArray(Charsets.UTF_8)
+        // 若 KeyStore 密钥因系统升级/锁屏变更而永久失效，自动删除重建密钥并重试一次。
+        for (recreate in listOf(false, true)) {
+            val key = campusSecretKey(recreate = recreate) ?: continue
+            val saved = runCatching {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, key)
+                val packed = cipher.iv + cipher.doFinal(payload)
+                val atomic = AtomicFile(File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE))
+                val out = atomic.startWrite()
+                try {
+                    out.write(packed)
+                    atomic.finishWrite(out)
+                } catch (t: Throwable) {
+                    atomic.failWrite(out)
+                    throw t
+                }
+            }.isSuccess
+            if (saved) return
         }
-    } catch (_: Throwable) {
-        // 忽略 KeyStore 写入异常
     }
 }
 
 internal actual fun loadCampusNetSecret(): Pair<String, String>? {
     if (!QingkeApp.ready()) return null
-    val file = File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE)
-    if (!file.exists()) return null
-    val key = campusSecretKey() ?: return null
-    val raw = runCatching { AtomicFile(file).readFully() }.getOrNull() ?: return null
-    if (raw.size <= 12) return null
-    return runCatching {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-        val text = cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8)
-        val split = text.indexOf('\n')
-        if (split <= 0) null else text.substring(0, split) to text.substring(split + 1)
-    }.getOrNull()
+    return synchronized(campusSecretLock) {
+        val file = File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE)
+        // 不提前判 file.exists()：交由 AtomicFile.readFully() 自动从 .bak 恢复崩溃前完整写入的凭据。
+        val raw = runCatching { AtomicFile(file).readFully() }.getOrNull() ?: return@synchronized null
+        if (raw.size <= 28) return@synchronized null
+        val key = campusSecretKey(recreate = false) ?: return@synchronized null
+        runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+            val text = cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8)
+            val split = text.indexOf('\n')
+            if (split <= 0) null else text.substring(0, split) to text.substring(split + 1)
+        }.getOrNull()
+    }
 }
 
 internal actual fun clearCampusNetSecret() {
     if (!QingkeApp.ready()) return
-    File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE).delete()
-    try {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (store.containsAlias(CAMPUS_SECRET_ALIAS)) store.deleteEntry(CAMPUS_SECRET_ALIAS)
-    } catch (_: Throwable) {
-        // 忽略 KeyStore 清理异常
+    synchronized(campusSecretLock) {
+        AtomicFile(File(QingkeApp.app.filesDir, CAMPUS_SECRET_FILE)).delete()
+        try {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (store.containsAlias(CAMPUS_SECRET_ALIAS)) store.deleteEntry(CAMPUS_SECRET_ALIAS)
+        } catch (_: Throwable) {
+            // 忽略 KeyStore 清理异常
+        }
     }
 }
 
@@ -178,11 +194,6 @@ private class AndroidESurfingTransport : ESurfingTransport {
             .mapNotNull { net -> score(net).takeIf { it > 0 }?.let { net to it } }
             .maxByOrNull { it.second }
             ?.first
-    }
-
-    private fun socketFactoryForRequest(): Pair<SocketFactory, Network?> {
-        val wifi = findWifiNetwork()
-        return if (wifi != null) wifi.socketFactory to wifi else SocketFactory.getDefault() to null
     }
 
     override fun wifiInfo(): ESurfingWifiInfo {
@@ -234,10 +245,11 @@ private class AndroidESurfingTransport : ESurfingTransport {
     override suspend fun probeTcpLatencyMs(host: String, port: Int, timeoutMs: Int): Long? = withContext(Dispatchers.IO) {
         val job = coroutineContext[Job]
         runCatching {
-            val (factory, wifi) = socketFactoryForRequest()
+            // 严禁在无 Wi-Fi 时回退蜂窝网络测速
+            val wifi = findWifiNetwork() ?: return@withContext null
             val addr = resolveTargetAddress(host, wifi)
             val start = System.nanoTime()
-            factory.createSocket().use { sock ->
+            wifi.socketFactory.createSocket().use { sock ->
                 val handle = job?.invokeOnCompletion { try { sock.close() } catch (_: Throwable) {} }
                 try {
                     sock.connect(InetSocketAddress(addr, port), timeoutMs)
@@ -268,15 +280,14 @@ private class AndroidESurfingTransport : ESurfingTransport {
         executeRawHttp("POST", url, headers, body, connectIpOverride, timeoutMs, coroutineContext[Job])
     }
 
-    private fun resolveTargetAddress(hostOrIp: String, wifi: Network?): InetAddress {
+    private fun resolveTargetAddress(hostOrIp: String, wifi: Network): InetAddress {
         val numeric = parseIpv4Literal(hostOrIp)
         if (numeric != null) return InetAddress.getByAddress(hostOrIp, numeric)
-        // 对齐 C 端 CURL_IPRESOLVE_V4：优先选用 IPv4 地址，避开校园网不可达 IPv6
-        val all = runCatching { wifi?.getAllByName(hostOrIp) ?: InetAddress.getAllByName(hostOrIp) }.getOrNull()
+        // 对齐 C 端 CURL_IPRESOLVE_V4：优先选用 IPv4 地址，且严格通过物理 Wi-Fi 网络解析，绝不回退蜂窝 DNS
+        val all = runCatching { wifi.getAllByName(hostOrIp) }.getOrNull()
         return all?.firstOrNull { it is Inet4Address }
             ?: all?.firstOrNull()
-            ?: wifi?.getByName(hostOrIp)
-            ?: InetAddress.getByName(hostOrIp)
+            ?: wifi.getByName(hostOrIp)
     }
 
     private fun executeRawHttp(
@@ -302,21 +313,23 @@ private class AndroidESurfingTransport : ESurfingTransport {
         val defaultPort = (isHttps && port == 443) || (!isHttps && port == 80)
         val hostHeader = if (defaultPort) host else "$host:$port"
         val connectTarget = connectIpOverride?.takeIf { it.isNotBlank() } ?: host
+        // 无物理 Wi-Fi 时直接拦截，严禁静默回退蜂窝流量发送校园网探测、认证或保活请求。
+        val wifi = findWifiNetwork()
+            ?: return ESurfingHttpResponse(0, error = "未连接校园 Wi-Fi，已禁止使用蜂窝网络")
         return runCatching {
-            val (factory, wifi) = socketFactoryForRequest()
             val addr = resolveTargetAddress(connectTarget, wifi)
-            val rawSocket: Socket = factory.createSocket()
+            val rawSocket: Socket = wifi.socketFactory.createSocket()
             val handle = job?.invokeOnCompletion { try { rawSocket.close() } catch (_: Throwable) {} }
             try {
                 rawSocket.soTimeout = timeoutMs
                 rawSocket.connect(InetSocketAddress(addr, port), timeoutMs)
                 val sock: Socket = if (isHttps) {
-                    (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                        .createSocket(rawSocket, host, port, true)
-                        .apply {
-                            soTimeout = timeoutMs
-                            if (this is SSLSocket) startHandshake()
-                        }
+                    val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                        .createSocket(rawSocket, host, port, true) as? SSLSocket
+                        ?: throw SSLHandshakeException("无法建立 TLS 连接")
+                    configureAndroidHttpsSslSocket(ssl, timeoutMs)
+                    ssl.startHandshake()
+                    ssl
                 } else {
                     rawSocket
                 }
@@ -352,6 +365,13 @@ private class AndroidESurfingTransport : ESurfingTransport {
         }.getOrElse { err ->
             ESurfingHttpResponse(0, error = err.message ?: err::class.simpleName ?: "网络请求失败")
         }
+    }
+}
+
+internal fun configureAndroidHttpsSslSocket(socket: SSLSocket, timeoutMs: Int) {
+    socket.soTimeout = timeoutMs
+    socket.sslParameters = socket.sslParameters.apply {
+        endpointIdentificationAlgorithm = "HTTPS"
     }
 }
 

@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -27,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import cn.lazzyy.qingke.data.AppRepository
 import cn.lazzyy.qingke.data.cookieRecords
 import cn.lazzyy.qingke.data.copyToClipboard
+import cn.lazzyy.qingke.data.ignoreRequestFailure
 import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
@@ -60,15 +62,37 @@ class JwxtWebActivity : ComponentActivity() {
         val startUrl = intent.getStringExtra(EXTRA_URL) ?: "https://jwxt.gzus.edu.cn/jwglxt/xtgl/login_slogin.html"
         val title = mutableStateOf(intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { titleFor(startUrl) })
         val desktopMode = mutableStateOf(false)
+        val initialSnap = AppRepository.shared.state.value
+        val accountKey = "${initialSnap.settings.schoolId}:${initialSnap.session.studentId}:${initialSnap.session.loggedIn}"
+        val accountChanged = lastAccountKey != null && lastAccountKey != accountKey
+        lastAccountKey = accountKey
+        if (accountChanged || !initialSnap.session.loggedIn) {
+            ignoreRequestFailure { WebStorage.getInstance().deleteAllData() }
+        }
+        // 进入 WebView 前先清空历史 Cookie，待异步清理完成后再只注入当前账号的有效 Cookie 并加载目标页，
+        // 彻底杜绝切换账号或退登后的旧账号 Cookie 串号残留。
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieRecords().forEach { row ->
-            val host = row.domain.trimStart('.').ifBlank { hostOf(startUrl) }
-            val url = "https://$host/"
-            val piece = "${row.name}=${row.value}; Domain=$host; Path=${row.path.ifBlank { "/" }}"
-            cookieManager.setCookie(url, piece)
+        val records = cookieRecords()
+        var cookiesReady = false
+        var pendingLoad = false
+        cookieManager.removeAllCookies {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                records.forEach { row ->
+                    val host = row.domain.trimStart('.').ifBlank { hostOf(startUrl) }
+                    val url = "https://$host/"
+                    val piece = "${row.name}=${row.value}; Domain=$host; Path=${row.path.ifBlank { "/" }}"
+                    cookieManager.setCookie(url, piece)
+                }
+                cookieManager.flush()
+                cookiesReady = true
+                if (pendingLoad) {
+                    pendingLoad = false
+                    webView?.loadUrl(startUrl)
+                }
+            }
         }
-        cookieManager.flush()
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
@@ -156,13 +180,20 @@ class JwxtWebActivity : ComponentActivity() {
                                 settings.displayZoomControls = false
                                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 settings.userAgentString = MOBILE_UA
+                                if (accountChanged || !initialSnap.session.loggedIn) {
+                                    clearCache(true)
+                                }
                                 webViewClient = object : WebViewClient() {
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         view?.title?.let { if (it.isNotBlank()) title.value = it }
                                     }
                                 }
                                 webChromeClient = WebChromeClient()
-                                loadUrl(startUrl)
+                                if (cookiesReady) {
+                                    loadUrl(startUrl)
+                                } else {
+                                    pendingLoad = true
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxSize().padding(padding),
@@ -192,6 +223,8 @@ class JwxtWebActivity : ComponentActivity() {
     companion object {
         const val EXTRA_URL = "url"
         const val EXTRA_TITLE = "title"
+        @Volatile
+        private var lastAccountKey: String? = null
         private const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 15; Qingke) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
         private const val DESKTOP_UA =

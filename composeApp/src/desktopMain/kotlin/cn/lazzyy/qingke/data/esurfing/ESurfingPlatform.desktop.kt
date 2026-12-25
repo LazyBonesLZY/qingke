@@ -11,7 +11,10 @@ import java.net.NetworkInterface
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -19,6 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.net.SocketFactory
+import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlin.coroutines.coroutineContext
@@ -30,6 +34,7 @@ private const val DESKTOP_CAMPUS_SECRET_FILE = "campus_net_secret.bin"
 private const val DESKTOP_CAMPUS_KEY_FILE = "campus_net_secret.key"
 private const val DESKTOP_LEGACY_SECRET_FILE = "campus_net_secret.txt"
 private const val MAX_HTTP_BODY_BYTES = 2 * 1024 * 1024
+private val desktopCampusSecretLock = Any()
 
 private fun campusStoreDir(): File {
     val dir = File(System.getProperty("user.home"), ".qingke")
@@ -45,15 +50,53 @@ private fun restrictOwnerOnly(file: File) {
     }
 }
 
+private fun writeOwnerOnlyAtomically(target: File, bytes: ByteArray) {
+    val parent = target.parentFile ?: campusStoreDir()
+    if (!parent.exists()) parent.mkdirs()
+    val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+    try {
+        try {
+            Files.createFile(
+                tmp.toPath(),
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
+            )
+        } catch (_: UnsupportedOperationException) {
+            // 非 POSIX 文件系统回退普通写入
+        } catch (_: FileAlreadyExistsException) {
+            // 极罕见冲突，继续覆盖
+        }
+        tmp.writeBytes(bytes)
+        restrictOwnerOnly(tmp)
+        try {
+            Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        restrictOwnerOnly(target)
+    } catch (error: Throwable) {
+        try {
+            tmp.delete()
+        } catch (_: Throwable) {
+            // 忽略临时文件清理异常
+        }
+        throw error
+    }
+}
+
 private fun desktopCampusSecretKey(): SecretKeySpec {
     val file = File(campusStoreDir(), DESKTOP_CAMPUS_KEY_FILE)
     val bytes = if (file.exists() && file.length() == 16L) {
+        restrictOwnerOnly(file)
         file.readBytes()
     } else {
         ByteArray(16).also {
             SecureRandom().nextBytes(it)
-            file.writeBytes(it)
-            restrictOwnerOnly(file)
+            writeOwnerOnlyAtomically(file, it)
         }
     }
     return SecretKeySpec(bytes, "AES")
@@ -102,39 +145,47 @@ internal actual fun randomBytes(size: Int): ByteArray = ByteArray(size).also { S
 internal actual fun saveCampusNetSecret(account: String, password: String) {
     val id = account.replace("\r", "").replace("\n", "").trim()
     if (id.isBlank() || password.isEmpty()) return
-    try {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, desktopCampusSecretKey())
-        val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
-        val target = File(campusStoreDir(), DESKTOP_CAMPUS_SECRET_FILE)
-        target.writeBytes(packed)
-        restrictOwnerOnly(target)
-        File(campusStoreDir(), DESKTOP_LEGACY_SECRET_FILE).delete()
-    } catch (_: Throwable) {
-        // 忽略桌面凭据写入异常
+    synchronized(desktopCampusSecretLock) {
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, desktopCampusSecretKey())
+            val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
+            val target = File(campusStoreDir(), DESKTOP_CAMPUS_SECRET_FILE)
+            writeOwnerOnlyAtomically(target, packed)
+            File(campusStoreDir(), DESKTOP_LEGACY_SECRET_FILE).delete()
+        } catch (_: Throwable) {
+            // 忽略桌面凭据写入异常
+        }
     }
 }
 
-internal actual fun loadCampusNetSecret(): Pair<String, String>? {
+internal actual fun loadCampusNetSecret(): Pair<String, String>? = synchronized(desktopCampusSecretLock) {
     val file = File(campusStoreDir(), DESKTOP_CAMPUS_SECRET_FILE)
-    if (file.exists()) {
-        val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
-        if (raw.size <= 12) return null
-        return runCatching {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, desktopCampusSecretKey(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-            val text = cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8)
-            val idx = text.indexOf('\n')
-            if (idx <= 0) null else text.substring(0, idx) to text.substring(idx + 1)
-        }.getOrNull()
-    }
-    return null
+    if (!file.exists()) return@synchronized null
+    val raw = runCatching { file.readBytes() }.getOrNull() ?: return@synchronized null
+    if (raw.size <= 28) return@synchronized null
+    runCatching {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, desktopCampusSecretKey(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        val text = cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8)
+        val idx = text.indexOf('\n')
+        if (idx <= 0) null else text.substring(0, idx) to text.substring(idx + 1)
+    }.getOrNull()
 }
 
 internal actual fun clearCampusNetSecret() {
-    File(campusStoreDir(), DESKTOP_CAMPUS_SECRET_FILE).delete()
-    File(campusStoreDir(), DESKTOP_CAMPUS_KEY_FILE).delete()
-    File(campusStoreDir(), DESKTOP_LEGACY_SECRET_FILE).delete()
+    synchronized(desktopCampusSecretLock) {
+        File(campusStoreDir(), DESKTOP_CAMPUS_SECRET_FILE).delete()
+        File(campusStoreDir(), DESKTOP_CAMPUS_KEY_FILE).delete()
+        File(campusStoreDir(), DESKTOP_LEGACY_SECRET_FILE).delete()
+    }
+}
+
+internal fun configureDesktopHttpsSslSocket(socket: SSLSocket, timeoutMs: Int) {
+    socket.soTimeout = timeoutMs
+    socket.sslParameters = socket.sslParameters.apply {
+        endpointIdentificationAlgorithm = "HTTPS"
+    }
 }
 
 internal actual fun createDefaultESurfingTransport(): ESurfingTransport = DesktopESurfingTransport()
@@ -244,12 +295,12 @@ private class DesktopESurfingTransport : ESurfingTransport {
                 rawSocket.soTimeout = timeoutMs
                 rawSocket.connect(InetSocketAddress(addr, port), timeoutMs)
                 val sock: Socket = if (isHttps) {
-                    (SSLSocketFactory.getDefault() as SSLSocketFactory)
-                        .createSocket(rawSocket, host, port, true)
-                        .apply {
-                            soTimeout = timeoutMs
-                            if (this is SSLSocket) startHandshake()
-                        }
+                    val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                        .createSocket(rawSocket, host, port, true) as? SSLSocket
+                        ?: throw SSLHandshakeException("无法建立 TLS 连接")
+                    configureDesktopHttpsSslSocket(ssl, timeoutMs)
+                    ssl.startHandshake()
+                    ssl
                 } else {
                     rawSocket
                 }

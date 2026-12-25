@@ -63,16 +63,23 @@ internal fun reconcileCourseQuiet(
 ): QuietAction {
     if (!policy.enabled || inClassSessionKey.isNullOrBlank()) {
         if (!saved.active) return QuietAction(nextState = QuietSavedState())
+        val totalDndCoupled = saved.appliedDndFilter == DND_FILTER_NONE &&
+            device.hasDndAccess &&
+            device.dndFilter == DND_FILTER_NONE
         val restoreDnd = if (
             saved.savedDndFilter != null &&
             saved.appliedDndFilter != null &&
             device.hasDndAccess &&
             device.dndFilter == saved.appliedDndFilter
         ) saved.savedDndFilter else null
+        val ringerStillOwned = saved.appliedRingerMode != null && (
+            device.ringerMode == saved.appliedRingerMode ||
+                (totalDndCoupled && (device.ringerMode == AUDIO_RINGER_SILENT || device.ringerMode == saved.savedRingerMode))
+            )
         val restoreRinger = if (
             saved.savedRingerMode != null &&
-            saved.appliedRingerMode != null &&
-            device.ringerMode == saved.appliedRingerMode &&
+            ringerStillOwned &&
+            device.ringerMode != saved.savedRingerMode &&
             (saved.appliedRingerMode != AUDIO_RINGER_SILENT || device.hasDndAccess)
         ) saved.savedRingerMode else null
         val restoreMedia = if (
@@ -90,8 +97,18 @@ internal fun reconcileCourseQuiet(
 
     if (saved.active) {
         // 课中或连堂期间检查用户是否手动改过系统状态；改过就不再在课后覆写。
-        val keepRinger = saved.appliedRingerMode != null && device.ringerMode == saved.appliedRingerMode
-        val keepDnd = saved.appliedDndFilter != null && device.hasDndAccess && device.dndFilter == saved.appliedDndFilter
+        // 完全勿扰（INTERRUPTION_FILTER_NONE）在 Android 上与 ringerMode=SILENT 强耦合，
+        // 只要勿扰仍由青课持有，系统联动的 SILENT（或未改动的原 ringerMode）不视为用户手动修改。
+        val totalDndCoupled = saved.appliedDndFilter == DND_FILTER_NONE &&
+            device.hasDndAccess &&
+            device.dndFilter == DND_FILTER_NONE
+        val keepRinger = saved.appliedRingerMode != null && (
+            device.ringerMode == saved.appliedRingerMode ||
+                (totalDndCoupled && (device.ringerMode == AUDIO_RINGER_SILENT || device.ringerMode == saved.savedRingerMode))
+            )
+        val keepDnd = saved.appliedDndFilter != null &&
+            device.hasDndAccess &&
+            device.dndFilter == saved.appliedDndFilter
         val keepMedia = saved.appliedMediaVolume != null && device.mediaVolume == saved.appliedMediaVolume
         return QuietAction(
             nextState = saved.copy(
@@ -106,18 +123,29 @@ internal fun reconcileCourseQuiet(
         )
     }
 
+    val changeDnd = policy.dnd && device.hasDndAccess && device.dndFilter == DND_FILTER_ALL
+    val targetDnd = if (policy.totalDnd) DND_FILTER_NONE else DND_FILTER_PRIORITY
+    val setDnd = if (changeDnd) targetDnd else null
+    // 完全勿扰会由系统强制静音，此时不再额外写入 ringerMode=VIBRATE 避免与 INTERRUPTION_FILTER_NONE 互相覆盖；
+    // 同时保存课前响铃模式基线，下课退出完全勿扰后可靠恢复。
+    val totalDndActive = setDnd == DND_FILTER_NONE ||
+        (policy.dnd && policy.totalDnd && device.hasDndAccess && device.dndFilter == DND_FILTER_NONE)
+
     val desiredRinger = when {
+        totalDndActive -> AUDIO_RINGER_SILENT
         policy.mode == QUIET_MODE_VIBRATE -> AUDIO_RINGER_VIBRATE
         device.hasDndAccess -> AUDIO_RINGER_SILENT
         else -> AUDIO_RINGER_VIBRATE
     }
     val changeRinger = device.ringerMode != desiredRinger &&
         !(desiredRinger == AUDIO_RINGER_VIBRATE && device.ringerMode == AUDIO_RINGER_SILENT)
-    val setRinger = if (changeRinger) desiredRinger else null
-
-    val changeDnd = policy.dnd && device.hasDndAccess && device.dndFilter == DND_FILTER_ALL
-    val targetDnd = if (policy.totalDnd) DND_FILTER_NONE else DND_FILTER_PRIORITY
-    val setDnd = if (changeDnd) targetDnd else null
+    val setRinger = if (totalDndActive) null else if (changeRinger) desiredRinger else null
+    val trackRingerForRestore = if (totalDndActive) {
+        device.ringerMode != AUDIO_RINGER_SILENT
+    } else {
+        setRinger != null
+    }
+    val appliedRingerForState = if (trackRingerForRestore) desiredRinger else null
 
     val changeMedia = policy.muteMedia && device.mediaVolume > 0
     val setMedia = if (changeMedia) 0 else null
@@ -129,8 +157,8 @@ internal fun reconcileCourseQuiet(
         nextState = QuietSavedState(
             active = true,
             sessionKey = inClassSessionKey,
-            savedRingerMode = if (setRinger != null) device.ringerMode else null,
-            appliedRingerMode = setRinger,
+            savedRingerMode = if (trackRingerForRestore) device.ringerMode else null,
+            appliedRingerMode = appliedRingerForState,
             savedDndFilter = if (setDnd != null) device.dndFilter else null,
             appliedDndFilter = setDnd,
             savedMediaVolume = if (setMedia != null) device.mediaVolume else null,

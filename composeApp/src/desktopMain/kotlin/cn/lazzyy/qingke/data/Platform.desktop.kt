@@ -12,6 +12,11 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.math.BigInteger
 import java.net.URI
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.KeyFactory
 import java.security.SecureRandom
 import java.security.spec.RSAPublicKeySpec
@@ -21,10 +26,57 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import javax.imageio.ImageIO
 
+private val desktopStoreLock = Any()
+private val desktopReloginLock = Any()
+
 private fun storeDir(): File {
     val dir = File(System.getProperty("user.home"), ".qingke")
     if (!dir.exists()) dir.mkdirs()
     return dir
+}
+
+private fun restrictDesktopOwnerOnly(file: File) {
+    try {
+        Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------"))
+    } catch (_: Throwable) {
+        // 非 POSIX 文件系统（如 Windows）忽略
+    }
+}
+
+internal fun writeDesktopFileAtomically(target: File, bytes: ByteArray, ownerOnly: Boolean = false) {
+    val parent = target.parentFile ?: storeDir()
+    if (!parent.exists()) parent.mkdirs()
+    val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+    try {
+        if (ownerOnly) {
+            try {
+                Files.createFile(
+                    tmp.toPath(),
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")),
+                )
+            } catch (_: UnsupportedOperationException) {
+                // 非 POSIX 文件系统回退普通创建
+            } catch (_: FileAlreadyExistsException) {
+                // 极罕见冲突，继续覆盖
+            }
+        }
+        tmp.writeBytes(bytes)
+        if (ownerOnly) restrictDesktopOwnerOnly(tmp)
+        try {
+            Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        if (ownerOnly) restrictDesktopOwnerOnly(target)
+    } catch (error: Throwable) {
+        ignoreRequestFailure { tmp.delete() }
+        throw error
+    }
 }
 
 actual fun createHttpClient(): HttpClient = HttpClient(CIO) {
@@ -79,9 +131,13 @@ private const val RELOGIN_KEY = "qingke-relogin.key"
 private fun desktopReloginKey(): SecretKeySpec {
     val file = File(storeDir(), RELOGIN_KEY)
     val bytes = if (file.exists() && file.length() == 16L) {
+        restrictDesktopOwnerOnly(file)
         file.readBytes()
     } else {
-        ByteArray(16).also { SecureRandom().nextBytes(it); file.writeBytes(it) }
+        ByteArray(16).also {
+            SecureRandom().nextBytes(it)
+            writeDesktopFileAtomically(file, it, ownerOnly = true)
+        }
     }
     return SecretKeySpec(bytes, "AES")
 }
@@ -89,19 +145,22 @@ private fun desktopReloginKey(): SecretKeySpec {
 internal actual fun saveReloginSecret(studentId: String, password: String) {
     val id = studentId.trim()
     if (id.isBlank() || password.isEmpty()) return
-    ignoreRequestFailure {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, desktopReloginKey())
-        File(storeDir(), RELOGIN_FILE).writeBytes(cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8)))
+    synchronized(desktopReloginLock) {
+        ignoreRequestFailure {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, desktopReloginKey())
+            val packed = cipher.iv + cipher.doFinal("$id\n$password".toByteArray(Charsets.UTF_8))
+            writeDesktopFileAtomically(File(storeDir(), RELOGIN_FILE), packed, ownerOnly = true)
+        }
     }
 }
 
-internal actual fun loadReloginSecret(): Pair<String, String>? {
+internal actual fun loadReloginSecret(): Pair<String, String>? = synchronized(desktopReloginLock) {
     val file = File(storeDir(), RELOGIN_FILE)
-    if (!file.exists()) return null
-    val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
-    if (raw.size <= 12) return null
-    return runCatching {
+    if (!file.exists()) return@synchronized null
+    val raw = runCatching { file.readBytes() }.getOrNull() ?: return@synchronized null
+    if (raw.size <= 28) return@synchronized null
+    runCatching {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, desktopReloginKey(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
         val text = cipher.doFinal(raw.copyOfRange(12, raw.size)).toString(Charsets.UTF_8)
@@ -111,8 +170,10 @@ internal actual fun loadReloginSecret(): Pair<String, String>? {
 }
 
 internal actual fun clearReloginSecret() {
-    File(storeDir(), RELOGIN_FILE).delete()
-    File(storeDir(), RELOGIN_KEY).delete()
+    synchronized(desktopReloginLock) {
+        File(storeDir(), RELOGIN_FILE).delete()
+        File(storeDir(), RELOGIN_KEY).delete()
+    }
 }
 
 actual fun rsaEncrypt(password: String, modulusB64: String, exponentB64: String): String {
@@ -125,13 +186,14 @@ actual fun rsaEncrypt(password: String, modulusB64: String, exponentB64: String)
     return Base64.getEncoder().encodeToString(cipher.doFinal(password.toByteArray(Charsets.UTF_8)))
 }
 
-actual fun readStore(name: String): String? {
+actual fun readStore(name: String): String? = synchronized(desktopStoreLock) {
     val file = File(storeDir(), name)
-    return if (file.exists()) file.readText() else null
+    if (file.exists()) file.readText(Charsets.UTF_8) else null
 }
 
-actual fun writeStore(name: String, value: String) {
-    File(storeDir(), name).writeText(value)
+actual fun writeStore(name: String, value: String) = synchronized(desktopStoreLock) {
+    val ownerOnly = name == COOKIE_FILE || name.endsWith(".key") || name.endsWith(".bin")
+    writeDesktopFileAtomically(File(storeDir(), name), value.toByteArray(Charsets.UTF_8), ownerOnly = ownerOnly)
 }
 
 actual fun clearCookieStore() {

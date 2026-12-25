@@ -48,6 +48,8 @@ private val oemExecutor = Executors.newSingleThreadExecutor { runnable ->
 }
 private val deliveryLock = Any()
 private val lifecycle = LiveOemLifecycle()
+@Volatile
+private var activeOppoPrivateTicket: LiveOemLifecycle.Ticket? = null
 
 /** 将小米 HyperOS 2/3 焦点通知与超级岛扩展参数附加到通知上（支持系统原生 timerInfo 倒计时与快捷勿扰）。 */
 internal fun attachHyperOsFocusExtras(
@@ -252,7 +254,15 @@ internal fun systemPropertyBoolean(name: String, default: Boolean): Boolean = ru
 /** Invalidate older frames BEFORE the accepted Android fallback is posted. */
 internal fun beginOppoLive(context: Context, title: String, startMillis: Long, deadlineMillis: Long): LiveOemLifecycle.Ticket? {
     if (!isColorOsFamily()) return null
-    return synchronized(deliveryLock) { lifecycle.begin("$title:$startMillis", deadlineMillis) }
+    return synchronized(deliveryLock) {
+        activeOppoPrivateTicket = null
+        lifecycle.begin("$title:$startMillis", deadlineMillis)
+    }
+}
+
+internal fun isOppoPrivateLiveActive(key: String, nowMillis: Long): Boolean = synchronized(deliveryLock) {
+    val ticket = activeOppoPrivateTicket ?: return@synchronized false
+    ticket.key == key && lifecycle.isCurrent(ticket, nowMillis)
 }
 
 private fun canShowLive(context: Context, key: String): Boolean {
@@ -324,11 +334,21 @@ internal fun publishOppoLive(
                 val canShowNow = canShowLive(ctx, ticket.key)
                 val accepted = synchronized(deliveryLock) {
                     if (canShowNow && lifecycle.isCurrent(ticket, System.currentTimeMillis())) {
-                        cancelAllLiveNotifications(ctx.getSystemService(NotificationManager::class.java))
+                        activeOppoPrivateTicket = ticket
                         true
                     } else false
                 }
-                if (!accepted && endOppoIntent(ctx, payload)) prefs.edit().remove(OPPO_ACTIVE_INTENT).apply()
+                if (accepted) {
+                    // 先解除 LiveForegroundService 对标准通知的前台绑定（STOP_FOREGROUND_REMOVE），再取消通知槽位，
+                    // 彻底根除 ColorOS 私有流体云与标准常驻通知双份并存的问题。
+                    cn.lazzyy.qingke.LiveForegroundService.detachForExternalChannel(ctx) {
+                        synchronized(deliveryLock) {
+                            activeOppoPrivateTicket == ticket && lifecycle.isCurrent(ticket, System.currentTimeMillis())
+                        } && canShowLive(ctx, ticket.key)
+                    }
+                } else if (endOppoIntent(ctx, payload)) {
+                    prefs.edit().remove(OPPO_ACTIVE_INTENT).apply()
+                }
             }.onFailure { Log.w(TAG, "ColorOS private update failed; accepted Android notice retained", it) }
         }
     }.onFailure { Log.w(TAG, "Queue ColorOS private update failed; Android notice retained", it) }
@@ -336,7 +356,10 @@ internal fun publishOppoLive(
 
 internal fun endOppoFluidCloud(context: Context) {
     if (!isColorOsFamily()) return
-    synchronized(deliveryLock) { lifecycle.cancel() }
+    synchronized(deliveryLock) {
+        activeOppoPrivateTicket = null
+        lifecycle.cancel()
+    }
     val ctx = context.applicationContext
     runCatching {
         oemExecutor.execute {

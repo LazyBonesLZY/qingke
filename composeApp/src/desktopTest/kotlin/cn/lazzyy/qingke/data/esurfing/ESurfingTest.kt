@@ -7,7 +7,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 
 class ESurfingTest {
@@ -301,6 +305,125 @@ class ESurfingTest {
         manager.updateSettings(diagnosticsEnabled = false)
         assertEquals(false, manager.state.value.config.diagnosticsEnabled)
         assertTrue(manager.state.value.logs.isEmpty())
+    }
+
+    @Test
+    fun percentDecodeHandlesMultibyteUtf8EmojiAndMalformedPercentSequences() {
+        assertEquals("中文 测试", ESurfingClient.percentDecode("中文%20测试"))
+        assertEquals("广软 校园网", ESurfingClient.percentDecode("%E5%B9%BF%E8%BD%AF%20%E6%A0%A1%E5%9B%AD%E7%BD%91"))
+        assertEquals("校园🔥 +1/2", ESurfingClient.percentDecode("校园🔥%20%2B1%2F2"))
+        assertEquals("中文%2", ESurfingClient.percentDecode("中文%2"))
+        assertEquals("中文%ZZ测试", ESurfingClient.percentDecode("中文%ZZ测试"))
+        assertEquals(
+            "广软 校园网",
+            ESurfingClient.extractQueryParam("http://p/?msg=广软%20校园网&wlanuserip=10.1.2.3", "msg"),
+        )
+    }
+
+    @Test
+    fun heartbeatClassifies5xxAndTransientGatewayCodesAsNetworkErrorAndPreservesSession(): Unit = runBlocking {
+        val sampleSession = ESurfingSession(
+            account = "20261234",
+            channelId = ESurfingChannel.Android.id,
+            server = "http://14.146.227.141:7001",
+            ticket = "TICKET-HB-1",
+            algoId = "066474E5-503E-4B82-98C4-DF4483DAF0B5",
+            clientId = "12345678-1234-4123-8123-123456789abc",
+            hostName = "aabbccddee",
+            macAddr = "00:11:22:33:44:55",
+            clientIp = "10.66.12.34",
+            acIp = "10.0.0.1",
+            keepRetrySec = 60,
+        )
+
+        val transientResponses = listOf(
+            ESurfingHttpResponse(statusCode = 500, body = "err".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 502, body = "bad gateway".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 503, body = "busy".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 504, body = "timeout".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 408),
+            ESurfingHttpResponse(statusCode = 429),
+            ESurfingHttpResponse(statusCode = 200, body = ByteArray(0)),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("101")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("109")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("301")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("302")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("303")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Sub-Error" to listOf("13003000")), body = "x".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Sub-Error" to listOf("13005000")), body = "x".encodeToByteArray()),
+        )
+        for (resp in transientResponses) {
+            val outcome = ESurfingClient(MockTransport { resp }).heartbeat(sampleSession)
+            assertIs<ESurfingHeartbeatOutcome.NetworkError>(outcome, "Expected NetworkError for $resp")
+        }
+
+        val rejectionResponses = listOf(
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("401")), body = "kicked".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("315")), body = "kicked".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("140200")), body = "expired".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 200, headers = mapOf("Error-Code" to listOf("20010009")), body = "offline".encodeToByteArray()),
+            ESurfingHttpResponse(statusCode = 403, body = "forbidden".encodeToByteArray()),
+        )
+        for (resp in rejectionResponses) {
+            val outcome = ESurfingClient(MockTransport { resp }).heartbeat(sampleSession)
+            assertIs<ESurfingHeartbeatOutcome.Rejected>(outcome, "Expected Rejected for $resp")
+        }
+
+        // CampusNetManager 遇到临时 503 不得清除会话，并及时把异常写入 statusDetail
+        val managerTransient = CampusNetManager(
+            client = ESurfingClient(MockTransport { ESurfingHttpResponse(statusCode = 503, body = "busy".encodeToByteArray()) }),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(autoKeepAlive = false, lastSession = sampleSession),
+                phase = CampusNetPhase.Online,
+                session = sampleSession,
+            ),
+            persistToDisk = false,
+        )
+        managerTransient.sendManualHeartbeat()
+        repeat(40) {
+            if (managerTransient.state.value.statusDetail.startsWith("心跳网络异常：")) return@repeat
+            delay(25L)
+        }
+        assertNotNull(managerTransient.state.value.session)
+        assertNotNull(managerTransient.state.value.config.lastSession)
+        assertTrue(managerTransient.state.value.statusDetail.startsWith("心跳网络异常："))
+
+        // CampusNetManager 遇到真正踢下线（401）时正常清理会话
+        val managerKicked = CampusNetManager(
+            client = ESurfingClient(
+                MockTransport {
+                    ESurfingHttpResponse(
+                        statusCode = 200,
+                        headers = mapOf("Error-Code" to listOf("401")),
+                        body = "kicked".encodeToByteArray(),
+                    )
+                },
+            ),
+            initialStateOverride = CampusNetUiState(
+                config = CampusNetConfig(autoKeepAlive = false, lastSession = sampleSession),
+                phase = CampusNetPhase.Online,
+                session = sampleSession,
+            ),
+            persistToDisk = false,
+        )
+        managerKicked.sendManualHeartbeat()
+        repeat(40) {
+            if (managerKicked.state.value.session == null) return@repeat
+            delay(25L)
+        }
+        assertNull(managerKicked.state.value.session)
+        assertNull(managerKicked.state.value.config.lastSession)
+        assertEquals(CampusNetPhase.Error, managerKicked.state.value.phase)
+    }
+
+    @Test
+    fun desktopHttpsSslSocketEnablesStandardHttpsHostnameVerification() {
+        val ssl = SSLSocketFactory.getDefault().createSocket() as SSLSocket
+        ssl.use { sock ->
+            configureDesktopHttpsSslSocket(sock, 4500)
+            assertEquals("HTTPS", sock.sslParameters.endpointIdentificationAlgorithm)
+            assertEquals(4500, sock.soTimeout)
+        }
     }
 
     /** 构造真实 ZSM 帧：前缀 "001" + Pascal(meta) + Pascal(36字节UUID)。 */

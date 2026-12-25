@@ -91,6 +91,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         widthDp = wDp,
                         heightDp = hDp,
                         snap = snap,
+                        darkOverride = dark,
                     ).asImageBitmap()
                 }
                 val microPreviewBitmap = remember(selected, range, dark) {
@@ -102,6 +103,7 @@ class WidgetConfigActivity : ComponentActivity() {
                             widthDp = 74f,
                             heightDp = 74f,
                             snap = snap,
+                            darkOverride = dark,
                         ).asImageBitmap()
                     } else null
                 }
@@ -204,7 +206,9 @@ class WidgetConfigActivity : ComponentActivity() {
     private fun finishWith(id: Int, style: WidgetStyle) {
         QingkeWidgets.saveStyle(this, id, style)
         val manager = AppWidgetManager.getInstance(this)
-        QingkeWidgets.update(this, manager, id, QingkeWidgets.rangeOf(this, id))
+        val snap = QingkeWidgets.snapshot(this)
+        QingkeWidgets.update(this, manager, id, QingkeWidgets.rangeOf(this, id), snap)
+        QingkeWidgets.scheduleNextTick(this, snap)
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         finish()
     }

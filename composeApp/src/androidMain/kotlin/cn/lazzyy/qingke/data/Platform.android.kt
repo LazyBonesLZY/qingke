@@ -57,12 +57,14 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal const val LIVE_CHANNEL = "qingke_live_class"
 internal const val LIVE_ID = 1001
-// 1002 保留给 LiveForegroundService 的保活通知；1003 作为双槽流体云切换的交替槽位。
+// 1002 专用于 LiveForegroundService 的短暂保活占位通知；1003 作为双槽流体云切换的交替槽位。
+internal const val LIVE_KEEPALIVE_ID = LIVE_ID + 1
 internal const val LIVE_ID_ALT = LIVE_ID + 2
 private const val LIVE_ID_CANCEL_REQ = LIVE_ID + 10
 private const val LIVE_ID_DND_REQ = LIVE_ID + 11
 private const val LIVE_SLOT_KEY = "active_slot"
 private const val LIVE_IDENTITY_KEY = "active_identity"
+private const val RECENT_FOREGROUND_TTL_MS = 5_000L
 private val storeLock = Any()
 private val storeCache = HashMap<String, String>()
 private val liveSlotLock = Any()
@@ -70,6 +72,31 @@ private val liveSlotLock = Any()
 @Volatile private var lastPostedAtMillis: Long = 0L
 @Volatile private var cachedLiveSlot: Int? = null
 @Volatile private var cachedLiveIdentity: String? = null
+@Volatile private var cachedLivePhaseKey: String? = null
+@Volatile private var cachedLiveStyleMode: String? = null
+@Volatile private var cachedForegroundAttachment: LiveForegroundAttachment? = null
+
+internal data class LiveForegroundAttachment(
+    val id: Int,
+    val notification: Notification,
+    val phaseKey: String,
+    val styleMode: String,
+    val dismissKey: String,
+    val attachable: Boolean,
+    val createdAtMillis: Long,
+)
+
+internal fun liveForegroundPhaseKey(title: String, startMillis: Long, inClass: Boolean): String =
+    "$title|$startMillis|$inClass"
+
+internal fun consumeRecentLiveAttachment(expectedPhaseKey: String, nowMillis: Long): LiveForegroundAttachment? =
+    synchronized(liveSlotLock) {
+        val current = cachedForegroundAttachment ?: return@synchronized null
+        cachedForegroundAttachment = null
+        val fresh = nowMillis >= current.createdAtMillis && nowMillis - current.createdAtMillis <= RECENT_FOREGROUND_TTL_MS
+        val phaseMatches = expectedPhaseKey.isBlank() || expectedPhaseKey == current.phaseKey
+        if (fresh && phaseMatches) current else null
+    }
 
 internal fun liveNotificationIdForSlot(slot: Int): Int = if (slot == 1) LIVE_ID_ALT else LIVE_ID
 
@@ -82,6 +109,9 @@ internal fun resetLiveSlotState(context: Context) {
     synchronized(liveSlotLock) {
         cachedLiveSlot = 0
         cachedLiveIdentity = ""
+        cachedLivePhaseKey = ""
+        cachedLiveStyleMode = ""
+        cachedForegroundAttachment = null
         context.getSharedPreferences(LIVE_PREFS, Context.MODE_PRIVATE)
             .edit()
             .remove(LIVE_SLOT_KEY)
@@ -93,16 +123,22 @@ internal fun resetLiveSlotState(context: Context) {
 internal fun clearLivePostedFrameCache() {
     lastPostedFrameKey = ""
     lastPostedAtMillis = 0L
+    synchronized(liveSlotLock) {
+        cachedForegroundAttachment = null
+    }
 }
 
 actual fun setLiveForeground(active: Boolean) {
     if (!QingkeApp.ready()) return
-    val phase = synchronized(liveSlotLock) { cachedLiveIdentity.orEmpty() }
+    val (phase, style) = synchronized(liveSlotLock) {
+        cachedLivePhaseKey.orEmpty() to cachedLiveStyleMode.orEmpty()
+    }
     cn.lazzyy.qingke.LiveForegroundService.sync(
         QingkeApp.app,
         active && liveMasterEnabled(),
         alreadyPosted = true,
         phaseKey = phase,
+        styleMode = style,
     )
 }
 
@@ -917,6 +953,7 @@ internal fun postLiveClassNotification(
         return true
     }
     val deadline = timingNow?.deadlineMillis ?: endMillis
+    val servicePhaseKey = liveForegroundPhaseKey(title, startMillis, timingNow?.inClass == true)
     val phaseIdentity = "${livePhaseIdentity(dismissKey, timingNow?.inClass == true, deadline)}|$styleMode"
     val slotDecision = synchronized(liveSlotLock) {
         val prevSlot = cachedLiveSlot ?: prefs.getInt(LIVE_SLOT_KEY, 0).also { cachedLiveSlot = it }
@@ -933,6 +970,8 @@ internal fun postLiveClassNotification(
         .getOrDefault(LivePresentation.STANDARD)
     val oppoTicket = beginOppoLive(ctx, title, startMillis, deadline)
     var deliveryFailed = false
+    var postedCandidate: Notification? = null
+    var postedAttachable = false
     val posted = deliverLiveWithFallback(
         attempts = liveFallbackChain(presentation, Build.VERSION.SDK_INT),
         build = { attempt ->
@@ -972,6 +1011,8 @@ internal fun postLiveClassNotification(
                         manager.notify(targetId, candidate)
                         if (attachable) attachForeground?.invoke(targetId, candidate)
                         if (slotDecision.rotated) manager.cancel(previousId)
+                        postedCandidate = candidate
+                        postedAttachable = attachable
                     },
                     cancel = { cancelAllLiveNotifications(manager) },
                 )
@@ -987,6 +1028,19 @@ internal fun postLiveClassNotification(
         synchronized(liveSlotLock) {
             cachedLiveSlot = slotDecision.slot
             cachedLiveIdentity = slotDecision.identity
+            cachedLivePhaseKey = servicePhaseKey
+            cachedLiveStyleMode = styleMode
+            cachedForegroundAttachment = postedCandidate?.let { candidate ->
+                LiveForegroundAttachment(
+                    id = targetId,
+                    notification = candidate,
+                    phaseKey = servicePhaseKey,
+                    styleMode = styleMode,
+                    dismissKey = dismissKey,
+                    attachable = postedAttachable,
+                    createdAtMillis = nowMillis,
+                )
+            }
             prefs.edit()
                 .putInt(LIVE_SLOT_KEY, slotDecision.slot)
                 .putString(LIVE_IDENTITY_KEY, slotDecision.identity)

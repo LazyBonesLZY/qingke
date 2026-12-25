@@ -505,6 +505,10 @@ class ESurfingClient(
         if (resp.statusCode == 0) {
             return ESurfingHeartbeatOutcome.NetworkError(resp.error ?: "网络连接中断")
         }
+        if (isTransientHeartbeatFailure(resp)) {
+            val fail = buildFailure("心跳临时异常", resp)
+            return ESurfingHeartbeatOutcome.NetworkError(fail.message)
+        }
         if (resp.statusCode != 200 || resp.body.isEmpty() || hasServerError(resp)) {
             val fail = buildFailure("心跳被拒绝", resp)
             return ESurfingHeartbeatOutcome.Rejected(fail.message, fail.errorCode, fail.subError)
@@ -576,6 +580,23 @@ class ESurfingClient(
         val hasErr = err.isNotEmpty() && err != "0" && err != "140000" && err != "200"
         val hasSub = sub.isNotEmpty() && sub != "0"
         return hasErr || hasSub
+    }
+
+    /**
+     * 区分临时网关/服务端抖动（HTTP 5xx/408/429、网关临时码 101-109 / 301-303 / 13003000 / 13005000、
+     * 或无错误码的 200 空包）与真正的会话过期/异地踢出（401/315/140200/20010009 等），
+     * 避免单次抖动误清 lastSession 导致保活永久中断。
+     */
+    internal fun isTransientHeartbeatFailure(resp: ESurfingHttpResponse): Boolean {
+        if (resp.statusCode == 0 || resp.statusCode in 500..599 || resp.statusCode == 408 || resp.statusCode == 429) {
+            return true
+        }
+        val errCode = resp.firstHeader("Error-Code").orEmpty().trim()
+        val subError = resp.firstHeader("Sub-Error").orEmpty().trim()
+        if (subError in transientHeartbeatErrorCodes) return true
+        if (subError.isEmpty() && errCode in transientHeartbeatErrorCodes) return true
+        if (resp.statusCode == 200 && resp.body.isEmpty() && !hasServerError(resp)) return true
+        return false
     }
 
     private suspend fun fetchPortalMetadata(
@@ -759,6 +780,12 @@ class ESurfingClient(
     }
 
     companion object {
+        private val transientHeartbeatErrorCodes = setOf(
+            "101", "102", "103", "104", "105", "106", "107", "108", "109",
+            "301", "302", "303",
+            "13003000", "13005000",
+        )
+
         internal fun randomUuidV4(): String {
             val b = randomBytes(16)
             b[6] = ((b[6].toInt() and 0x0F) or 0x40).toByte()
@@ -871,27 +898,44 @@ class ESurfingClient(
             return null
         }
 
-        private fun percentDecode(raw: String): String {
+        internal fun percentDecode(raw: String): String {
             if ('%' !in raw) return raw
-            val bytes = ByteArray(raw.length)
+            // 动态字节缓冲 + UTF-8 预留容量：每个 UTF-16 code unit 最多编码为 3 字节 UTF-8，
+            // 按段编码非转义字符同时正确保留代理对（emoji），彻底根除含中文+% 越界崩溃。
+            var bytes = ByteArray(maxOf(raw.length * 3, 16))
             var outLen = 0
+            fun ensureCapacity(extra: Int) {
+                val needed = outLen + extra
+                if (needed <= bytes.size) return
+                var nextSize = bytes.size
+                while (nextSize < needed) nextSize = maxOf(nextSize * 2, needed)
+                bytes = bytes.copyOf(nextSize)
+            }
             var i = 0
+            var plainStart = 0
+            fun flushPlain(endExclusive: Int) {
+                if (endExclusive <= plainStart) return
+                val encoded = raw.substring(plainStart, endExclusive).encodeToByteArray()
+                ensureCapacity(encoded.size)
+                encoded.copyInto(bytes, outLen)
+                outLen += encoded.size
+            }
             while (i < raw.length) {
-                val c = raw[i]
-                if (c == '%' && i + 2 < raw.length) {
+                if (raw[i] == '%' && i + 2 < raw.length) {
                     val hi = raw[i + 1].digitToIntOrNull(16)
                     val lo = raw[i + 2].digitToIntOrNull(16)
                     if (hi != null && lo != null) {
+                        flushPlain(i)
+                        ensureCapacity(1)
                         bytes[outLen++] = ((hi shl 4) or lo).toByte()
                         i += 3
+                        plainStart = i
                         continue
                     }
                 }
-                val encoded = c.toString().encodeToByteArray()
-                encoded.copyInto(bytes, outLen)
-                outLen += encoded.size
                 i++
             }
+            flushPlain(raw.length)
             return bytes.copyOf(outLen).decodeToString()
         }
 

@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -214,6 +217,12 @@ actual fun PlatformUiStyleHost(
     background: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // 跨 Glasmio / 非 Glasmio 分支切换时保留整棵 App() 组合树与导航栈，避免切风格瞬间销毁重建并踢出主题设置页。
+    val currentBackground by rememberUpdatedState(background)
+    val currentContent by rememberUpdatedState(content)
+    val sharedBackground = remember { movableContentOf { currentBackground() } }
+    val sharedContent = remember { movableContentOf { currentContent() } }
+
     if (mode == QingkeUiMode.Glasmio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val scheme = remember(darkTheme, accentColor) {
             glasmioColorScheme(isDark = darkTheme, accent = accentColor)
@@ -239,15 +248,15 @@ actual fun PlatformUiStyleHost(
             ) {
                 GlasmioBackdropHost(
                     modifier = Modifier.fillMaxSize(),
-                    sampledContent = { _ -> background() },
-                    overlayContent = { _ -> content() },
+                    sampledContent = { _ -> sharedBackground() },
+                    overlayContent = { _ -> sharedContent() },
                 )
             }
         }
     } else {
         Box(Modifier.fillMaxSize()) {
-            background()
-            content()
+            sharedBackground()
+            sharedContent()
         }
     }
 }

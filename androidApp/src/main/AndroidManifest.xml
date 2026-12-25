@@ -45,7 +45,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Qingke"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
         <meta-data android:name="IntelligentIntentConfig" android:value="assets/intelligent_intent_config.json" />
         <meta-data android:name="cn.lazzyy.qingke.HYPER_ISLAND_APPROVED_BUSINESS" android:value="@string/qingke_hyperos_business" />
         <meta-data android:name="cn.lazzyy.qingke.OPPO_FLUID_CLOUD_INTENT_NAME" android:value="${qingkeOppoIntentName}" />
@@ -93,10 +93,9 @@
             android:exported="false" />
         <receiver
             android:name="cn.lazzyy.qingke.widget.WidgetClockReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />

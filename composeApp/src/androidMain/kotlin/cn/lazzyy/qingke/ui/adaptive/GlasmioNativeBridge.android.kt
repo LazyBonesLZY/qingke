@@ -8,7 +8,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,12 +18,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor as M3LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cn.lazzyy.qingke.LocalQingkeBlurEnabled
+import cn.lazzyy.qingke.LocalQingkeCustomBackground
+import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
@@ -54,6 +61,11 @@ import io.github.neoruaa.glasmio.ui.GlasmioTopBar
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 
 @Composable
@@ -123,23 +135,28 @@ actual fun TryNativeGlasmioActivityIndicator(
     modifier: Modifier,
 ): Boolean {
     if (!useNativeGlasmio()) return false
-    val transition = rememberInfiniteTransition(label = "glasmio-activity")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "glasmio-activity-spoke",
-    )
-    val activeSpoke = progress.toInt() % 12
+    val tabActive = LocalQingkeTabActive.current
+    val progressState = if (tabActive) {
+        val transition = rememberInfiniteTransition(label = "glasmio-activity")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "glasmio-activity-spoke",
+        )
+    } else {
+        null
+    }
     val tint = if (color == Color.Unspecified) LocalGlassColors.current.secondaryContent else color
     Canvas(
         modifier = modifier
             .size(size)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
     ) {
+        val activeSpoke = ((progressState?.value ?: 0f).toInt()) % 12
         val radius = this.size.minDimension / 2f
         val innerR = radius * 0.48f
         val outerR = radius * 0.92f
@@ -173,6 +190,7 @@ actual fun TryNativeGlasmioButton(
     content: @Composable RowScope.() -> Unit,
 ): Boolean {
     if (!useNativeGlasmio()) return false
+    val palette = LocalQingkeStylePalette.current
     val size = when {
         minHeight <= 32.dp -> GlasmioButtonSize.Small
         minHeight <= 42.dp -> GlasmioButtonSize.Medium
@@ -186,10 +204,12 @@ actual fun TryNativeGlasmioButton(
         size = size,
         destructive = destructive,
     ) {
-        val foreground = if (primary) {
-            Color.White.copy(alpha = if (enabled) 1f else 0.62f)
+        // GlasmioButton 内部已通过 GlassSurface 注入 M3LocalContentColor（含 destructive 警示红与禁用态透明度）；
+        // 仅主按钮且非危险态按当前强调色亮度取 palette.onAccent，确保浅主色下文字可读。
+        val foreground = if (primary && !destructive) {
+            palette.onAccent.copy(alpha = if (enabled) 1f else 0.62f)
         } else {
-            LocalGlassColors.current.content
+            M3LocalContentColor.current
         }
         CompositionLocalProvider(
             MiuixLocalContentColor provides foreground,
@@ -214,10 +234,9 @@ actual fun TryNativeGlasmioIconButton(
         modifier = modifier,
         enabled = enabled,
     ) {
-        val foreground = LocalGlassColors.current.content
+        val foreground = M3LocalContentColor.current
         CompositionLocalProvider(
             MiuixLocalContentColor provides foreground,
-            M3LocalContentColor provides foreground,
         ) {
             content()
         }
@@ -461,31 +480,79 @@ actual fun TryNativeGlasmioTopBar(
 ): Boolean {
     if (!useNativeGlasmio()) return false
     val colors = LocalGlassColors.current
-    GlasmioTopBar(
-        title = title,
-        modifier = modifier.statusBarsPadding(),
-        navigation = if (onBack != null) {
-            {
-                GlasmioIconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = GlasmioVectors.ChevronBackward,
-                        contentDescription = "返回",
-                        modifier = Modifier.size(19.dp),
-                        tint = colors.content,
-                    )
+    val palette = LocalQingkeStylePalette.current
+    val customBg = LocalQingkeCustomBackground.current
+    val blurEnabled = LocalQingkeBlurEnabled.current
+    val activeBackdrop = LocalQingkeGlassBackdrop.current ?: LocalQingkeSurfaceBackdrop.current
+    val canBarBlur = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
+    val flatBarShape = remember { RoundedCornerShape(0.dp) }
+    val barBgMod = if (canBarBlur) {
+        val blurColors = remember(palette.pageBackground, palette.dark, customBg) {
+            BlurColors(
+                blendColors = listOf(
+                    BlendColorEntry(
+                        color = palette.pageBackground.copy(
+                            alpha = when {
+                                customBg && palette.dark -> 0.56f
+                                customBg -> 0.68f
+                                palette.dark -> 0.72f
+                                else -> 0.78f
+                            },
+                        ),
+                        mode = BlurBlendMode.SrcOver,
+                    ),
+                ),
+            )
+        }
+        Modifier.textureBlur(
+            backdrop = activeBackdrop,
+            shape = flatBarShape,
+            blurRadius = 20f,
+            noiseCoefficient = 0f,
+            colors = blurColors,
+        )
+    } else {
+        Modifier.background(
+            palette.pageBackground.copy(
+                alpha = when {
+                    customBg -> 0.82f
+                    palette.dark -> 0.92f
+                    else -> 0.94f
+                },
+            ),
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(barBgMod)
+            .statusBarsPadding(),
+    ) {
+        GlasmioTopBar(
+            title = title,
+            navigation = if (onBack != null) {
+                {
+                    GlasmioIconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = GlasmioVectors.ChevronBackward,
+                            contentDescription = "返回",
+                            modifier = Modifier.size(19.dp),
+                            tint = colors.content,
+                        )
+                    }
                 }
-            }
-        } else {
-            null
-        },
-        actions = {
-            CompositionLocalProvider(
-                MiuixLocalContentColor provides colors.content,
-                M3LocalContentColor provides colors.content,
-            ) {
-                actions()
-            }
-        },
-    )
+            } else {
+                null
+            },
+            actions = {
+                CompositionLocalProvider(
+                    MiuixLocalContentColor provides colors.content,
+                    M3LocalContentColor provides colors.content,
+                ) {
+                    actions()
+                }
+            },
+        )
+    }
     return true
 }

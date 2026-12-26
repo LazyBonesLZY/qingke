@@ -584,17 +584,23 @@ class DataBugFixRegressionTest {
     // #17 [P1] Version comparison handles pre-release tags properly
     @Test
     fun versionComparisonTreatsStableHigherThanPreRelease() {
-        assertFalse(isRemoteNewer("v2.1-beta.1"))
-        assertFalse(isRemoteNewer("v2.1-rc1"))
-        assertFalse(isRemoteNewer("v2.1-alpha.2"))
+        assertFalse(isRemoteNewer("v$APP_VERSION_NAME-beta.1"))
+        assertFalse(isRemoteNewer("v$APP_VERSION_NAME-rc1"))
+        assertFalse(isRemoteNewer("v$APP_VERSION_NAME-alpha.2"))
+        assertFalse(isRemoteNewer("v$APP_VERSION_NAME"))
         assertTrue(compareVersionName("2.1", "v2.1-beta.1") > 0)
         assertTrue(compareVersionName("v2.1-alpha.1", "v2.1-beta.1") < 0)
         assertTrue(compareVersionName("v2.1-beta.2", "v2.1-beta.10") < 0)
         assertTrue(compareVersionName("v2.1-beta.10", "v2.1-rc.1") < 0)
         assertEquals(0, compareVersionName("v2.1-rc.1", "v2.1-rc1"))
         assertEquals(0, compareVersionName("v2.1+build42", "2.1.0"))
-        assertTrue(isRemoteNewer("v2.2-beta.1"))
-        assertTrue(isRemoteNewer("v2.1.1"))
+        assertTrue(compareVersionName("v2.1.1", "2.1") > 0)
+        val parts = parseVersionParts(APP_VERSION_NAME)
+        val major = parts.getOrElse(0) { 0 }
+        val minor = parts.getOrElse(1) { 0 }
+        val patch = parts.getOrElse(2) { 0 }
+        assertTrue(isRemoteNewer("v$major.${minor + 1}-beta.1"))
+        assertTrue(isRemoteNewer("v$major.$minor.${patch + 1}"))
     }
 
     // #18 [P2] GPA distribution, negative formatting, and grade labels

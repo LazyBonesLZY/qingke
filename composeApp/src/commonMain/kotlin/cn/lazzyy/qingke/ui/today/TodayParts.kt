@@ -474,9 +474,11 @@ private fun TimelineItem(
         else -> (radius - innerInset).coerceAtLeast(6.dp)
     }
     val itemShape = remember(itemCorner) { Radius.squircle(itemCorner) }
+    val darkGlass = dark && cardStyle == COURSE_STYLE_SOFT_GLASS && !LocalQingkeCustomBackground.current
     val nowWash = when {
         !isNow -> Color.Transparent
         uiMode == QingkeUiMode.Fluent -> accent.copy(alpha = if (dark) 0.16f else 0.10f)
+        uiMode == QingkeUiMode.Material && darkGlass -> accent.copy(alpha = 0.20f)
         uiMode == QingkeUiMode.Material -> lerp(palette.cardSurface, accent, if (dark) 0.24f else 0.14f)
         uiMode == QingkeUiMode.Glasmio -> accent.copy(
             alpha = when (cardStyle) {
@@ -497,6 +499,8 @@ private fun TimelineItem(
     // - MIUIX OS4：原生双光源 GlassEdgeStrokes / EdgeStrokes；OS3：清爽平面高亮，零边光。
     val nowSurfaceMod = if (isNow && !fullBleed) {
         val rimMod = when {
+            // 暗底已有外卡的斜向柔光，内层只收一条课程色细边，避免再次给文字叠白光。
+            uiMode == QingkeUiMode.Glasmio && darkGlass -> Modifier.border(0.5.dp, accent.copy(alpha = 0.22f), itemShape)
             uiMode == QingkeUiMode.Glasmio -> {
                 val glasmioRim = remember(dark, accent, cardStyle) {
                     val topA = if (cardStyle == COURSE_STYLE_SOFT_GLASS) (if (dark) 0.34f else 0.88f) else (if (dark) 0.22f else 0.72f)

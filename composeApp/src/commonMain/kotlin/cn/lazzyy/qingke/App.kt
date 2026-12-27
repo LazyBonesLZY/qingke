@@ -55,7 +55,7 @@ import cn.lazzyy.qingke.data.CoursePickOffer
 import cn.lazzyy.qingke.data.CoursePickScope
 import cn.lazzyy.qingke.data.CoursePickSection
 import cn.lazzyy.qingke.data.ScheduleShift
-import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
+import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.DRIVE_UPDATE_URL
 import cn.lazzyy.qingke.data.FreeRoom
 import cn.lazzyy.qingke.data.LeaveForm
@@ -533,7 +533,9 @@ fun App() {
                 }
             }
             Row(Modifier.fillMaxSize()) {
-            if (wide) {
+            // 导航位置独立于内容布局：平板开启悬浮时保留双栏，关闭则回到侧栏。
+            val useRail = wide && !snapshot.settings.floatingBottomBar
+            if (useRail) {
                 SideRailSlot(
                     nav = nav,
                     tabs = visibleTabs,
@@ -549,9 +551,8 @@ fun App() {
         val useGlasmioNativeBarBackdrop = isNativeGlasmioBottomBarSupported() &&
             LocalQingkeUiMode.current == QingkeUiMode.Glasmio &&
             LocalQingkeBlurEnabled.current &&
-            !wide &&
             snapshot.settings.floatingBottomBar &&
-            LocalQingkeCardStyle.current != COURSE_STYLE_SOLID
+            LocalQingkeCardStyle.current == COURSE_STYLE_SOFT_GLASS
         LaunchedEffect(nav.current) {
             if (nav.current !is Route.CoursePick && pickScopes.isNotEmpty()) {
                 requests.cancel("pickScopes")
@@ -571,13 +572,11 @@ fun App() {
             }
         }
 
-        // 仅在「悬浮底栏 + 开启模糊 + 支持 RuntimeShader + 非 Material 且非 Glasmio 原生管线」时挂载 Miuix pageBackdrop 采样，
+        // 仅在「悬浮底栏 + 开启模糊 + 支持 RuntimeShader + 非 Glasmio 原生管线」时挂载 Miuix pageBackdrop 采样，
         // API 26-32 无 shader 消费端时完全跳过整屏离屏录制，快速滚动零额外 GPU 负载。
         val needsLivePageBackdrop = LocalQingkeBlurEnabled.current &&
             isRuntimeShaderSupported() &&
-            !wide &&
             snapshot.settings.floatingBottomBar &&
-            LocalQingkeUiMode.current != QingkeUiMode.Material &&
             !useGlasmioNativeBarBackdrop
         val activeBarBackdrop = if (needsLivePageBackdrop) combinedBarBackdrop else rootSurfaceBackdrop
         OccludableMainLayer(
@@ -589,19 +588,17 @@ fun App() {
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             bottomBar = {
-                if (!wide) {
-                    CompositionLocalProvider(LocalQingkeFloatingBar provides snapshot.settings.floatingBottomBar) {
-                        BottomBarSlot(
-                            nav = nav,
-                            backdrop = activeBarBackdrop,
-                            floating = snapshot.settings.floatingBottomBar,
-                            blurEnabled = LocalQingkeBlurEnabled.current,
-                            tabs = visibleTabs,
-                            showLabels = snapshot.settings.bottomBarShowLabels,
-                            scrollState = barScrollState,
-                            onSelect = onSelectTab,
-                        )
-                    }
+                if (!useRail) {
+                    BottomBarSlot(
+                        nav = nav,
+                        backdrop = activeBarBackdrop,
+                        floating = snapshot.settings.floatingBottomBar,
+                        blurEnabled = LocalQingkeBlurEnabled.current,
+                        tabs = visibleTabs,
+                        showLabels = snapshot.settings.bottomBarShowLabels,
+                        scrollState = barScrollState,
+                        onSelect = onSelectTab,
+                    )
                 }
             },
             snackbarHost = { MainSnackbarSlot(nav = nav, snackbar = snackbar) },

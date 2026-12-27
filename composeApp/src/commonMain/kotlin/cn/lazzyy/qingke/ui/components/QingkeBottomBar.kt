@@ -141,7 +141,6 @@ import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
-import top.yukonga.miuix.kmp.material.GlassRefract
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -376,6 +375,8 @@ fun tabPagePadding(padding: PaddingValues): PaddingValues {
     val base = tabScaffoldPadding(padding, layout)
     val navBottom = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
     val bottom = when {
+        LocalQingkeWide.current && LocalQingkeFloatingBar.current ->
+            maxOf(padding.calculateBottomPadding() + 8.dp, navBottom + 82.dp)
         LocalQingkeWide.current -> maxOf(24.dp, navBottom + 16.dp)
         LocalQingkeFloatingBar.current -> maxOf(96.dp, padding.calculateBottomPadding(), 72.dp + navBottom)
         else -> padding.calculateBottomPadding()
@@ -613,6 +614,7 @@ fun QingkeBottomBar(
     val isFluent = uiMode == QingkeUiMode.Fluent
     val isMaterial = uiMode == QingkeUiMode.Material
 
+    val wide = LocalQingkeWide.current
     val denseSixTabs = tabsCount >= 6
     val barHorizontalPadding = when {
         !floating -> 0.dp
@@ -648,6 +650,7 @@ fun QingkeBottomBar(
     }
     val styleMaxWidth = when {
         !floating -> Dp.Unspecified
+        wide -> (if (showLabels) 88.dp else 72.dp) * tabsCount + barInnerHorizontalPadding * 2
         isGlasmio -> if (tabsCount <= 4) 360.dp else 440.dp
         isOs4 -> if (tabsCount <= 4) 380.dp else 460.dp
         isOs3 -> if (tabsCount <= 4) 372.dp else 452.dp
@@ -672,6 +675,7 @@ fun QingkeBottomBar(
     val safeHorizontalEnd = safeInsets.only(WindowInsetsSides.End).asPaddingValues().calculateEndPadding(LocalLayoutDirection.current)
     val bottomPaddingValue = when {
         !floating -> navBarBottomPadding
+        wide -> navBarBottomPadding + 12.dp
         else -> when (platform()) {
             Platform.IOS -> 20.dp
             else -> if (navBarBottomPadding != 0.dp) 8.dp + navBarBottomPadding else 36.dp
@@ -724,166 +728,36 @@ fun QingkeBottomBar(
     val useNativeGlasmio = isGlasmio &&
         floating &&
         blurEnabled &&
-        cardStyle != COURSE_STYLE_SOLID &&
+        cardStyle == COURSE_STYLE_SOFT_GLASS &&
         isNativeGlasmioBottomBarSupported()
     val useGlasmioCrossPlatformGlass = isGlasmio &&
         floating &&
         !useNativeGlasmio &&
         canShader &&
-        cardStyle != COURSE_STYLE_SOLID
+        cardStyle == COURSE_STYLE_SOFT_GLASS
     val useOs4SoftGlass = isOs4 && cardStyle == COURSE_STYLE_SOFT_GLASS && canShader
     val useOs4Frosted = isOs4 && cardStyle == COURSE_STYLE_FROSTED && canShader
     val useOs3Frosted = isOs3 && cardStyle != COURSE_STYLE_SOLID && canShader
     val useFluentAcrylic = isFluent && cardStyle != COURSE_STYLE_SOLID && canShader
 
-    // Glasmio 跨平台（桌面/低版本）纯正中性 iOS 26/27 液态玻璃光学配方（彻底移除偏蓝灰底色！）
-    val glasmioCrossPlatformMaterial = remember(dark, customBg) {
-        if (!dark) {
-            GlassMaterial(
-                blurRadius = 18.dp,
-                first = GlassColorLayer(
-                    color = Color.White.copy(alpha = if (customBg) 0.42f else 0.48f),
-                    mode = GlassColorBlendMode.SoftLight,
-                ),
-                second = GlassColorLayer(
-                    color = Color.White.copy(alpha = if (customBg) 0.24f else 0.30f),
-                    mode = GlassColorBlendMode.PlusLighter,
-                ),
-            )
-        } else {
-            GlassMaterial(
-                blurRadius = 18.dp,
-                first = GlassColorLayer(
-                    color = Color(0xFF28282C).copy(alpha = if (customBg) 0.14f else 0.22f),
-                    mode = GlassColorBlendMode.PlusLighter,
-                ),
-                second = GlassColorLayer(
-                    color = Color.White.copy(alpha = if (customBg) 0.14f else 0.10f),
-                    mode = GlassColorBlendMode.SoftLight,
-                ),
-            )
-        }
-    }
-    val glasmioCrossPlatformStyle = remember(dark, customBg) {
-        if (dark) {
-            val base = GlassStyles.CommonMediumRegularDark
-            base.copy(
-                blend = base.blend.copy(
-                    saturation = if (customBg) 1.32f else 1.24f,
-                    brightness = 0.055f,
-                    darker = 0f,
-                ),
-                inner = base.inner.copy(
-                    bottom = 0.04f,
-                    tint = Color.White,
-                    tintStrength = 0.12f,
-                    colorWhite = 0.42f,
-                    colorMix = 0.12f,
-                    colorPow = 1.0f,
-                ),
-                edge = base.edge.copy(width = 40f, pow = 3.4f, thickness = 56f),
-                refract = GlassRefract(ior = 3.10f),
-            )
-        } else {
-            val base = GlassStyles.CommonMediumRegularHighLight
-            base.copy(
-                blend = base.blend.copy(
-                    saturation = 1.26f,
-                    brightness = 0.065f,
-                    darker = 0f,
-                ),
-                inner = base.inner.copy(
-                    bottom = 0.04f,
-                    tint = Color.White,
-                    tintStrength = 0.20f,
-                    colorWhite = 0.48f,
-                    colorMix = 0.24f,
-                    colorPow = 1.0f,
-                ),
-                edge = base.edge.copy(width = 40f, pow = 3.4f, thickness = 56f),
-                refract = GlassRefract(ior = 3.10f),
-            )
-        }
-    }
+    val softGlass = cardStyle == COURSE_STYLE_SOFT_GLASS
+    val useGlasmioFrosted = isGlasmio && cardStyle == COURSE_STYLE_FROSTED && canShader
+    val useMaterialTonal = isMaterial && cardStyle != COURSE_STYLE_SOLID && canShader
 
-    // MIUIX OS4 晶透玻璃光学配方（严守红线：零 PlusDarker / 零 Overlay / colorPow=1.0 / darker=0f，暗色与壁纸晶莹绝不发黑）
-    val os4GlassMaterial = remember(dark, customBg) {
-        when {
-            !dark -> GlassMaterial(
-                blurRadius = 16.dp,
-                first = GlassColorLayer(
-                    color = Color.White.copy(alpha = if (customBg) 0.26f else 0.30f),
-                    mode = GlassColorBlendMode.SoftLight,
-                ),
-                second = GlassColorLayer(
-                    color = Color.White.copy(alpha = if (customBg) 0.16f else 0.20f),
-                    mode = GlassColorBlendMode.PlusLighter,
-                ),
-            )
-            customBg -> GlassMaterial(
-                blurRadius = 15.dp,
-                first = GlassColorLayer(
-                    color = Color(0xFF3E4E6E).copy(alpha = 0.07f),
-                    mode = GlassColorBlendMode.PlusLighter,
-                ),
-                second = GlassColorLayer(
-                    color = Color.White.copy(alpha = 0.15f),
-                    mode = GlassColorBlendMode.SoftLight,
-                ),
-            )
-            else -> GlassMaterial(
-                blurRadius = 15.dp,
-                first = GlassColorLayer(
-                    color = Color(0xFF34425C).copy(alpha = 0.19f),
-                    mode = GlassColorBlendMode.PlusLighter,
-                ),
-                second = GlassColorLayer(
-                    color = Color.White.copy(alpha = 0.11f),
-                    mode = GlassColorBlendMode.SoftLight,
-                ),
-            )
-        }
-    }
-    val os4GlassStyle = remember(dark, customBg) {
-        if (dark) {
-            val base = GlassStyles.CommonMediumRegularDark
-            base.copy(
-                blend = base.blend.copy(
-                    saturation = if (customBg) 1.42f else 1.38f,
-                    brightness = if (customBg) 0.055f else 0.045f,
-                    darker = 0f,
-                ),
-                inner = base.inner.copy(
-                    bottom = if (customBg) 0.055f else 0.065f,
-                    tint = Color.White,
-                    tintStrength = if (customBg) 0.14f else 0.12f,
-                    colorWhite = if (customBg) 0.42f else 0.38f,
-                    colorMix = if (customBg) 0.14f else 0.10f,
-                    colorPow = 1.0f,
-                ),
-                edge = base.edge.copy(width = 50f, pow = 3.2f, thickness = 76f),
-                refract = GlassRefract(ior = 2.8f),
-            )
-        } else {
-            val base = GlassStyles.CommonMediumRegularHighLight
-            base.copy(
-                blend = base.blend.copy(
-                    saturation = 1.32f,
-                    brightness = 0.05f,
-                    darker = 0f,
-                ),
-                inner = base.inner.copy(
-                    bottom = if (customBg) 0.05f else 0.06f,
-                    tint = Color.White,
-                    tintStrength = 0.18f,
-                    colorWhite = 0.36f,
-                    colorMix = 0.20f,
-                    colorPow = 1.0f,
-                ),
-                edge = base.edge.copy(width = 50f, pow = 3.2f, thickness = 76f),
-                refract = GlassRefract(ior = 2.8f),
-            )
-        }
+    // 使用库的光学预设，让折射宽度随实际胶囊尺寸走。不要再叠加高亮边和蓝色增亮层。
+    val glassStyle = if (dark) GlassStyles.CommonMediumRegularDark else GlassStyles.CommonMediumRegularHighLight
+    val glassMaterial = remember(dark, isGlasmio) {
+        GlassMaterial(
+            blurRadius = if (isGlasmio) 18.dp else 16.dp,
+            first = GlassColorLayer(
+                color = if (dark) Color(0xFF242426).copy(alpha = 0.18f) else Color.White.copy(alpha = 0.24f),
+                mode = GlassColorBlendMode.SoftLight,
+            ),
+            second = GlassColorLayer(
+                color = if (dark) Color.White.copy(alpha = 0.035f) else Color.White.copy(alpha = 0.12f),
+                mode = GlassColorBlendMode.PlusLighter,
+            ),
+        )
     }
 
     val os4GlassStroke = remember(dark) {
@@ -924,31 +798,20 @@ fun QingkeBottomBar(
             )
         }
     }
-    val os3FrostedColors = remember(dark, customBg) {
-        BlurColors(
-            blendColors = listOf(
-                BlendColorEntry(
-                    color = if (dark) {
-                        Color(0xFF161920).copy(alpha = if (customBg) 0.84f else 0.88f)
-                    } else {
-                        Color(0xFFFAFBFD).copy(alpha = if (customBg) 0.86f else 0.90f)
-                    },
-                    mode = BlurBlendMode.SrcOver,
-                ),
-            ),
-        )
-    }
-    val fluentAcrylicColors = remember(dark, customBg, palette.cardElevatedSurface) {
-        BlurColors(
-            blendColors = listOf(
-                BlendColorEntry(
-                    color = palette.cardElevatedSurface.copy(
-                        alpha = if (dark) (if (customBg) 0.74f else 0.82f) else (if (customBg) 0.80f else 0.86f),
-                    ),
-                    mode = BlurBlendMode.SrcOver,
-                ),
-            ),
-        )
+    // OS3 的高雾度、Fluent 的亚克力、Material 的色调表面各自保留原有层次。
+    val tonalColors = remember(uiMode, softGlass, dark, palette.cardElevatedSurface) {
+        val tint = when {
+            isGlasmio -> if (dark) Color(0xFF242426) else Color.White
+            isOs3 -> if (dark) Color(0xFF161920) else Color(0xFFFAFBFD)
+            else -> palette.cardElevatedSurface
+        }
+        val opacity = when {
+            isGlasmio -> if (dark) 0.64f else 0.72f
+            isOs3 -> if (softGlass) 0.64f else 0.86f
+            isFluent -> if (softGlass) 0.52f else 0.78f
+            else -> if (softGlass) 0.60f else 0.84f
+        }
+        BlurColors(blendColors = listOf(BlendColorEntry(color = tint.copy(alpha = opacity), mode = BlurBlendMode.SrcOver)))
     }
     val fluentBorderBrush = rememberFluentElevationBorderBrush(dark)
     val glasmioSpecularRim = remember(dark) {
@@ -973,7 +836,7 @@ fun QingkeBottomBar(
     val glasmioContainerTopGloss = remember(dark) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (dark) 0.10f else 0.34f),
+                Color.White.copy(alpha = if (dark) 0.035f else 0.14f),
                 Color.Transparent,
             ),
         )
@@ -1034,14 +897,14 @@ fun QingkeBottomBar(
             shape = dockedShape,
             blurRadius = 18f,
             noiseCoefficient = BlurDefaults.NoiseCoefficient,
-            colors = fluentAcrylicColors,
+            colors = tonalColors,
         )
         useOs3Frosted -> Modifier.textureBlur(
             backdrop = backdrop,
             shape = dockedShape,
             blurRadius = 25f,
             noiseCoefficient = 0f,
-            colors = os3FrostedColors,
+            colors = tonalColors,
         )
         isMaterial -> Modifier.background(
             if (customBg) palette.cardSurface.copy(alpha = 0.92f) else palette.pageBackground,
@@ -1271,21 +1134,20 @@ fun QingkeBottomBar(
                             .glass(
                                 backdrop = backdrop,
                                 shape = barGlassShape,
-                                style = glasmioCrossPlatformStyle,
+                                style = glassStyle,
                                 tint = Color.Unspecified,
-                                material = glasmioCrossPlatformMaterial,
+                                material = glassMaterial,
                                 stroke = null,
                             )
-                            .background(glasmioContainerTopGloss, barClipShape)
-                            .border(0.85.dp, glasmioSpecularRim, barClipShape)
+                            .border(0.5.dp, glasmioSpecularRim, barClipShape)
                         useOs4SoftGlass -> Modifier
                             .glassShadow(shape = barGlassShape, shadow = GlassShadows.Float)
                             .glass(
                                 backdrop = backdrop,
                                 shape = barGlassShape,
-                                style = os4GlassStyle,
+                                style = glassStyle,
                                 tint = Color.Unspecified,
-                                material = os4GlassMaterial,
+                                material = glassMaterial,
                                 stroke = os4GlassStroke,
                             )
                         useOs4Frosted -> Modifier
@@ -1309,7 +1171,7 @@ fun QingkeBottomBar(
                                 stroke = if (dark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
                                 alpha = if (dark) 0.80f else 0.62f,
                             )
-                        useOs3Frosted -> Modifier
+                        useOs3Frosted || useGlasmioFrosted -> Modifier
                             .dropShadow(
                                 shape = barGlassShape,
                                 shadow = Shadow(
@@ -1323,9 +1185,9 @@ fun QingkeBottomBar(
                                 shape = barGlassShape,
                                 blurRadius = 25f,
                                 noiseCoefficient = 0f,
-                                colors = os3FrostedColors,
+                                colors = tonalColors,
                             )
-                            .border(0.6.dp, outlineBorder, barGlassShape)
+                            .border(0.5.dp, if (isGlasmio) palette.cardBorder else outlineBorder, barGlassShape)
                         useFluentAcrylic -> Modifier
                             .dropShadow(
                                 shape = barGlassShape,
@@ -1340,7 +1202,7 @@ fun QingkeBottomBar(
                                 shape = barGlassShape,
                                 blurRadius = 18f,
                                 noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                                colors = fluentAcrylicColors,
+                                colors = tonalColors,
                             )
                             .border(1.dp, fluentBorderBrush, barGlassShape)
                         isGlasmio -> Modifier
@@ -1380,7 +1242,15 @@ fun QingkeBottomBar(
                                     ),
                                 )
                                 .clip(barClipShape)
-                                .background(m3Bg)
+                                .then(
+                                    if (useMaterialTonal) Modifier.textureBlur(
+                                        backdrop = backdrop,
+                                        shape = barGlassShape,
+                                        blurRadius = if (softGlass) 16f else 24f,
+                                        noiseCoefficient = 0f,
+                                        colors = tonalColors,
+                                    ) else Modifier.background(m3Bg),
+                                )
                         }
                         else -> Modifier
                             .dropShadow(

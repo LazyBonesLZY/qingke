@@ -452,14 +452,8 @@ fun QingkeTheme(
                 val solidBackdrop = rememberSolidColorBackdrop(opaqueSurface)
                 val wallpaperBackdrop = backdrop ?: rememberQingkeBackdrop()
                 val cardBlurBackdrop = rememberQingkeBackdrop()
-                val styleUsesBlur = when (uiMode) {
-                    QingkeUiMode.Glasmio -> true
-                    QingkeUiMode.Miuix -> true
-                    QingkeUiMode.Fluent -> true
-                    QingkeUiMode.Material -> customBg
-                }
                 val shaderSupported = isRuntimeShaderSupported()
-                val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID && styleUsesBlur
+                val effectsEnabled = settings.blurEnabled && cardStyle != COURSE_STYLE_SOLID
                 val shaderEffectsEnabled = effectsEnabled && shaderSupported
                 val needsWallpaperLayer = shaderEffectsEnabled && (customBg || backdrop != null)
                 val needsCardBlurLayer = shaderEffectsEnabled && customBg && wallpaperSpec.blurDp < 22f

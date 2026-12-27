@@ -1,10 +1,8 @@
 package cn.lazzyy.qingke.ui.mine
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,9 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,12 +19,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
@@ -72,7 +65,6 @@ import cn.lazzyy.qingke.ui.components.HairlineDivider
 import cn.lazzyy.qingke.ui.components.Inset
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeCard
-import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -85,14 +77,12 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
 import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
 import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.AlarmMuted
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.Battery
-import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
 import top.yukonga.miuix.kmp.icon.symbol.CloudFill
 import top.yukonga.miuix.kmp.icon.symbol.NotificationReminders
 import top.yukonga.miuix.kmp.icon.symbol.Notifications
@@ -106,8 +96,6 @@ import top.yukonga.miuix.kmp.icon.symbol.SoundVibration
 import top.yukonga.miuix.kmp.icon.symbol.Stopwatch
 import top.yukonga.miuix.kmp.icon.symbol.Tags
 import top.yukonga.miuix.kmp.icon.symbol.Timer
-
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
 import top.yukonga.miuix.kmp.utils.platform
@@ -206,20 +194,20 @@ fun LiveSettingsScreen(
             LiveHeroStatusCard(
                 channelLabel = diagnostics?.channelLabel ?: "实况通知",
                 romLabel = diagnostics?.romLabel.orEmpty(),
-                chipMode = chipMode,
-                leadMinutes = lead,
+                settings = settings,
                 statusSummary = if (school.hasPeriodClock) liveStatus else "未公布作息，可先在「节次时间」补全",
                 tagText = when {
                     !school.hasPeriodClock -> "无作息"
                     status == null -> "检查中"
                     needsAttention -> "待授权"
-                    settings.remindBeforeClass && settings.liveCountdownEnabled -> "运行中"
-                    else -> "已暂停"
+                    !settings.remindBeforeClass || !settings.liveCountdownEnabled -> "已暂停"
+                    isDesktop -> "仅预览"
+                    else -> "已开启"
                 },
                 tagColor = when {
                     status == null -> Tone.muted()
                     !school.hasPeriodClock || needsAttention -> Tone.warning()
-                    settings.remindBeforeClass && settings.liveCountdownEnabled -> Tone.success()
+                    !isDesktop && settings.remindBeforeClass && settings.liveCountdownEnabled -> Tone.success()
                     else -> Tone.muted()
                 },
             )
@@ -259,6 +247,7 @@ fun LiveSettingsScreen(
                     if (settings.liveCountdownEnabled) {
                         QingkeDropdownPreference(
                             title = "课前胶囊文案",
+                            modifier = Modifier.testTag("live-chip-setting"),
                             summary = ChipModes[chipIndex].third,
                             items = ChipModes.map { it.second },
                             selectedIndex = chipIndex,
@@ -296,6 +285,7 @@ fun LiveSettingsScreen(
                     }
                     QingkeDropdownPreference(
                         title = "提前提醒时间",
+                        modifier = Modifier.testTag("live-lead-setting"),
                         summary = if (settings.remindBeforeClass) "课前自动推送提醒与状态栏胶囊" else "上课提醒已关闭",
                         items = RemindLeadMinutes.map { "$it 分钟" },
                         selectedIndex = leadIndex,
@@ -310,7 +300,8 @@ fun LiveSettingsScreen(
                 if (school.hasPeriodClock || liveTesting) {
                     QingkeArrowPreference(
                         title = if (liveTesting) "停止实况测试" else "预览实况通知",
-                        summary = if (liveTesting) "课前胶囊 → 1 分钟后自动切换课中进度条" else "立即触发课前胶囊与课中进度演示",
+                        modifier = Modifier.testTag("live-system-test"),
+                        summary = if (liveTesting) "课前胶囊 → 1 分钟后自动切换课中进度条" else "发送系统测试通知，1 分钟后切换到课中",
                         startAction = { SettingsIconBadge(MiuixIcons.Symbol.Play, Color(0xFFE84C63)) },
                         endActions = { if (liveTesting) StatusTag("演示中", color = Tone.success()) },
                         onClick = { if (liveTesting) onStopLiveTest() else onLiveTest() },
@@ -509,82 +500,35 @@ private data class ReminderStatus(val live: String, val diagnostics: LiveDiagnos
 private fun LiveHeroStatusCard(
     channelLabel: String,
     romLabel: String,
-    chipMode: String,
-    leadMinutes: Int,
+    settings: AppSettings,
     statusSummary: String,
     tagText: String,
     tagColor: Color,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
-    val chipPreview = when (chipMode) {
-        LIVE_CHIP_COURSE -> "高等数学"
-        LIVE_CHIP_ROOM -> "H2-510"
-        else -> "${leadMinutes}分钟"
-    }
     QingkeCard(modifier = LiveGroupModifier, insideMargin = Inset.card) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(Radius.pill)
-                        .background(Color(0xFF10131A))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), Radius.pill)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.BookCourseSchedule),
-                            contentDescription = null,
-                            modifier = Modifier.size(11.dp),
-                            tint = Color.White,
-                        )
-                    }
-                    Text(
-                        chipPreview,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                }
+        LiveNoticePreview(settings)
+        Spacer(Modifier.height(Space.m))
+        HairlineDivider()
+        Spacer(Modifier.height(Space.s))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                channelLabel,
+                modifier = Modifier.padding(end = Space.s),
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onBackground,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                if (romLabel.isNotBlank()) StatusTag(romLabel, color = Tone.muted())
                 StatusTag(text = tagText, color = tagColor)
             }
-            Spacer(Modifier.height(Space.m))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                Text(
-                    channelLabel,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MiuixTheme.textStyles.main,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (romLabel.isNotBlank()) {
-                    StatusTag(romLabel, color = Tone.muted())
-                }
-            }
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                statusSummary,
-                style = MiuixTheme.textStyles.footnote1,
-                color = Tone.muted(),
-            )
         }
+        Spacer(Modifier.height(Space.xs))
+        Text(statusSummary, style = MiuixTheme.textStyles.footnote1, color = Tone.muted())
     }
 }

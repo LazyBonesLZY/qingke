@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
@@ -73,6 +74,91 @@ internal fun rememberFluentElevationBorderBrush(dark: Boolean, alpha: Float = 1f
 }
 
 /**
+ * 无壁纸的暗底没有可供折射的纹理。用卡片自身的坐标模拟入射光，不采样屏幕、不投黑影，
+ * 也不把白色蒙层画到文字和图标上。列表分块与普通卡片共用，课程仍由 CourseVisualTone 染色。
+ */
+@Composable
+private fun Modifier.darkPanelSurface(
+    shape: Shape,
+    palette: QingkeStylePalette,
+    style: String,
+    opacity: Float,
+    canShader: Boolean,
+    bordered: Boolean = true,
+): Modifier {
+    val mode = palette.mode
+    val os4 = mode == QingkeUiMode.Miuix && LocalQingkeMiuixVariant.current == MiuixVisualVariant.Os4
+    val glass = style == COURSE_STYLE_SOFT_GLASS
+    val surface = palette.cardSurface
+    val panel = clip(shape)
+    val body = if (glass) {
+        // 保留各自的底色与透光率。Material 只做同色阶过渡，OS3 是更均匀的漫反射。
+        val transmission = when (mode) {
+            QingkeUiMode.Glasmio -> 0.40f
+            QingkeUiMode.Fluent -> 0.35f
+            QingkeUiMode.Material -> 0.38f
+            QingkeUiMode.Miuix -> if (os4) 0.32f else 0.20f
+        }
+        val light = when (mode) {
+            QingkeUiMode.Glasmio -> 0.075f
+            QingkeUiMode.Fluent -> 0.045f
+            QingkeUiMode.Material -> 0.035f
+            QingkeUiMode.Miuix -> if (os4) 0.065f else 0.030f
+        }
+        val tint = if (mode == QingkeUiMode.Material) palette.primaryInk else Color(0xFFDDEBFF)
+        val base = surface.copy(alpha = 1f - transmission)
+        val bounce = if (os4 || mode == QingkeUiMode.Glasmio) 0.46f else 0.18f
+        panel.drawWithCache {
+            // 令渐变进度为 (x / width + y / height) / 2，窄行和长卡片都有同样的斜向受光。
+            val normal = Offset(size.height, size.width)
+            val end = if (size.isEmpty()) Offset(1f, 1f) else {
+                normal * (2f * size.width * size.height / normal.getDistanceSquared())
+            }
+            fun lit(strength: Float) = tint.copy(alpha = light * strength).compositeOver(base)
+            val brush = Brush.linearGradient(
+                0f to lit(1f),
+                0.32f to lit(0.28f),
+                0.58f to base,
+                0.78f to base,
+                1f to lit(bounce),
+                end = end,
+            )
+            onDrawBehind { drawRect(brush, alpha = opacity) }
+        }
+    } else {
+        // 磨砂均匀散射，区别于不加雾层的经典纯色。
+        val frost = Color.White.copy(alpha = 0.04f).compositeOver(surface.copy(alpha = 0.88f))
+        panel.background(frost.copy(alpha = frost.alpha * opacity))
+    }
+    return when {
+        mode == QingkeUiMode.Glasmio -> {
+            val rim = remember(glass, opacity) {
+                val peak = (if (glass) 0.22f else 0.085f) * opacity
+                Brush.linearGradient(
+                    0f to Color.White.copy(alpha = peak),
+                    0.42f to Color.White.copy(alpha = peak * 0.24f),
+                    0.72f to Color.White.copy(alpha = peak * 0.12f),
+                    1f to Color.White.copy(alpha = peak * 0.52f),
+                )
+            }
+            body.border(0.5.dp, rim, shape)
+        }
+        mode == QingkeUiMode.Fluent && bordered ->
+            body.border(1.dp, rememberFluentElevationBorderBrush(true, opacity * 0.68f), shape)
+        os4 && canShader && shape is GlassShape -> body.edgeStroke(
+            shape = shape,
+            stroke = if (glass) {
+                GlassEdgeStrokes.forTheme(true, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark)
+            } else {
+                EdgeStrokes.SmallDark
+            },
+            alpha = (if (glass) 0.76f else 0.42f) * opacity,
+        )
+        else -> body
+    }
+}
+
+/**
  * 供 Fluent / Material 分组设置项与列表项共享的材质表面，确保与 [QingkeCard] 在
  * 3 种材质（轻透磨砂 / 柔光玻璃 / 经典纯色）、纯色/壁纸与自定义不透明度下完全统一。
  */
@@ -93,6 +179,9 @@ internal fun Modifier.adaptiveGroupTileSurface(
     val activeBackdrop = cardBackdrop ?: surfaceBackdrop
     val hasPreBlurredBackdrop = cardBackdrop != null
     val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
+    if (dark && !customBg && style != COURSE_STYLE_SOLID) {
+        return darkPanelSurface(shape, palette, style, opacity, canShader, bordered)
+    }
     val isSoftGlass = style == COURSE_STYLE_SOFT_GLASS
     val borderBrush = if (bordered && uiMode == QingkeUiMode.Fluent) {
         rememberFluentElevationBorderBrush(dark, opacity)
@@ -180,7 +269,7 @@ internal fun Modifier.adaptiveGroupTileSurface(
  * 全局卡片、课表色块与主题设置预览共用同一材质层，严格按
  * **4 套 UI 风格（Glasmio / Fluent / Material / MIUIX OS4 & OS3）× 3 种材质（轻透磨砂 / 柔光玻璃 / 经典纯色）× 深浅色 × 纯色/壁纸**
  * 切换几何描边、表面色阶与光学特性：
- * - 纯色背景继续复用坐标无关的 `SolidColorBackdrop` 保证快速滑动零重绘；
+ * - 暗色无壁纸面板只按自身尺寸绘制；需要原生边光时复用 `SolidColorBackdrop`；
  * - 壁纸背景继续复用预模糊的 `LocalQingkeCardBackdrop`（`blurRadius = 0`）避免逐帧重跑多级模糊。
  */
 @Composable
@@ -207,6 +296,10 @@ internal fun Modifier.cardSurface(
     val customBg = LocalQingkeCustomBackground.current
     val blurEnabled = LocalQingkeBlurEnabled.current
     val canShader = blurEnabled && activeBackdrop != null && isRuntimeShaderSupported()
+
+    if (dark && !customBg && !isCourse && style != COURSE_STYLE_SOLID) {
+        return darkPanelSurface(shape, palette, style, opacity, canShader)
+    }
 
     return when (uiMode) {
         QingkeUiMode.Glasmio -> glasmioCardSurface(
@@ -568,7 +661,7 @@ private fun Modifier.glasmioCardSurface(
 
     // 纯色背景或关闭模糊：
     // - 课程色块用顺滑纵向液态玻璃染色渐变；
-    // - 全局卡片用清透高明度 iOS 玻璃梯度（深色 OLED 上呈通透冷曜石光泽，浅色呈晶亮云白玻璃）。
+    // - 浅色卡片与深色壁纸关闭模糊时使用可读性优先的梯度。
     val surfaceBrush = remember(dark, isCourse, isSoftGlass, customBg, opacity, fillTop, fillBottom, fill, palette.cardSurface) {
         if (isCourse) {
             if (isSoftGlass) {
@@ -938,7 +1031,7 @@ private fun Modifier.miuixOs4CardSurface(
         return clip(shape).background(fill)
     }
 
-    // 柔光玻璃 · 纯色背景：坐标无关高效绘制，保留 Miuix 原生双光源玻璃边光与阴影，深色清润绝不发泥发灰。
+    // 柔光玻璃 · 浅色面板及课程色块（暗色面板由 darkPanelSurface 绘制）。
     if (style == COURSE_STYLE_SOFT_GLASS && !customBg && canShader) {
         val brush = remember(hue, dark, opacity, isCourse, fillTop, fillBottom) {
             if (isCourse) {
@@ -956,21 +1049,12 @@ private fun Modifier.miuixOs4CardSurface(
                     Brush.verticalGradient(listOf(gleamTop.copy(alpha = opacity), bot.copy(alpha = opacity)))
                 }
             } else {
-                if (dark) {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF222836).copy(alpha = opacity),
-                            Color(0xFF181C26).copy(alpha = opacity),
-                        ),
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFFFFFFFF).copy(alpha = opacity),
-                            Color(0xFFF3F6FC).copy(alpha = opacity),
-                        ),
-                    )
-                }
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFFFFFFFF).copy(alpha = opacity),
+                        Color(0xFFF3F6FC).copy(alpha = opacity),
+                    ),
+                )
             }
         }
         return this
@@ -1195,14 +1279,9 @@ private fun Modifier.miuixOs4CardSurface(
     } else {
         Modifier
     }
-    val panelFill = if (!isCourse && !customBg && dark && isFrosted) {
-        Color(0xFF191D26).copy(alpha = opacity)
-    } else {
-        fill
-    }
     return this
         .clip(shape)
         .then(if (backing != Color.Transparent) Modifier.background(backing) else Modifier)
-        .background(panelFill)
+        .background(fill)
         .then(edgeMod)
 }

@@ -44,6 +44,7 @@ import cn.lazzyy.qingke.data.UI_MODE_MIUIX
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.nav.resolvedVisibleTabs
 import cn.lazzyy.qingke.ui.components.LocalQingkeGlassBackdrop
+import cn.lazzyy.qingke.ui.components.LocalQingkeWide
 import cn.lazzyy.qingke.ui.components.QingkeBottomBar
 import cn.lazzyy.qingke.ui.components.QingkeBottomBarScrollState
 import cn.lazzyy.qingke.ui.components.qingkeLayer
@@ -85,6 +86,35 @@ class BottomBarRenderTest {
         val state = renderInteractive(Color(0xFF3482FF))
         state.drag(fromX = 45f, toX = 365f, y = barY)
         assertEquals(TabDest.Mine, state.selected.value, "按住从第一个划到第六个应切到我的页")
+    }
+
+    @Test
+    fun wideDockKeepsHitsInsideCenteredTabsInEveryStyle() = onUiThread {
+        for (mode in listOf(UI_MODE_MIUIX, UI_MODE_GLASMIO, UI_MODE_FLUENT, UI_MODE_MATERIAL)) {
+            val state = renderInteractive(Color.Black, wide = true, settings = AppSettings(uiMode = mode))
+            try {
+                state.click(1020f, 755f)
+                assertEquals(TabDest.Today, state.selected.value, "宽屏空白区域不应截获点击: $mode")
+                state.click(820f, 755f)
+                assertEquals(TabDest.Mine, state.selected.value, "宽屏最后一个标签: $mode")
+                state.click(380f, 755f)
+                assertEquals(TabDest.Today, state.selected.value, "宽屏首个标签: $mode")
+            } finally {
+                state.scene.close()
+            }
+        }
+    }
+
+    @Test
+    fun floatingSoftGlassAndFrostedUseDifferentMaterialsForEveryLibrary() = onUiThread {
+        for (mode in listOf(UI_MODE_MIUIX, UI_MODE_GLASMIO, UI_MODE_FLUENT, UI_MODE_MATERIAL)) {
+            val settings = AppSettings(uiMode = mode, courseCardStyle = COURSE_STYLE_SOFT_GLASS, themeMode = THEME_DARK)
+            val red = renderSnapshot(Color(0xFFFF4B4B), "$mode-soft-red", settings = settings)
+            val blue = renderSnapshot(Color(0xFF3482FF), "$mode-soft-blue", settings = settings)
+            val frost = renderSnapshot(Color(0xFF3482FF), "$mode-frost-blue", settings = settings.copy(courseCardStyle = COURSE_STYLE_FROSTED))
+            assertTrue(diff(red.getRGB(190, 738), blue.getRGB(190, 738)) > 60, "柔光应透出内容: $mode")
+            assertTrue(diff(blue.getRGB(190, 738), frost.getRGB(190, 738)) > 10, "磨砂应区别于柔光: $mode")
+        }
     }
 
     @Test
@@ -508,19 +538,25 @@ class BottomBarRenderTest {
         }
     }
 
-    private fun renderInteractive(color: Color): InteractiveScene {
+    private fun renderInteractive(
+        color: Color,
+        wide: Boolean = false,
+        settings: AppSettings = AppSettings(),
+    ): InteractiveScene {
         val selected = mutableStateOf(TabDest.Today)
         var composed: ImageComposeScene? = null
-        val scene = ImageComposeScene(width = 400, height = 800, density = Density(1f)) {
+        val scene = ImageComposeScene(width = if (wide) 1200 else 400, height = 800, density = Density(1f)) {
             val backdrop = rememberQingkeBackdrop()
-            QingkeTheme(settings = AppSettings()) {
+            QingkeTheme(settings = settings) {
                 Box(Modifier.fillMaxSize()) {
                     Canvas(Modifier.fillMaxSize().qingkeLayer(backdrop)) {
                         drawRect(Color(0xFFF5F5F5))
                         drawRoundRect(color, topLeft = Offset(0f, 680f), size = Size(400f, 120f))
                     }
                     Box(Modifier.align(Alignment.BottomCenter)) {
-                        QingkeBottomBar(selected.value, backdrop) { selected.value = it }
+                        CompositionLocalProvider(LocalQingkeWide provides wide) {
+                            QingkeBottomBar(selected.value, backdrop) { selected.value = it }
+                        }
                     }
                 }
             }

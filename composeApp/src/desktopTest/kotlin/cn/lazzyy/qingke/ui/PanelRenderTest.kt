@@ -12,11 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Canvas
@@ -31,17 +36,28 @@ import cn.lazzyy.qingke.data.BACKGROUND_CUSTOM
 import cn.lazzyy.qingke.data.COURSE_STYLE_FROSTED
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOFT_GLASS
 import cn.lazzyy.qingke.data.COURSE_STYLE_SOLID
+import cn.lazzyy.qingke.data.MIUIX_STYLE_OS3
+import cn.lazzyy.qingke.data.MIUIX_STYLE_OS4
+import cn.lazzyy.qingke.data.THEME_DARK
+import cn.lazzyy.qingke.data.UI_MODE_FLUENT
+import cn.lazzyy.qingke.data.UI_MODE_GLASMIO
+import cn.lazzyy.qingke.data.UI_MODE_MATERIAL
+import cn.lazzyy.qingke.data.UI_MODE_MIUIX
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.ui.components.LocalQingkeCardBackdrop
 import cn.lazzyy.qingke.ui.components.LocalQingkeSurfaceBackdrop
 import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.Radius
+import cn.lazzyy.qingke.ui.components.adaptiveGroupTileSurface
 import cn.lazzyy.qingke.ui.components.courseCardSurface
 import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
+import java.awt.Color as AwtColor
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -98,6 +114,111 @@ class PanelRenderTest {
             }
             assertEquals(solid, sample(COURSE_STYLE_SOLID))
             assertEquals(1, mounts)
+        } finally { scene.close() }
+    }
+
+    @Test
+    fun blackPanelsKeepDirectionalLightOffContentAndSeparateAllThreeMaterials() = onUiThread {
+        val dark = AppSettings(
+            themeMode = THEME_DARK,
+            courseCardStyle = COURSE_STYLE_SOFT_GLASS,
+            courseColors = mapOf("A" to "#E84020"),
+            wallpaperDim = 0f,
+        )
+        val settings = mutableStateOf(dark)
+        val scene = ImageComposeScene(256, 336, Density(1f)) {
+            val config = settings.value
+            val backdrop = if (config.backgroundMode == BACKGROUND_CUSTOM) remember { wallpaper() } else null
+            QingkeTheme(config, backgroundImage = backdrop) {
+                // 强制纯黑，避免 Fluent / Material 自带的深灰背景掩盖不透明底板。
+                val background = if (backdrop == null) Modifier.background(Color.Black) else Modifier
+                Column(Modifier.fillMaxSize().then(background).padding(8.dp)) {
+                    val panel = Modifier.fillMaxWidth().height(100.dp)
+                    // 卡片下的蓝色探针：只换成更暗的不透明渐变，不能冒充透光玻璃。
+                    val probe = panel.drawBehind { drawRect(Color.Blue, Offset(56f, 62f), Size(12f, 12f)) }
+                    QingkeCard(probe, insideMargin = PaddingValues(0.dp)) {
+                        // 放在原先顶部白色高光覆盖的区域，材质与透明度都不应影响前景。
+                        Spacer(Modifier.padding(start = 80.dp, top = 8.dp).size(8.dp).background(Color.Red))
+                    }
+                    Box(panel.adaptiveGroupTileSurface(RoundedCornerShape(6.dp), bordered = config.uiMode == UI_MODE_FLUENT))
+                    val shape = remember { Radius.squircle(6.dp) }
+                    for (course in listOf(config, config.copy(courseTintHex = "#28C372"))) {
+                        val tone = resolveCourseVisualTone(course, "A", dark = true, backdrop = Color.Black)
+                        Box(Modifier.fillMaxWidth().height(60.dp).courseCardSurface(tone, shape, dark = true))
+                    }
+                }
+            }
+        }
+        try {
+            var frame = 0L
+            fun render(config: AppSettings): BufferedImage {
+                settings.value = config
+                repeat(4) { scene.render(++frame * 16_000_000L).close() }
+                val bytes = scene.render(++frame * 16_000_000L).use { it.encodeToData()!!.bytes }
+                return ImageIO.read(ByteArrayInputStream(bytes))
+            }
+            fun BufferedImage.level(x: Int, y: Int): Int {
+                val c = AwtColor(getRGB(x, y))
+                return (c.red + 2 * c.green + c.blue) / 4
+            }
+            fun BufferedImage.transmission() = AwtColor(getRGB(70, 76)).blue - AwtColor(getRGB(82, 76)).blue
+            val skins = listOf(
+                dark.copy(uiMode = UI_MODE_GLASMIO),
+                dark.copy(uiMode = UI_MODE_FLUENT),
+                dark.copy(uiMode = UI_MODE_MATERIAL),
+                dark.copy(uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS3),
+                dark.copy(uiMode = UI_MODE_MIUIX, miuixStyle = MIUIX_STYLE_OS4),
+            )
+            for (skin in skins) {
+                val id = "${skin.uiMode}/${skin.miuixStyle}"
+                val glass = render(skin)
+                val frost = render(skin.copy(courseCardStyle = COURSE_STYLE_FROSTED))
+                val solid = render(skin.copy(courseCardStyle = COURSE_STYLE_SOLID))
+                val half = render(skin.copy(courseTintAlpha = 0.5f))
+                val noBlur = render(skin.copy(blurEnabled = false))
+                val center = glass.level(128, 58)
+                val left = glass.level(38, 18)
+                val right = glass.level(218, 18)
+                val optical = skin.uiMode == UI_MODE_GLASMIO ||
+                    (skin.uiMode == UI_MODE_MIUIX && skin.miuixStyle == MIUIX_STYLE_OS4)
+                val range = if (optical) 8..17 else 2..9
+                assertEquals(0xFF000000.toInt(), glass.getRGB(2, 58), id)
+                assertEquals(0, solid.transmission(), "$id solid should be opaque")
+                assertTrue(frost.transmission() in 12..34, "$id frost transmission=${frost.transmission()}")
+                assertTrue(glass.transmission() in 40..115, "$id glass transmission=${glass.transmission()}")
+                assertTrue(noBlur.transmission() in 40..115, "$id lost glass when blur disabled")
+                assertTrue(center in 10..35 && center < solid.level(128, 58) - 1, "$id glass center=$center")
+                assertTrue(left - right in range && abs(right - center) <= 2, "$id light=$left/$right/$center")
+                if (optical) {
+                    assertTrue(glass.level(218, 100) > center, "$id missing reflected light")
+                } else if (skin.uiMode != UI_MODE_FLUENT) {
+                    assertTrue(abs(glass.level(128, 8) - glass.level(128, 11)) <= 2, "$id unexpected hard rim")
+                }
+                if (skin.uiMode == UI_MODE_FLUENT || skin.uiMode == UI_MODE_MATERIAL) {
+                    assertEquals(center, glass.level(128, 158), "$id group tile center")
+                    assertEquals(left, glass.level(38, 118), "$id group tile light")
+                }
+                assertTrue(frost.level(128, 58) >= solid.level(128, 58) + 2, "$id frost matched solid")
+                for (flat in listOf(solid, frost)) {
+                    assertTrue(abs(flat.level(38, 18) - flat.level(128, 58)) <= 1, "$id glare on matte card")
+                    assertEquals(0xFF28C372.toInt(), flat.getRGB(128, 298), "$id exact global tint")
+                }
+                assertTrue(abs(half.level(128, 58) * 2 - center) <= 3, "$id opacity")
+                for (image in listOf(glass, half, noBlur)) {
+                    assertEquals(0xFFFF0000.toInt(), image.getRGB(92, 20), "$id light painted over content")
+                }
+                for (image in listOf(glass, noBlur)) {
+                    val custom = AwtColor(image.getRGB(128, 238))
+                    val fixed = AwtColor(image.getRGB(128, 298))
+                    assertTrue(custom.red > custom.blue + 12, "$id lost course hue: $custom")
+                    assertTrue(fixed.green > fixed.red + 12 && fixed.green < 180, "$id lost glass tint: $fixed")
+                }
+                // 关闭模糊后壁纸仍要透出来，不得误走黑底材质分支。
+                val wall = render(skin.copy(backgroundMode = BACKGROUND_CUSTOM, blurEnabled = false, courseTintAlpha = 0.65f))
+                val leftBlue = AwtColor(wall.getRGB(60, 58)).blue
+                val rightBlue = AwtColor(wall.getRGB(196, 58)).blue
+                assertTrue(leftBlue > rightBlue + 6, "$id wallpaper tint missing: $leftBlue/$rightBlue")
+            }
         } finally { scene.close() }
     }
 

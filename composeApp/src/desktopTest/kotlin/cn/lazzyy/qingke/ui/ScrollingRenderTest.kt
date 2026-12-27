@@ -2,7 +2,9 @@
 
 package cn.lazzyy.qingke.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
@@ -13,18 +15,30 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Density
 import cn.lazzyy.qingke.QingkeTheme
 import cn.lazzyy.qingke.data.AppSettings
 import cn.lazzyy.qingke.data.AppSnapshot
+import cn.lazzyy.qingke.data.CourseAdjustment
 import cn.lazzyy.qingke.data.FreeRoom
 import cn.lazzyy.qingke.data.GradeItem
 import cn.lazzyy.qingke.data.LessonSlot
 import cn.lazzyy.qingke.data.NoticeItem
 import cn.lazzyy.qingke.data.SessionState
+import cn.lazzyy.qingke.data.THEME_LIGHT
+import cn.lazzyy.qingke.data.formatMonthDay
+import cn.lazzyy.qingke.data.mondayOf
+import cn.lazzyy.qingke.data.nowDateTime
 import cn.lazzyy.qingke.data.toCourseDetail
+import cn.lazzyy.qingke.data.weekdayIndex
 import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
+import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeSettingsCard
+import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
+import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.components.SearchField
 import cn.lazzyy.qingke.ui.jwxt.JwxtScreen
 import cn.lazzyy.qingke.ui.detail.CourseDetailScreen
 import cn.lazzyy.qingke.ui.grades.GradesScreen
@@ -34,11 +48,16 @@ import cn.lazzyy.qingke.ui.mine.CourseAliasesScreen
 import cn.lazzyy.qingke.ui.mine.RoomAliasesScreen
 import cn.lazzyy.qingke.ui.mine.PeriodTimeScreen
 import cn.lazzyy.qingke.ui.theme.ThemeSettingsScreen
+import cn.lazzyy.qingke.ui.theme.UiStyleShowcaseCard
+import cn.lazzyy.qingke.ui.today.TodayScreen
+import cn.lazzyy.qingke.ui.adaptive.MiuixVisualVariant
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.plus
 
 class ScrollingRenderTest {
     @Test
@@ -222,11 +241,88 @@ class ScrollingRenderTest {
         }
     }
 
+    @Test
+    fun compactControlsExposeTheirStateAndKeepLongValuesBelowLabels() = onUiThread {
+        for (mode in QingkeUiMode.entries) {
+            val checked = mutableStateOf(false)
+            val query = TextFieldState("高等数学")
+            val title = "通知通道风格"
+            val choice = "自动适配（推荐）"
+            withScene(
+                width = 300, height = 940, fontScale = 1.5f,
+                settings = AppSettings(uiMode = mode.id, themeMode = THEME_LIGHT),
+                content = {
+                    Column {
+                        UiStyleShowcaseCard(mode, MiuixVisualVariant.Os4, {}, {})
+                        QingkeSettingsCard {
+                            QingkeDropdownPreference(title, listOf(choice, "标准通知"), 0, {})
+                            QingkeSwitchPreference("课程提醒", checked.value, { checked.value = it })
+                        }
+                        SearchField(query, "课程", 32)
+                    }
+                },
+            ) {
+                fun text(label: String) = nodes().first { it.label == label }
+                val labels = QingkeUiMode.entries.map { text(it.label) }
+                assertEquals(2, labels.map { it.boundsInRoot.top }.distinct().size, "两列风格选择：$mode")
+                assertTrue(text(title).boundsInRoot.bottom < text(choice).boundsInRoot.top, "下拉值应换行：$mode")
+                assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.Off })
+                tap(text("课程提醒"))
+                assertTrue(checked.value, "点按开关整行：$mode")
+                assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On })
+                preview("compact-controls-${mode.id}")
+                tap(nodes().first { it.description == "清空搜索" })
+                assertTrue(query.text.isEmpty(), "清空搜索：$mode")
+            }
+        }
+    }
+
+    @Test
+    fun agendaUsesAdjustedDatesAndDoesNotLeakTodaysStatusIntoPreview() = onUiThread {
+        val today = nowDateTime().date
+        val monday = mondayOf(today)
+        val other = monday.plus(DatePeriod(days = weekdayIndex(today) % 7))
+        val slot = LessonSlot("math", "高等数学", "3", "陈老师", "A101", weekday = weekdayIndex(today),
+            weekdayName = "", period = "1-2", periodLabel = "", weeks = "1-16")
+        val shift = CourseAdjustment(courseId = slot.courseId, fromDate = today.toString(), fromPeriod = slot.period,
+            toDate = other.toString(), toPeriod = "3-4", toRoom = "B202")
+        for (mode in QingkeUiMode.entries) {
+            val nav = QingkeNavigator()
+            val settings = AppSettings(uiMode = mode.id, themeMode = THEME_LIGHT, termStart = monday.toString(),
+                courseAdjustments = listOf(shift))
+            val data = AppSnapshot(settings = settings, slots = listOf(slot))
+            withScene({ TodayScreen(data, nav, PaddingValues(), onSync = {}) }, settings = settings, height = 900) {
+                fun day(label: String) = nodes().first { it.description.startsWith("$label ") }
+                assertTrue(nodes().any { it.label == "今天没有课" })
+                val target = day(formatMonthDay(other))
+                assertTrue(target.description.endsWith("1 节课"))
+                tap(target)
+                assertTrue(nodes().any { "B202" in it.label })
+                assertTrue(nodes().none { it.label in setOf("上课中", "下一节", "已结束") })
+                assertEquals(true, day(formatMonthDay(other)).config.getOrNull(SemanticsProperties.Selected))
+                preview("agenda-preview-${mode.id}")
+                tap(nodes().first { it.label == "回今天" })
+                assertTrue(nodes().any { it.label == "今天没有课" })
+                assertTrue(nodes().none { it.label == slot.courseName })
+            }
+        }
+    }
+
+    private fun Scene.tap(node: SemanticsNode) {
+        val point = node.boundsInRoot.center
+        touch(PointerEventType.Press, point)
+        touch(PointerEventType.Release, point)
+        frames(12)
+    }
+
+    private val SemanticsNode.description: String
+        get() = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull().orEmpty()
+
     private val SemanticsNode.label: String
         get() = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text.orEmpty()
 
-    private class Scene(height: Int, fontScale: Float, content: @Composable () -> Unit) {
-        val scene = ImageComposeScene(400, height, Density(1f, fontScale)) { QingkeTheme(AppSettings()) { content() } }
+    private class Scene(width: Int, height: Int, fontScale: Float, settings: AppSettings, content: @Composable () -> Unit) {
+        val scene = ImageComposeScene(width, height, Density(1f, fontScale)) { QingkeTheme(settings) { content() } }
         private var time = 0L
         fun frames(count: Int) = repeat(count) {
             time += 16
@@ -258,8 +354,15 @@ class ScrollingRenderTest {
         }
     }
 
-    private fun withScene(content: @Composable () -> Unit, height: Int = 720, fontScale: Float = 1f, block: Scene.() -> Unit) {
-        val ui = Scene(height, fontScale, content)
+    private fun withScene(
+        content: @Composable () -> Unit,
+        height: Int = 720,
+        fontScale: Float = 1f,
+        width: Int = 400,
+        settings: AppSettings = AppSettings(),
+        block: Scene.() -> Unit,
+    ) {
+        val ui = Scene(width, height, fontScale, settings, content)
         try {
             ui.frames(6)
             ui.block()

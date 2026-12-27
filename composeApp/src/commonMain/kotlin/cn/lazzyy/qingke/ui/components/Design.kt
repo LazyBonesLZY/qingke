@@ -34,7 +34,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +59,8 @@ import cn.lazzyy.qingke.ui.adaptive.LocalQingkeUiMode
 import cn.lazzyy.qingke.ui.adaptive.QingkeConfirmDialog
 import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.adaptive.contrastingInk
+import cn.lazzyy.qingke.ui.adaptive.readableOn
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -240,10 +245,8 @@ fun QingkeCard(
             label = "glass-card-press",
         )
         Modifier.graphicsLayer {
-            if (pressScale != 1f) {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            scaleX = pressScale
+            scaleY = pressScale
         }
     } else {
         Modifier
@@ -321,28 +324,37 @@ fun SettingsIconBadge(
     size: Dp = 30.dp,
     iconSize: Dp = 17.dp,
 ) {
-    val dark = LocalQingkeDark.current
-    val uiMode = LocalQingkeUiMode.current
-    val shape = remember(uiMode) {
-        when (uiMode) {
+    val palette = LocalQingkeStylePalette.current
+    val mode = palette.mode
+    val shape = remember(mode, size) {
+        when (mode) {
             QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
-            QingkeUiMode.Material -> RoundedCornerShape(10.dp)
-            QingkeUiMode.Glasmio -> Radius.squircle(8.dp)
-            QingkeUiMode.Miuix -> Radius.squircle(8.dp)
+            QingkeUiMode.Material -> Radius.pill
+            QingkeUiMode.Glasmio -> Radius.squircle(size * 0.26f)
+            QingkeUiMode.Miuix -> Radius.squircle(size * 0.30f)
         }
     }
+    val wash = tint.copy(alpha = if (palette.dark) 0.21f else 0.12f)
+    val ink = remember(tint, palette) {
+        if (mode == QingkeUiMode.Glasmio) tint.readableOn(Color.White, 3.6f)
+        else tint.readableOn(wash.compositeOver(palette.cardSurface), 3f)
+    }
+    val surface = when (mode) {
+        QingkeUiMode.Glasmio -> Modifier.background(remember(ink) {
+            Brush.verticalGradient(listOf(lerp(ink, Color.White, 0.14f), ink))
+        })
+        QingkeUiMode.Fluent -> Modifier.background(wash).border(1.dp, ink.copy(alpha = 0.16f), shape)
+        else -> Modifier.background(wash)
+    }
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(shape)
-            .background(tint.copy(alpha = if (dark) 0.20f else 0.13f)),
+        modifier = modifier.size(size).clip(shape).then(surface),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = rememberSymbolPainter(symbol),
             contentDescription = null,
             modifier = Modifier.size(iconSize),
-            tint = tint,
+            tint = if (mode == QingkeUiMode.Glasmio) Color.White else ink,
         )
     }
 }
@@ -430,8 +442,10 @@ fun StatusTag(
     val shape = remember(uiMode, palette.badgeRadius) {
         if (palette.badgeRadius >= 100.dp) Radius.pill else RoundedCornerShape(palette.badgeRadius)
     }
+    val tonal = !customBg && color == palette.accent && uiMode == QingkeUiMode.Material
     val tagBg = when {
         filled -> color
+        tonal -> palette.selectionContainer
         customBg -> if (dark) Color(0xFF0E1118).copy(alpha = 0.56f) else Color.White.copy(alpha = 0.76f)
         uiMode == QingkeUiMode.Fluent -> color.copy(alpha = if (dark) 0.18f else 0.11f)
         else -> color.copy(alpha = 0.13f)
@@ -451,7 +465,14 @@ fun StatusTag(
         style = MiuixTheme.textStyles.footnote1,
         fontSize = Type.tiny,
         fontWeight = FontWeight.Medium,
-        color = if (filled) MiuixTheme.colorScheme.onPrimary else color,
+        color = remember(filled, tagBg, color, tonal, palette) {
+            val background = tagBg.compositeOver(palette.cardSurface)
+            when {
+                filled -> background.contrastingInk()
+                tonal -> palette.onSelectionContainer
+                else -> color.readableOn(background)
+            }
+        },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )

@@ -5,7 +5,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.data.AppSettings
@@ -154,7 +153,7 @@ val LocalQingkeStylePalette = staticCompositionLocalOf {
         mode = QingkeUiMode.Miuix,
         miuixVariant = MiuixVisualVariant.Os4,
         dark = false,
-        seedAccent = Color(0xFF3482FF),
+        seedAccent = Color(0xFF1766DC),
         baseSurface = Color(0xFFF4F6FA),
         baseContainer = Color(0xFFFFFFFF),
     )
@@ -183,6 +182,8 @@ fun resolveQingkeStylePalette(
     baseContainer: Color,
     materialPrimary: Color = seedAccent,
     materialOnPrimary: Color = if (dark) Color(0xFF002E69) else Color.White,
+    materialInk: Color = if (dark) Color(0xFFE6E9F0) else Color(0xFF171C24),
+    materialSecondaryInk: Color = if (dark) Color(0xFFB9BFCC) else Color(0xFF545C6C),
     materialSurfaceContainer: Color = baseSurface,
     materialSurfaceBright: Color = baseContainer,
     materialSurfaceHigh: Color = if (dark) Color(0xFF262931) else Color(0xFFE9EDF4),
@@ -193,14 +194,14 @@ fun resolveQingkeStylePalette(
 ): QingkeStylePalette = when (mode) {
     QingkeUiMode.Glasmio -> {
         val accent = if (seedAccent == Color.Unspecified) {
-            if (dark) Color(0xFF0A84FF) else Color(0xFF0088FF)
+            if (dark) Color(0xFF64ADFF) else Color(0xFF0066D6)
         } else {
             seedAccent
         }
-        val onAccent = if (accent.luminance() > 0.62f) Color(0xFF001B3D) else Color.White
-        val success = if (dark) Color(0xFF30D158) else Color(0xFF178344)
+        val onAccent = accent.contrastingInk()
+        val success = if (dark) Color(0xFF30D158) else Color(0xFF107439)
         val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFFAE5700)
-        val danger = if (dark) Color(0xFFFF453A) else Color(0xFFFF383C)
+        val danger = if (dark) Color(0xFFFF766E) else Color(0xFFCA303B)
         QingkeStylePalette(
             mode = mode,
             dark = dark,
@@ -215,7 +216,7 @@ fun resolveQingkeStylePalette(
             cardBorder = if (dark) Color(0x30FFFFFF) else Color.White.copy(alpha = 0.78f),
             separator = if (dark) Color(0x2BFFFFFF) else Color(0x263C3C43),
             primaryInk = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000),
-            secondaryInk = if (dark) Color(0xB8EBEBF5) else Color(0xA63C3C43),
+            secondaryInk = if (dark) Color(0xB8EBEBF5) else Color(0xFF62626C),
             tertiaryInk = if (dark) Color(0x7AEBEBF5) else Color(0x803C3C43),
             success = success,
             successWash = success.copy(alpha = if (dark) 0.20f else 0.12f),
@@ -238,8 +239,8 @@ fun resolveQingkeStylePalette(
         } else {
             seedAccent
         }
-        val onAccent = if (accent.luminance() > 0.52f) Color(0xFF000000) else Color(0xFFFFFFFF)
-        val success = if (dark) Color(0xFF6CCB5F) else Color(0xFF0F7B0F)
+        val onAccent = accent.contrastingInk()
+        val success = if (dark) Color(0xFF6CCB5F) else Color(0xFF0C740C)
         val warning = if (dark) Color(0xFFFCE100) else Color(0xFF9D5D00)
         val danger = if (dark) Color(0xFFFF99A4) else Color(0xFFC42B1C)
         QingkeStylePalette(
@@ -274,9 +275,9 @@ fun resolveQingkeStylePalette(
     }
 
     QingkeUiMode.Material -> {
-        val success = if (dark) Color(0xFF30D158) else Color(0xFF178A57)
-        val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFFC56A12)
-        val danger = if (dark) Color(0xFFFF453A) else Color(0xFFD93A40)
+        val success = if (dark) Color(0xFF30D158) else Color(0xFF087646)
+        val warning = if (dark) Color(0xFFFF9F0A) else Color(0xFFA15308)
+        val danger = if (dark) Color(0xFFFF766E) else Color(0xFFC33039)
         QingkeStylePalette(
             mode = mode,
             dark = dark,
@@ -290,8 +291,8 @@ fun resolveQingkeStylePalette(
             onSelectionContainer = materialOnSecondaryContainer,
             cardBorder = materialOutlineVariant.copy(alpha = if (dark) 0.45f else 0.55f),
             separator = materialOutlineVariant.copy(alpha = if (dark) 0.55f else 0.70f),
-            primaryInk = if (dark) Color(0xFFE6E9F0) else Color(0xFF171C24),
-            secondaryInk = if (dark) Color(0xFFA2A9B8) else Color(0xFF5A6272),
+            primaryInk = materialInk,
+            secondaryInk = materialSecondaryInk,
             tertiaryInk = if (dark) Color(0xFF757D8D) else Color(0xFF7D8596),
             success = success,
             successWash = success.copy(alpha = 0.14f),
@@ -309,15 +310,15 @@ fun resolveQingkeStylePalette(
     }
 
     QingkeUiMode.Miuix -> {
-        val success = if (dark) Color(0xFF4CC98E) else Color(0xFF178A57)
-        val warning = if (dark) Color(0xFFFFB454) else Color(0xFFC56A12)
-        val danger = if (dark) Color(0xFFFF7D75) else Color(0xFFD93A40)
+        val success = if (dark) Color(0xFF4CC98E) else Color(0xFF087646)
+        val warning = if (dark) Color(0xFFFFB454) else Color(0xFFA15308)
+        val danger = if (dark) Color(0xFFFF7D75) else Color(0xFFC33039)
         val radius = if (miuixVariant == MiuixVisualVariant.Os3) 18.dp else 16.dp
         QingkeStylePalette(
             mode = mode,
             dark = dark,
             accent = seedAccent,
-            onAccent = if (seedAccent.luminance() > 0.46f) Color(0xFF001B44) else Color.White,
+            onAccent = seedAccent.contrastingInk(),
             pageBackground = baseSurface,
             cardSurface = baseContainer,
             cardElevatedSurface = if (dark) Color(0xFF1E2129) else Color(0xFFFFFFFF),
@@ -327,7 +328,7 @@ fun resolveQingkeStylePalette(
             cardBorder = if (dark) Color(0xFF2B2F3A) else Color(0xFFD6DBE4),
             separator = if (dark) Color(0xFF2B2F3A) else Color(0xFFD6DBE4).copy(alpha = 0.6f),
             primaryInk = if (dark) Color(0xFFF5F7FA) else Color(0xFF0E131D),
-            secondaryInk = if (dark) Color(0xFF8E95A4) else Color(0xFF6B7280),
+            secondaryInk = if (dark) Color(0xFFA4ADBF) else Color(0xFF616979),
             tertiaryInk = if (dark) Color(0xFF666D7C) else Color(0xFF9AA1B0),
             success = success,
             successWash = success.copy(alpha = 0.12f),

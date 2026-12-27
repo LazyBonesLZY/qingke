@@ -463,7 +463,7 @@ fun QingkeSideRail(
                     !on -> when {
                         uiMode == QingkeUiMode.Glasmio -> palette.primaryInk.copy(alpha = if (dark) 0.86f else 0.82f)
                         uiMode == QingkeUiMode.Miuix && miuixVariant == MiuixVisualVariant.Os3 ->
-                            MiuixTheme.colorScheme.onSurface.copy(alpha = 0.46f)
+                            MiuixTheme.colorScheme.onSurface.copy(alpha = 0.68f)
                         else -> palette.secondaryInk
                     }
                     uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
@@ -1066,7 +1066,7 @@ fun QingkeBottomBar(
         // Glasmio iOS 26/27：未选中清晰纯黑/纯白高对比，不发灰
         isGlasmio -> palette.primaryInk.copy(alpha = if (dark) 0.88f else 0.84f)
         // MIUIX OS3：经典 UnselectedAlpha 对比层级
-        isOs3 -> tabContentColor.copy(alpha = if (customBg) 0.58f else 0.46f)
+        isOs3 -> tabContentColor.copy(alpha = if (customBg) 0.80f else 0.68f)
         // MIUIX OS4：原生 GlassNavigationBar 未选中层次
         isOs4 -> tabContentColor.copy(alpha = if (dark) 0.74f else 0.66f)
         else -> palette.secondaryInk
@@ -1748,7 +1748,7 @@ private fun RowScope.BottomBarTabItem(
             .weight(1f)
             .fillMaxHeight()
             .graphicsLayer {
-                if (pressedAlpha != 1f) alpha = pressedAlpha
+                alpha = pressedAlpha
             }
             .then(
                 when {

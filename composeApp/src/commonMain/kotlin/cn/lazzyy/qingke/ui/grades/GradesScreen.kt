@@ -3,10 +3,11 @@ package cn.lazzyy.qingke.ui.grades
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,10 +22,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,8 +41,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,7 +88,9 @@ import cn.lazzyy.qingke.ui.components.Type
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
-import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
+import cn.lazzyy.qingke.ui.components.SearchField
+import cn.lazzyy.qingke.ui.components.featureTint
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -214,36 +216,13 @@ fun GradesScreen(
     }
 
     val filters: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            QingkeTextField(
-                state = queryState,
-                label = "课程、课程号或分数",
-                inputTransformation = InputTransformation.maxLengthTrim(32),
-                lineLimits = TextFieldLineLimits.SingleLine,
-                modifier = Modifier.weight(1f),
-            )
-            if (queryState.text.isNotEmpty()) {
-                val clearShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
-                Text(
-                    "清空",
-                    modifier = Modifier
-                        .padding(start = Space.s)
-                        .clip(clearShape)
-                        .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
-                        .padding(horizontal = Space.s, vertical = Space.xs),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
-        }
+        SearchField(state = queryState, hint = "课程、课程号或分数", limit = 32)
         if (allTermKeys.size > 1) {
             Spacer(Modifier.height(Space.s))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = Inset.page),
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
@@ -332,7 +311,7 @@ fun GradesScreen(
                     style = MiuixTheme.textStyles.title3.copy(shadow = titleShadow),
                     color = MiuixTheme.colorScheme.onBackground,
                 )
-                FilterChip("返回概览", selected = true) { searching = false }
+                SearchAction("返回概览") { searching = false }
             }
             Spacer(Modifier.height(Space.s))
             filters()
@@ -365,7 +344,7 @@ fun GradesScreen(
                     else -> "登录后同步"
                 },
                 trailing = if (scored.isEmpty()) null else ({
-                    FilterChip("搜索成绩", selected = false) { searching = true }
+                    SearchAction("搜索成绩") { searching = true }
                 }),
             )
             Spacer(Modifier.height(Space.m))
@@ -442,6 +421,18 @@ fun GradesScreen(
 }
 
 @Composable
+private fun SearchAction(text: String, onClick: () -> Unit) {
+    QingkeTextButton(
+        text = text,
+        onClick = onClick,
+        minHeight = 34.dp,
+        tonalAccent = true,
+        insideMargin = PaddingValues(horizontal = Space.m, vertical = 6.dp),
+        textStyle = MiuixTheme.textStyles.footnote1,
+    )
+}
+
+@Composable
 private fun FilterChip(
     label: String,
     selected: Boolean,
@@ -493,8 +484,7 @@ private fun FilterChip(
             .clip(chipShape)
             .background(bg)
             .then(borderMod)
-            .semantics { this.selected = selected }
-            .clickable(onClick = onClick)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = Space.m, vertical = 6.dp),
         style = MiuixTheme.textStyles.footnote1,
         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
@@ -526,57 +516,55 @@ private fun GradeAnalyticsCard(
                 Triple("60–69", distribution.pass, Tone.warning()),
                 Triple("<60", distribution.fail, Tone.danger()),
             )
-            val uiMode = QingkeAdaptiveTheme.mode
-            val palette = QingkeAdaptiveTheme.palette
-            val tierShape = if (uiMode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
-            val fluentWashes = listOf(
-                palette.successWash,
-                palette.selectionContainer,
-                palette.insetSurface,
-                palette.warningWash,
-                palette.dangerWash,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
-                tiers.forEachIndexed { idx, (label, count, color) ->
-                    val tierBg = when {
-                        uiMode == QingkeUiMode.Fluent && count > 0 -> fluentWashes[idx]
-                        uiMode == QingkeUiMode.Fluent -> palette.insetSurface.copy(alpha = 0.55f)
-                        else -> color.copy(alpha = if (count > 0) 0.12f else 0.05f)
+            val peak = tiers.maxOf { it.second }.coerceAtLeast(1)
+            val shape = when (QingkeAdaptiveTheme.mode) {
+                QingkeUiMode.Fluent -> RoundedCornerShape(2.dp)
+                QingkeUiMode.Material -> Radius.small
+                else -> Radius.pill
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // 窄屏大字时，五列不足以容纳完整分数段；改成横向分布图。
+                if (maxWidth / LocalDensity.current.fontScale < 222.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                        tiers.forEach { (label, count, color) ->
+                            Row(
+                                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            ) {
+                                Text(label, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
+                                Box(Modifier.weight(1.65f).height(8.dp).background(color.copy(alpha = 0.14f), shape)) {
+                                    Spacer(Modifier.fillMaxHeight().fillMaxWidth(count.toFloat() / peak).background(color, shape))
+                                }
+                                Text("$count 门", style = MiuixTheme.textStyles.footnote1, color = if (count > 0) color else muted)
+                            }
+                        }
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(tierShape)
-                            .background(tierBg)
-                            .then(
-                                if (uiMode == QingkeUiMode.Fluent) {
-                                    Modifier.border(
-                                        width = 0.8.dp,
-                                        color = if (count > 0) color.copy(alpha = 0.30f) else palette.cardBorder,
-                                        shape = tierShape,
-                                    )
-                                } else Modifier,
-                            )
-                            .padding(vertical = Space.s),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            count.toString(),
-                            style = MiuixTheme.textStyles.main.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (count > 0) color else muted.copy(alpha = 0.6f),
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            label,
-                            fontSize = Type.tiny,
-                            color = muted,
-                            maxLines = 1,
-                        )
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        tiers.forEach { (label, count, color) ->
+                            Column(
+                                Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Space.xs),
+                            ) {
+                                Text(
+                                    count.toString(),
+                                    style = MiuixTheme.textStyles.main.copy(fontFeatureSettings = Type.TabularNumerals),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (count > 0) color else muted,
+                                )
+                                Box(
+                                    Modifier.width(24.dp).height(44.dp).background(muted.copy(alpha = 0.10f), shape),
+                                    contentAlignment = Alignment.BottomCenter,
+                                ) {
+                                    if (count > 0) {
+                                        Spacer(Modifier.fillMaxWidth().fillMaxHeight(count.toFloat() / peak).background(color, shape))
+                                    }
+                                }
+                                Text(label, fontSize = Type.tiny, color = muted)
+                            }
+                        }
                     }
                 }
             }
@@ -653,61 +641,63 @@ private fun GpaHero(
     val primary = MiuixTheme.colorScheme.primary
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = Inset.card,
+        insideMargin = PaddingValues(0.dp),
         pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
         onClick = onClick,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("累计加权绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = muted)
-            if (actionText.isNotBlank()) StatusTag(actionText)
-        }
-        Spacer(Modifier.height(Space.xs))
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val stacked = maxWidth / LocalDensity.current.fontScale < 268.dp
-            val gpaValue: @Composable () -> Unit = {
-                Text(
-                    value ?: "—",
-                    style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
-                    fontSize = Type.display,
-                    lineHeight = Type.displayLine,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (value != null) primary else muted,
-                )
-            }
-            if (stacked) {
-                Column {
-                    gpaValue()
-                    Spacer(Modifier.height(Space.xs))
-                    Text(summary, style = MiuixTheme.textStyles.body2, color = muted)
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    gpaValue()
-                    Spacer(Modifier.width(Space.m))
-                    Text(summary, style = MiuixTheme.textStyles.footnote1, color = muted)
-                }
-            }
-        }
-        if (scoredCount > 0 || progress != null) {
-            Spacer(Modifier.height(Space.m))
-            HairlineDivider()
-            Spacer(Modifier.height(Space.m))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                GradeMetric("本期绩点", termAverage ?: "—", Modifier.weight(1f))
-                GradeMetric("算术均分", average ?: "—", Modifier.weight(1f))
-                GradeMetric("已出成绩", scoredCount.toString(), Modifier.weight(1f))
-            }
-        }
-        if (progress != null) {
-            Spacer(Modifier.height(Space.l))
+        Column(Modifier.fillMaxWidth().featureTint().padding(Inset.card)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(progressLabel, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
-                Spacer(Modifier.width(Space.s))
-                Text("${kotlin.math.round(progress * 100).toInt()}%", style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold, color = primary)
+                Text("累计加权绩点", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = muted)
+                if (actionText.isNotBlank()) StatusTag(actionText)
             }
-            Spacer(Modifier.height(Space.s))
-            ProgressTrack(progress, Modifier.fillMaxWidth(), primary, primary.copy(alpha = 0.14f), ProgressHeight)
+            Spacer(Modifier.height(Space.xs))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stacked = maxWidth / LocalDensity.current.fontScale < 268.dp
+                val gpaValue: @Composable () -> Unit = {
+                    Text(
+                        value ?: "—",
+                        style = MiuixTheme.textStyles.title2.copy(fontFeatureSettings = "tnum"),
+                        fontSize = Type.display,
+                        lineHeight = Type.displayLine,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (value != null) primary else muted,
+                    )
+                }
+                if (stacked) {
+                    Column {
+                        gpaValue()
+                        Spacer(Modifier.height(Space.xs))
+                        Text(summary, style = MiuixTheme.textStyles.body2, color = muted)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        gpaValue()
+                        Spacer(Modifier.width(Space.m))
+                        Text(summary, style = MiuixTheme.textStyles.footnote1, color = muted)
+                    }
+                }
+            }
+            if (scoredCount > 0 || progress != null) {
+                Spacer(Modifier.height(Space.m))
+                HairlineDivider()
+                Spacer(Modifier.height(Space.m))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    GradeMetric("本期绩点", termAverage ?: "—", Modifier.weight(1f))
+                    GradeMetric("算术均分", average ?: "—", Modifier.weight(1f))
+                    GradeMetric("已出成绩", scoredCount.toString(), Modifier.weight(1f))
+                }
+            }
+            if (progress != null) {
+                Spacer(Modifier.height(Space.l))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(progressLabel, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = muted)
+                    Spacer(Modifier.width(Space.s))
+                    Text("${kotlin.math.round(progress * 100).toInt()}%", style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold, color = primary)
+                }
+                Spacer(Modifier.height(Space.s))
+                ProgressTrack(progress, Modifier.fillMaxWidth(), primary, primary.copy(alpha = 0.14f), ProgressHeight)
+            }
         }
     }
 }

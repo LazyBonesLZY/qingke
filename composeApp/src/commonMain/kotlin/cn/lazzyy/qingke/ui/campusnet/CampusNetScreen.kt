@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,7 +70,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
-import cn.lazzyy.qingke.ui.adaptive.QingkeButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeDropdownPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeIconButton
 import cn.lazzyy.qingke.ui.adaptive.QingkeLoadingIndicator
@@ -80,7 +81,6 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.NoNetwork1
@@ -476,7 +476,11 @@ private fun CampusNetHeroCard(
     onDisconnect: () -> Unit,
 ) {
     val dark = LocalQingkeDark.current
-    val primary = if (online) Tone.success() else MiuixTheme.colorScheme.primary
+    val primary = when {
+        state.phase == CampusNetPhase.Error -> Tone.danger()
+        online -> Tone.success()
+        else -> MiuixTheme.colorScheme.primary
+    }
     val ink = MiuixTheme.colorScheme.onBackground
     val subInk = Tone.muted()
 
@@ -560,7 +564,7 @@ private fun CampusNetHeroCard(
 
         // Wi-Fi 与在线计时概要（把每秒刷新隔离在独立叶节点，避免每秒重组整页卡片与输入框）
         OnlineElapsedMeta(
-            wifiLabel = state.wifi.label,
+            wifiLabel = state.wifi.label.takeUnless { it == state.statusDetail && !heartbeatBusy && heartbeatError.isNullOrBlank() }.orEmpty(),
             ip = state.session?.clientIp?.takeIf { it.isNotBlank() } ?: state.wifi.ipv4,
             authedAtMillis = if (online) state.session?.authedAtMillis ?: 0L else 0L,
             color = subInk,
@@ -568,84 +572,59 @@ private fun CampusNetHeroCard(
 
         Spacer(Modifier.height(Space.m))
         if (online) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                QingkeButton(
-                    onClick = onDisconnect,
-                    enabled = !busy,
-                    destructive = true,
-                    modifier = Modifier.weight(1f),
-                    minHeight = 44.dp,
-                ) {
-                    Text(
-                        "断开下线",
-                        color = LocalContentColor.current,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            CampusActions(
+                first = { button ->
+                    QingkeTextButton("断开下线", onDisconnect, modifier = button, enabled = !busy, destructive = true, minHeight = 44.dp)
+                },
+                second = { button ->
+                    QingkeTextButton(
+                        if (heartbeatBusy) "心跳中…" else "手动心跳", onHeartbeat,
+                        modifier = button, enabled = !busy, tonalAccent = true, minHeight = 44.dp,
                     )
-                }
-                QingkeButton(
-                    onClick = onHeartbeat,
-                    enabled = !busy,
-                    tonalAccent = true,
-                    modifier = Modifier.weight(1f),
-                    minHeight = 44.dp,
-                ) {
-                    Text(
-                        if (heartbeatBusy) "心跳中…" else "手动心跳",
-                        color = LocalContentColor.current,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+                },
+            )
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                QingkeTextButton(
-                    text = if (busy) "正在处理…" else "一键认证",
-                    onClick = onConnect,
-                    enabled = !busy,
-                    primary = true,
-                    modifier = Modifier.weight(1.35f),
-                    minHeight = 44.dp,
-                )
-                QingkeTextButton(
-                    text = "检测网络",
-                    onClick = onProbe,
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f),
-                    minHeight = 44.dp,
-                )
-            }
+            CampusActions(
+                first = { button ->
+                    QingkeTextButton(
+                        if (busy) "正在处理…" else "一键认证", onConnect,
+                        modifier = button, enabled = !busy, primary = true, minHeight = 44.dp,
+                    )
+                },
+                second = { button ->
+                    QingkeTextButton("检测网络", onProbe, modifier = button, enabled = !busy, minHeight = 44.dp)
+                },
+            )
             if (restored) {
                 Spacer(Modifier.height(Space.s))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    QingkeTextButton(
-                        text = if (heartbeatBusy) "恢复中…" else "恢复保活",
-                        onClick = onHeartbeat,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
-                    )
-                    QingkeTextButton(
-                        text = "释放会话",
-                        onClick = onDisconnect,
-                        enabled = !busy,
-                        destructive = true,
-                        modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
-                    )
-                }
+                CampusActions(
+                    first = { button ->
+                        QingkeTextButton(
+                            if (heartbeatBusy) "恢复中…" else "恢复保活", onHeartbeat,
+                            modifier = button, enabled = !busy,
+                        )
+                    },
+                    second = { button ->
+                        QingkeTextButton("释放会话", onDisconnect, modifier = button, enabled = !busy, destructive = true)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CampusActions(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth / LocalDensity.current.fontScale < 236.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
             }
         }
     }

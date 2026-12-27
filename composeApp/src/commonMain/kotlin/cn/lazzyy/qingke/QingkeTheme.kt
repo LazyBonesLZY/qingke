@@ -180,7 +180,7 @@ fun QingkeTheme(
     val lightColors = remember(uiMode) {
         when (uiMode) {
             QingkeUiMode.Glasmio -> lightColorScheme(
-                primary = Color(0xFF0088FF),
+                primary = Color(0xFF0066D6),
                 onPrimary = Color(0xFFFFFFFF),
                 surface = Color(0xFFF2F2F7),
                 onSurface = Color(0xFF000000),
@@ -219,7 +219,7 @@ fun QingkeTheme(
                 outline = Color(0xFFC8D0DF),
             )
             QingkeUiMode.Miuix -> lightColorScheme(
-                primary = Color(0xFF3482FF),
+                primary = Color(0xFF1766DC),
                 onPrimary = Color(0xFFFFFFFF),
                 surface = Color(0xFFF4F6FA),
                 onSurface = Color(0xFF0E131D),
@@ -228,7 +228,7 @@ fun QingkeTheme(
                 background = Color(0xFFF4F6FA),
                 secondaryVariant = Color(0xFFECEFF5),
                 onSecondaryVariant = Color(0xFF2B3140),
-                onSurfaceContainerVariant = Color(0xFF6B7280),
+                onSurfaceContainerVariant = Color(0xFF616979),
                 outline = Color(0xFFD6DBE4),
             )
         }
@@ -236,7 +236,7 @@ fun QingkeTheme(
     val darkColors = remember(uiMode) {
         when (uiMode) {
             QingkeUiMode.Glasmio -> darkColorScheme(
-                primary = Color(0xFF0A84FF),
+                primary = Color(0xFF64ADFF),
                 onPrimary = Color(0xFFFFFFFF),
                 surface = Color(0xFF000000),
                 onSurface = Color(0xFFFFFFFF),
@@ -275,7 +275,7 @@ fun QingkeTheme(
                 outline = Color(0xFF3E4554),
             )
             QingkeUiMode.Miuix -> darkColorScheme(
-                primary = Color(0xFF5DA0FF),
+                primary = Color(0xFF72ACFF),
                 onPrimary = Color(0xFFFFFFFF),
                 surface = Color(0xFF000000),
                 onSurface = Color(0xFFF5F7FA),
@@ -284,7 +284,7 @@ fun QingkeTheme(
                 background = Color(0xFF000000),
                 secondaryVariant = Color(0xFF1F222A),
                 onSecondaryVariant = Color(0xFFE3E7F0),
-                onSurfaceContainerVariant = Color(0xFF8E95A4),
+                onSurfaceContainerVariant = Color(0xFFA4ADBF),
                 outline = Color(0xFF2B2F3A),
             )
         }
@@ -336,6 +336,8 @@ fun QingkeTheme(
                 baseContainer = baseContainerOpaque,
                 materialPrimary = materialColorScheme.primary,
                 materialOnPrimary = materialColorScheme.onPrimary,
+                materialInk = materialColorScheme.onSurface,
+                materialSecondaryInk = materialColorScheme.onSurfaceVariant,
                 materialSurfaceContainer = materialColorScheme.surfaceContainer,
                 materialSurfaceBright = materialColorScheme.surfaceBright,
                 materialSurfaceHigh = materialColorScheme.surfaceContainerHigh,

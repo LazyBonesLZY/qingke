@@ -65,6 +65,7 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.Type
+import cn.lazzyy.qingke.ui.components.featureTint
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
 import cn.lazzyy.qingke.LocalPanelRadius
 import top.yukonga.miuix.kmp.basic.Icon
@@ -125,11 +126,11 @@ internal fun NextLessonHero(model: HeroModel, onClick: () -> Unit) {
     }
     QingkeCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-        insideMargin = Inset.card,
+        insideMargin = PaddingValues(0.dp),
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = onClick,
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().featureTint().padding(Inset.card)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 StatusPill(text = model.status, live = model.inClass, color = primary)
                 if (model.periodLine.isNotBlank()) {

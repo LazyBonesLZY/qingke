@@ -6,12 +6,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +36,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +62,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +125,7 @@ import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.RowChevron
+import cn.lazzyy.qingke.ui.components.SchedulePlaceholder
 import cn.lazzyy.qingke.ui.components.ScreenHeader
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -131,7 +139,6 @@ import cn.lazzyy.qingke.ui.components.resolveCourseVisualTone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -292,7 +299,7 @@ fun TimetableScreen(
             )
             Spacer(Modifier.height(Space.m))
             val syncedTerm = formatSyncTermLabel(settings.yearCode, settings.termCode)
-            EmptyState(
+            SchedulePlaceholder(
                 title = "还没有课表",
                 detail = when {
                     !snapshot.session.loggedIn -> "先去「我的」登录${school.jwxtName}"
@@ -317,7 +324,7 @@ fun TimetableScreen(
             return
         }
 
-        // 精简 OS4 单行顶栏：周次/日期信息 + 周月切换 + 搜索/加课/周末切换全部收纳在一行，释放 >140dp 网格视野。
+        // 顶栏按可用空间排列，优先保证周次和操作完整。
         TimetableTopBar(
             week = viewWeek,
             weekLo = weekLo,
@@ -651,7 +658,7 @@ fun TimetableScreen(
 }
 
 /**
- * OS4 精简课表顶栏：左侧显示当前周次 + 本周/回到本周 + 日期课次，右侧收纳周/月切换、搜索、加课与周末开关。
+ * 顶栏的标题、操作和视图切换按组换行，避免大字号时截断“回本周”或隐藏加课按钮。
  */
 @Composable
 private fun TimetableTopBar(
@@ -685,31 +692,32 @@ private fun TimetableTopBar(
         )
     } else null
     val subtitleInk = if (customBg) MiuixTheme.colorScheme.onBackground.copy(alpha = 0.80f) else Tone.muted()
-    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     // 仅文字随字号放大，控件内约 78dp 的固定留白不用随之放大。
-    val segmentedWidth = (78f + 50f * fontScale).dp
+    val segmentedWidth = (68f + 48f * fontScale).dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Inset.page),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = Space.xs),
+                modifier = Modifier.padding(end = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.xs + 2.dp),
             ) {
                 Text(
                     "第${week}周",
                     style = MiuixTheme.textStyles.title3.copy(shadow = textShadow),
-                    fontSize = 21.sp,
-                    lineHeight = 25.sp,
+                    modifier = Modifier.semantics { heading() },
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = MiuixTheme.colorScheme.onBackground,
                     maxLines = 1,
@@ -758,12 +766,12 @@ private fun TimetableTopBar(
                     onClick = onSearch,
                     tonalChrome = true,
                     backdrop = surfaceBackdrop,
-                    minSize = 32.dp,
+                    minSize = 36.dp,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
                         contentDescription = "搜索",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
                 }
@@ -771,32 +779,32 @@ private fun TimetableTopBar(
                     onClick = onAddCourse,
                     tonalChrome = true,
                     backdrop = surfaceBackdrop,
-                    minSize = 32.dp,
+                    minSize = 36.dp,
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
                         contentDescription = "加课",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
                 }
             }
         }
         Spacer(Modifier.height(4.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 buildString {
                     append(range)
                     if (sessions > 0) append(" · ").append(sessions).append(" 节")
                 },
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = Space.s),
+                modifier = Modifier.padding(end = Space.s),
                 style = MiuixTheme.textStyles.footnote1.copy(shadow = textShadow),
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 color = subtitleInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -808,14 +816,14 @@ private fun TimetableTopBar(
                     onSelect = onModeChange,
                     backdrop = surfaceBackdrop,
                     modifier = Modifier.width(segmentedWidth),
-                    height = 34.dp,
+                    height = (34f + 14f * (fontScale - 1f)).dp,
                 )
             }
         }
     }
 }
 
-/** 紧凑单行周次快切条：原生 Miuix IconButton 左右切换，中间横滑胶囊严格裁切防撞箭头。 */
+/** 左右翻周，中间按可用像素均分完整的周次按钮。横滑停下后对齐首项。 */
 @Composable
 private fun CompactWeekStrip(
     week: Int,
@@ -830,24 +838,6 @@ private fun CompactWeekStrip(
     // 快切条与 Pager 覆盖相同周次，单双周或空周也有选中项。
     val weeks = remember(weekLo, weekHi) { (weekLo..weekHi).toList() }
     val index = week - weekLo
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (index - 2).coerceAtLeast(0))
-    val fontScale = LocalDensity.current.fontScale
-    LaunchedEffect(week, weekLo, weekHi, fontScale) {
-        // 列表已完整显示选中项时保持稳定，避免下次点击落在移动中的相邻周次上。
-        val layout = snapshotFlow { listState.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
-        val selected = layout.visibleItemsInfo.firstOrNull { it.index == index }
-        if (selected != null && selected.offset >= layout.viewportStartOffset &&
-            selected.offset + selected.size <= layout.viewportEndOffset
-        ) return@LaunchedEffect
-        // 大字号或分屏时可能放不下三个胶囊。按已测量的宽度给选中项留出空间。
-        val stride = layout.visibleItemsInfo.maxOf { it.size } + layout.mainAxisItemSpacing
-        val available = layout.viewportSize.width - layout.beforeContentPadding - layout.afterContentPadding
-        val lead = (available / stride.coerceAtLeast(1) - 1).coerceIn(0, 2)
-        val target = (index - lead).coerceAtLeast(0)
-        val distance = kotlin.math.abs(listState.firstVisibleItemIndex - target)
-        if (distance > 3) listState.scrollToItem(target)
-        else if (distance > 0 || listState.firstVisibleItemScrollOffset != 0) listState.animateScrollToItem(target)
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -868,84 +858,109 @@ private fun CompactWeekStrip(
             )
         }
         Spacer(Modifier.width(2.dp))
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .clipToBounds(),
-            contentPadding = PaddingValues(horizontal = Space.xs),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items(weeks, key = { it }) { item ->
-                val on = item == week
-                val isCurrent = item == currentWeek
-                val hasLessons = used.isEmpty() || used.binarySearch(item) >= 0
-                val uiMode = QingkeAdaptiveTheme.mode
-                val palette = QingkeAdaptiveTheme.palette
-                val chipShape = remember(uiMode) {
-                    when (uiMode) {
-                        QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
-                        QingkeUiMode.Material -> RoundedCornerShape(8.dp)
-                        else -> Radius.pill
+        BoxWithConstraints(Modifier.weight(1f).clipToBounds()) {
+            val density = LocalDensity.current
+            val gap = 6.dp
+            val gapPx = with(density) { gap.roundToPx() }
+            val minWidth = with(density) { (12.dp + 32.sp.toDp()).roundToPx() }
+            val count = ((constraints.maxWidth + gapPx) / (minWidth + gapPx)).coerceIn(1, weeks.size)
+            // 以整数像素向下取整，余数放在两侧，避免高密度屏最后一项被切掉几个像素。
+            val widthPx = (constraints.maxWidth - gapPx * (count - 1)) / count
+            val edgePx = constraints.maxWidth - (widthPx + gapPx) * count + gapPx
+            val chipWidth = with(density) { widthPx.toDp() }
+            val edges = with(density) {
+                PaddingValues(start = (edgePx / 2).toDp(), end = (edgePx - edgePx / 2).toDp())
+            }
+            val first = (index - (count - 1) / 2).coerceIn(0, weeks.size - count)
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = first)
+            LaunchedEffect(index, count, widthPx, weeks.size) {
+                // 周次仍完整可见时不移动，连续点击不会因自动回中而选错。
+                val start = listState.firstVisibleItemIndex
+                val partial = listState.firstVisibleItemScrollOffset != 0
+                if (index !in start until start + count || (partial && index == start)) {
+                    if (kotlin.math.abs(first - start) > 3) listState.scrollToItem(first)
+                    else listState.animateScrollToItem(first)
+                }
+            }
+            LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                flingBehavior = rememberSnapFlingBehavior(listState, snapPosition = SnapPosition.Start),
+                contentPadding = edges,
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items(weeks, key = { it }) { item ->
+                    val on = item == week
+                    val isCurrent = item == currentWeek
+                    val hasLessons = used.isEmpty() || used.binarySearch(item) >= 0
+                    val uiMode = QingkeAdaptiveTheme.mode
+                    val palette = QingkeAdaptiveTheme.palette
+                    val chipShape = remember(uiMode) {
+                        when (uiMode) {
+                            QingkeUiMode.Fluent -> RoundedCornerShape(4.dp)
+                            QingkeUiMode.Material -> RoundedCornerShape(8.dp)
+                            else -> Radius.pill
+                        }
                     }
+                    val chipBg by animateColorAsState(
+                        targetValue = when {
+                            on -> palette.accent
+                            isCurrent && uiMode == QingkeUiMode.Material -> palette.selectionContainer
+                            isCurrent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            else -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f)
+                        },
+                        animationSpec = QingkeMotion.colorSpring(),
+                        label = "week-chip-bg",
+                    )
+                    val chipInk by animateColorAsState(
+                        targetValue = when {
+                            on -> palette.onAccent
+                            isCurrent && uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
+                            isCurrent -> MiuixTheme.colorScheme.primary
+                            !hasLessons -> Tone.muted()
+                            else -> MiuixTheme.colorScheme.onSurface
+                        },
+                        animationSpec = QingkeMotion.colorSpring(),
+                        label = "week-chip-ink",
+                    )
+                    val chipBorderMod = when {
+                        on -> Modifier
+                        uiMode == QingkeUiMode.Fluent -> Modifier.border(
+                            width = 1.dp,
+                            color = if (isCurrent) palette.accent.copy(alpha = 0.45f) else palette.cardBorder,
+                            shape = chipShape,
+                        )
+                        uiMode == QingkeUiMode.Material && !isCurrent -> Modifier.border(
+                            width = 0.8.dp,
+                            color = palette.separator,
+                            shape = chipShape,
+                        )
+                        uiMode == QingkeUiMode.Glasmio -> Modifier.border(
+                            width = 0.6.dp,
+                            color = palette.cardBorder,
+                            shape = chipShape,
+                        )
+                        else -> Modifier
+                    }
+                    Text(
+                        "${item}周",
+                        modifier = Modifier
+                            .width(chipWidth)
+                            .clip(chipShape)
+                            .background(chipBg)
+                            .then(chipBorderMod)
+                            .selectable(on, role = Role.Tab) { onPick(item) }
+                            .padding(vertical = 6.dp),
+                        textAlign = TextAlign.Center,
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = chipInk,
+                        fontWeight = if (on || isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                    )
                 }
-                val chipBg by animateColorAsState(
-                    targetValue = when {
-                        on && uiMode == QingkeUiMode.Material -> palette.accent
-                        on -> MiuixTheme.colorScheme.primary
-                        isCurrent && uiMode == QingkeUiMode.Material -> palette.selectionContainer
-                        isCurrent -> MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        else -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f)
-                    },
-                    animationSpec = QingkeMotion.colorSpring(),
-                    label = "week-chip-bg",
-                )
-                val chipInk by animateColorAsState(
-                    targetValue = when {
-                        on && uiMode == QingkeUiMode.Material -> palette.onAccent
-                        on -> MiuixTheme.colorScheme.onPrimary
-                        isCurrent && uiMode == QingkeUiMode.Material -> palette.onSelectionContainer
-                        isCurrent -> MiuixTheme.colorScheme.primary
-                        !hasLessons -> Tone.muted()
-                        else -> MiuixTheme.colorScheme.onSurface
-                    },
-                    animationSpec = QingkeMotion.colorSpring(),
-                    label = "week-chip-ink",
-                )
-                val chipBorderMod = when {
-                    on -> Modifier
-                    uiMode == QingkeUiMode.Fluent -> Modifier.border(
-                        width = 1.dp,
-                        color = if (isCurrent) palette.accent.copy(alpha = 0.45f) else palette.cardBorder,
-                        shape = chipShape,
-                    )
-                    uiMode == QingkeUiMode.Material && !isCurrent -> Modifier.border(
-                        width = 0.8.dp,
-                        color = palette.separator,
-                        shape = chipShape,
-                    )
-                    uiMode == QingkeUiMode.Glasmio -> Modifier.border(
-                        width = 0.6.dp,
-                        color = palette.cardBorder,
-                        shape = chipShape,
-                    )
-                    else -> Modifier
-                }
-                Text(
-                    "${item}周",
-                    modifier = Modifier
-                        .clip(chipShape)
-                        .background(chipBg)
-                        .then(chipBorderMod)
-                        .clickable { onPick(item) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontSize = 12.sp,
-                    color = chipInk,
-                    fontWeight = if (on || isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                )
             }
         }
         Spacer(Modifier.width(2.dp))
@@ -1408,7 +1423,14 @@ private fun ColumnScope.WeekGrid(
                     horizontalArrangement = Arrangement.spacedBy(cellGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Spacer(Modifier.width(slotCol))
+                    Text(
+                        "节次",
+                        modifier = Modifier.width(slotCol),
+                        fontSize = headSize,
+                        textAlign = TextAlign.Center,
+                        color = muted,
+                        maxLines = 1,
+                    )
                     WeekdayNames.take(visibleDays.last).forEachIndexed { index, name ->
                         val date = monday.plus(DatePeriod(days = index))
                         val isToday = date == today
@@ -1495,7 +1517,7 @@ private fun ColumnScope.WeekGrid(
                             }
                         }
                     }
-                    val periodDividerColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.24f)
+                    val periodDividerColor = Tone.divider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1560,7 +1582,7 @@ private fun ColumnScope.WeekGrid(
                                             textAlign = TextAlign.Center,
                                             fontSize = metaSize,
                                             lineHeight = metaSize * 1.15f,
-                                            color = if (isActivePeriod) primary.copy(alpha = 0.92f) else muted.copy(alpha = 0.82f),
+                                            color = if (isActivePeriod) primary else muted,
                                             maxLines = 1,
                                         )
                                         Text(
@@ -1569,7 +1591,7 @@ private fun ColumnScope.WeekGrid(
                                             textAlign = TextAlign.Center,
                                             fontSize = metaSize,
                                             lineHeight = metaSize * 1.15f,
-                                            color = if (isActivePeriod) primary.copy(alpha = 0.72f) else muted.copy(alpha = 0.56f),
+                                            color = if (isActivePeriod) primary else muted,
                                             maxLines = 1,
                                         )
                                     }
@@ -2107,7 +2129,7 @@ private fun MonthCell(
             .clip(cellShape)
             .background(if (isToday && isSelected) primary.copy(alpha = 0.08f) else Color.Transparent)
             .semantics { contentDescription = "date:$date" }
-            .clickable(onClick = onClick)
+            .selectable(isSelected, role = Role.RadioButton, onClick = onClick)
             .padding(top = Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

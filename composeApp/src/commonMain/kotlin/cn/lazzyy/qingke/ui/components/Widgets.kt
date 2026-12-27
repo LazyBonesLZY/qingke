@@ -31,6 +31,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
@@ -88,7 +91,7 @@ fun ScrollText(
 }
 
 /**
- * 页面大标题，仿系统设置页：28sp 半粗标题 + 一行灰色说明。
+ * 页面标题随设计语言调整字号与字重；空间不足时允许换行，保留右侧操作。
  * [trailing] 放在标题同一行右侧（例如一个小按钮），不传就没有。
  */
 @Composable
@@ -102,6 +105,12 @@ fun ScreenHeader(
     val customBg = LocalQingkeCustomBackground.current
     val dark = LocalQingkeDark.current
     val uiMode = QingkeAdaptiveTheme.mode
+    val titleSize = when (uiMode) {
+        QingkeUiMode.Glasmio -> 31.sp
+        QingkeUiMode.Fluent -> 26.sp
+        QingkeUiMode.Material -> 30.sp
+        QingkeUiMode.Miuix -> Type.largeTitle
+    }
     val textShadow = if (customBg) {
         Shadow(
             color = if (dark) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.70f),
@@ -127,13 +136,17 @@ fun ScreenHeader(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
                 style = MiuixTheme.textStyles.title2.copy(shadow = textShadow),
-                fontSize = Type.largeTitle,
-                lineHeight = Type.largeTitleLine,
-                fontWeight = if (uiMode == QingkeUiMode.Glasmio) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = titleSize,
+                lineHeight = titleSize * 1.22f,
+                fontWeight = when (uiMode) {
+                    QingkeUiMode.Glasmio -> FontWeight.Bold
+                    QingkeUiMode.Material -> FontWeight.Medium
+                    else -> FontWeight.SemiBold
+                },
                 color = MiuixTheme.colorScheme.onBackground,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (trailing != null) {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -24,13 +25,14 @@ import cn.lazzyy.qingke.data.periodStartOf
 import cn.lazzyy.qingke.data.periodEndOf
 import cn.lazzyy.qingke.data.clockKnown
 import cn.lazzyy.qingke.data.clockRangeOf
+import cn.lazzyy.qingke.QingkeBackHandler
 import cn.lazzyy.qingke.QingkeOnResume
 import cn.lazzyy.qingke.data.AppSnapshot
 import cn.lazzyy.qingke.data.WeekdayFull
 import cn.lazzyy.qingke.data.activeIn
 import cn.lazzyy.qingke.data.combineMillis
 import cn.lazzyy.qingke.data.examSortKey
-import cn.lazzyy.qingke.data.forDate
+import cn.lazzyy.qingke.data.formatMonthDay
 import cn.lazzyy.qingke.data.formatSyncTermLabel
 import cn.lazzyy.qingke.data.liveTiming
 import cn.lazzyy.qingke.data.liveRefreshDelayMillis
@@ -58,7 +60,7 @@ import cn.lazzyy.qingke.nav.QingkeNavigator
 import cn.lazzyy.qingke.nav.Route
 import cn.lazzyy.qingke.nav.TabDest
 import cn.lazzyy.qingke.ui.components.rememberResolvedSchool
-import cn.lazzyy.qingke.ui.components.EmptyState
+import cn.lazzyy.qingke.ui.components.SchedulePlaceholder
 import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.LocalQingkeTabActive
@@ -70,6 +72,10 @@ import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.tabPagePadding
 import kotlinx.datetime.Clock
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
+import cn.lazzyy.qingke.ui.adaptive.QingkeTextButton
+import cn.lazzyy.qingke.ui.timetable.TimetableWeeks
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.plus
 
 @Composable
 fun TodayScreen(
@@ -89,16 +95,30 @@ fun TodayScreen(
     val weekday = weekdayIndex(now.date)
     // 这几个只跟「哪一天/哪份数据」有关，跟秒无关，按天缓存，免得每秒重算。
     val school = rememberResolvedSchool(snapshot)
-    val todaySlots = remember(allSlots, school, now.date, snapshot.settings, snapshot.scheduleAdjust, snapshot.holidays) {
-        val day = allSlots.forDate(now.date, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)
-        // 保持节次逻辑顺序（早读 0 在最前、中午居中、17+ 在后），避免未设作息的早读因 clock==null 被沉到晚课后面；
-        // 仅在两门课都有确切作息且次序不同（如自定义时间颠倒或「中午」类命名块）时按真实开课时间排。
-        if (school.hasPeriodClock && day.all { school.clockKnown(it.period) }) {
-            day.sortedBy { clockToMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
-        } else {
-            day
+    val agenda = remember(allSlots, now.date, snapshot.settings, snapshot.scheduleAdjust, snapshot.holidays) {
+        TimetableWeeks(allSlots, snapshot.settings, now.date, snapshot.scheduleAdjust, snapshot.holidays)[week]
+    }
+    val agendaDays = remember(agenda, school) {
+        agenda.days.map { day ->
+            // 只有全部节次都有准确作息才按时钟排序，否则保留早读/中午等原始节次顺序。
+            if (school.hasPeriodClock && day.all { school.clockKnown(it.period) }) {
+                day.sortedBy { clockToMinutes(school.periodStartOf(it.period)) ?: Int.MAX_VALUE }
+            } else day
         }
     }
+    val todaySlots = agendaDays[weekday - 1]
+    val showAgenda = snapshot.hasTimetable && week in 1..weekCount
+    var selectedDay by remember(now.date, showAgenda, snapshot.settings.schoolId, snapshot.session.studentId, week) {
+        mutableIntStateOf(weekday)
+    }
+    val preview = selectedDay != weekday
+    if (preview) {
+        LaunchedEffect(nav.tab) {
+            if (nav.tab != TabDest.Today) selectedDay = weekday
+        }
+    }
+    val selectedDate = agenda.monday.plus(DatePeriod(days = selectedDay - 1))
+    val selectedSlots = agendaDays[selectedDay - 1]
     val holidayCountdown = remember(now.date, snapshot.holidays) {
         nextHolidayCountdown(now.date, snapshot.holidays)
     }
@@ -125,6 +145,7 @@ fun TodayScreen(
     val timing = if (heroHasClock) liveTiming(nowMs, startMillis, endMillis) else null
     val inClass = timing?.inClass == true
     val tabActive = LocalQingkeTabActive.current
+    QingkeBackHandler(enabled = tabActive && preview) { selectedDay = weekday }
     // 每次换课、改作息或切回首页都重新排下一跳；隐藏到后台 Tab 时暂停刷新，消除后台空转。
     LaunchedEffect(tabActive, nowMs, timing?.deadlineMillis, snapshot.settings.termStart, snapshot.slots, snapshot.settings.customSlots) {
         if (!tabActive) return@LaunchedEffect
@@ -143,7 +164,7 @@ fun TodayScreen(
         nowMs >= endMillis -> 1f
         else -> ((nowMs - startMillis).toFloat() / (endMillis - startMillis).toFloat()).coerceIn(0f, 1f)
     }
-    val weekdayLabel = WeekdayFull.getOrElse(weekday - 1) { "" }.replace("星期", "周")
+    val weekdayLabel = WeekdayFull.getOrElse(selectedDay - 1) { "" }.replace("星期", "周")
     val courseCount = remember(allSlots) { uniqueCourseCount(allSlots) }
     val soonestExam = remember(snapshot.exams, now.date) { nextExam(snapshot.exams, now.date) }
     // 首页只露 5 场：没考的按日期在前，日期待定的随后，已考的最近的排前面放最后。
@@ -162,8 +183,6 @@ fun TodayScreen(
         if (term.isNotBlank()) add(term)
         if (snapshot.profile.campus.isNotBlank()) add(snapshot.profile.campus)
     }.joinToString(" · ")
-    // 「第N周周X」：没开学/没选开学日时 week 可能是 0，别显示「第0周」。
-    val dayLabel = "${if (week >= 1) "第${week}周" else ""}$weekdayLabel"
 
     val remainingForHint = timing?.remainingMinutes?.toInt() ?: remain
     val smartHint = remember(snapshot, todaySlots, hero, inClass, now.date, now.hour, now.minute, soonestExam, remainingForHint) {
@@ -177,11 +196,11 @@ fun TodayScreen(
             remainingMinutes = remainingForHint,
         )
     }
-    val stats = remember(todaySlots.size, courseCount, termWeeks, snapshot.exams.size, soonestExam) {
+    val stats = remember(selectedSlots.size, preview, courseCount, weekCount, snapshot.exams.size, soonestExam) {
         buildList {
-            add(todaySlots.size.toString() to "今天课程")
+            add(selectedSlots.size.toString() to if (preview) "当日课程" else "今天课程")
             add(courseCount.toString() to "学期课程")
-            add(termWeeks.toString() to "教学周")
+            add(weekCount.toString() to "教学周")
             if (snapshot.exams.isNotEmpty()) {
                 val days = soonestExam?.second
                 add(
@@ -195,9 +214,9 @@ fun TodayScreen(
         }
     }
     val nowMinutes = now.hour * 60 + now.minute
-    val timelineRows = remember(todaySlots, hasClock, school, hero, remain, inClass, nowMinutes, snapshot.settings.roomAliases, nav) {
+    val timelineRows = remember(selectedSlots, preview, hasClock, school, hero, remain, inClass, nowMinutes, snapshot.settings.roomAliases, nav) {
         val heroKey = hero?.let { it.courseId.ifBlank { it.courseName } }
-        todaySlots.map { slot ->
+        selectedSlots.map { slot ->
             val range = if (hasClock) school.clockRangeOf(slot.period) else ""
             val startMinutes = range.substringBefore("-", "").let(::clockToMinutes)
             val endMinutes = range.substringAfter("-", "").let(::clockToMinutes)
@@ -216,6 +235,7 @@ fun TodayScreen(
                 startClock = range.substringBefore("-", "").ifBlank { periodText(slot.period, slot.periodLabel) },
                 endClock = range.substringAfter("-", ""),
                 state = when {
+                    preview -> LessonState.Later
                     isHero && remain != null && inClass -> LessonState.Now
                     isHero && remain != null -> LessonState.Next
                     endMinutes != null && endMinutes <= nowMinutes -> LessonState.Past
@@ -279,22 +299,30 @@ fun TodayScreen(
             Spacer(Modifier.height(Space.l))
             BoxWithConstraints {
                 val room = maxWidth / LocalDensity.current.fontScale
-                val date = "${now.date.monthNumber}月${now.date.dayOfMonth}日"
+                val date = formatMonthDay(selectedDate)
                 val weekTag = if (snapshot.hasTimetable && week >= 1) "第${week}周" else ""
-                val holiday = holidayCountdown?.chipText.orEmpty()
-                val shortTitle = room < 310.dp
-                val showWeek = weekTag.isNotEmpty() && room >= 214.dp
-                val showHoliday = holiday.isNotEmpty() && room >= 380.dp
+                val holiday = if (preview) "" else holidayCountdown?.chipText.orEmpty()
+                val shortTitle = room < 324.dp
+                val showWeek = !preview && weekTag.isNotEmpty() && room >= 214.dp
+                val showHoliday = holiday.isNotEmpty() && room >= 410.dp
                 ScreenHeader(
                     eyebrow = "",
                     title = if (shortTitle) date else "$date $weekdayLabel",
                     subtitle = listOf(
-                        if (shortTitle) weekdayLabel else greeting(now.hour),
+                        if (shortTitle) weekdayLabel else if (preview) "课程预览" else greeting(now.hour),
                         if (showWeek) "" else weekTag,
                         if (showHoliday) "" else holiday,
                         source, subtitle,
                     ).filter { it.isNotBlank() }.joinToString(" · "),
-                    trailing = if (showWeek || showHoliday) {
+                    trailing = if (preview) {
+                        {
+                            QingkeTextButton(
+                                text = "回今天", onClick = { selectedDay = weekday }, tonalAccent = true,
+                                minWidth = 64.dp, minHeight = 34.dp,
+                                insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
+                            )
+                        }
+                    } else if (showWeek || showHoliday) {
                         {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -308,6 +336,10 @@ fun TodayScreen(
                 )
             }
             Spacer(Modifier.height(Space.m))
+            if (showAgenda) {
+                WeekAgendaStrip(agenda, weekday, selectedDay) { selectedDay = it }
+                if (!preview || selectedSlots.isEmpty() || !snapshot.settings.hasTermStart()) Spacer(Modifier.height(Space.m))
+            }
             // 没选第1周周一时下面的「今天的课」可能整个对错了天，这张提示要放在最前面。
             if (snapshot.hasTimetable && !snapshot.settings.hasTermStart()) {
                 NoticeCard(
@@ -319,6 +351,14 @@ fun TodayScreen(
                 Spacer(Modifier.height(Space.s))
             }
             when {
+                preview -> if (selectedSlots.isEmpty()) {
+                    SchedulePlaceholder(
+                        title = "这天没有课",
+                        detail = "${formatMonthDay(selectedDate)} $weekdayLabel 没有安排理论课。",
+                        actionText = "查看本周课表",
+                        onAction = { nav.goTab(TabDest.Timetable) },
+                    )
+                }
                 hero != null -> {
                     val clockRange = if (hasClock) school.clockRangeOf(hero.period) else ""
                     val minutes = timing?.remainingMinutes?.toInt() ?: remain
@@ -344,9 +384,10 @@ fun TodayScreen(
                         onClick = { nav.open(Route.Course(hero.courseId.ifBlank { hero.courseName })) },
                     )
                 }
-                todaySlots.isNotEmpty() -> EmptyState(
+                todaySlots.isNotEmpty() -> SchedulePlaceholder(
                     title = "今天的课都上完了",
-                    detail = "$dayLabel 共 ${todaySlots.size} 节，已全部结束。",
+                    completed = true,
+                    detail = "今天共 ${todaySlots.size} 节，已全部结束。",
                     actionText = "查看课表",
                     onAction = { nav.goTab(TabDest.Timetable) },
                 )
@@ -354,7 +395,7 @@ fun TodayScreen(
                     val daysToStart = snapshot.settings.termStartMonday()
                         ?.let { it.toEpochDays() - now.date.toEpochDays() }
                         ?.takeIf { it > 0 }
-                    EmptyState(
+                    SchedulePlaceholder(
                         title = "学期还没开始",
                         detail = if (daysToStart != null) {
                             "还有 $daysToStart 天开学，可以先在课表里看第1周的安排。"
@@ -365,16 +406,18 @@ fun TodayScreen(
                         onAction = { nav.goTab(TabDest.Timetable) },
                     )
                 }
-                snapshot.hasTimetable && weekCount > 0 && week > weekCount -> EmptyState(
+                snapshot.hasTimetable && weekCount > 0 && week > weekCount -> SchedulePlaceholder(
                     title = "这学期的课已结束",
+                    completed = true,
                     detail = "${school.jwxtName}这学期共 $weekCount 周，新学期课表出来后同步一下即可。",
                     actionText = "查看课表",
                     onAction = { nav.goTab(TabDest.Timetable) },
                 )
-                snapshot.hasTimetable -> EmptyState(
+                snapshot.hasTimetable -> SchedulePlaceholder(
                     title = "今天没有课",
+                    completed = true,
                     detail = buildString {
-                        append("$dayLabel 没有安排理论课")
+                        append("今天没有安排理论课")
                         append(if (weekPractices.isNotEmpty()) "，本周有 ${weekPractices.size} 项实践。" else "。")
                     },
                     actionText = "查看本周课表",
@@ -383,7 +426,7 @@ fun TodayScreen(
                 // 已登录却没课：多半是教务提前切到下学期还没排课，给「重新同步」+ 一键切换同步学年学期。
                 snapshot.session.loggedIn -> {
                     val syncedTerm = formatSyncTermLabel(snapshot.settings.yearCode, snapshot.settings.termCode)
-                    EmptyState(
+                    SchedulePlaceholder(
                         title = "还没有课表",
                         detail = if (syncedTerm.isNotBlank()) {
                             "当前同步：$syncedTerm，${school.jwxtName}暂无课程。若同步错学期，可在下方切换学年学期。"
@@ -401,7 +444,7 @@ fun TodayScreen(
                         onClick = { nav.openSyncTerm() },
                     )
                 }
-                else -> EmptyState(
+                else -> SchedulePlaceholder(
                     title = "还没有课表",
                     detail = "登录${school.jwxtName}后自动同步课表、考试和成绩。",
                     actionText = "去登录",
@@ -409,7 +452,7 @@ fun TodayScreen(
                 )
             }
         }
-        if (smartHint != null) {
+        if (!preview && smartHint != null) {
             item(key = "smart-hint", contentType = "care") {
                 Spacer(Modifier.height(Space.m))
                 TodayCareCard(smartHint)
@@ -418,11 +461,26 @@ fun TodayScreen(
         // 今天没课时上面的空状态已经说清楚了，这里不再重复一张空卡。
         if (timelineRows.isNotEmpty()) {
             item(key = "today-timeline", contentType = "timeline") {
-                QingkeSectionTitle(text = "今天的课 · ${timelineRows.size} 节")
+                val label = if (preview) "${formatMonthDay(selectedDate)} $weekdayLabel" else "今天的课"
+                QingkeSectionTitle(text = "$label · ${timelineRows.size} 节")
                 TodayTimeline(
                     customTintHex = snapshot.settings.courseTintHex,
                     courseColors = snapshot.settings.courseColors,
                     rows = timelineRows,
+                )
+            }
+        }
+        if (snapshot.hasTimetable) {
+            item(key = "stats", contentType = "stats") {
+                Spacer(Modifier.height(Space.m))
+                StatRow(
+                    items = stats,
+                    onClicks = listOf(
+                        { nav.goTab(TabDest.Timetable) },
+                        null,
+                        null,
+                        if (snapshot.exams.isEmpty()) null else ({ nav.open(Route.Exams) }),
+                    ),
                 )
             }
         }
@@ -465,18 +523,6 @@ fun TodayScreen(
                     },
                 )
             }
-        }
-        item(key = "stats", contentType = "stats") {
-            Spacer(Modifier.height(Space.m))
-            StatRow(
-                items = stats,
-                onClicks = listOf(
-                    { nav.goTab(TabDest.Timetable) },
-                    null,
-                    null,
-                    if (snapshot.exams.isEmpty()) null else ({ nav.open(Route.Exams) }),
-                ),
-            )
         }
         if (snapshot.exams.isNotEmpty()) {
             item(key = "exams", contentType = "brief-group") {

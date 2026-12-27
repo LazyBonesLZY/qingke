@@ -47,6 +47,7 @@ import cn.lazzyy.qingke.ui.components.ListGroup
 import cn.lazzyy.qingke.ui.components.lazyListGroup
 import cn.lazzyy.qingke.ui.components.ListRow
 import cn.lazzyy.qingke.ui.components.ScreenHeader
+import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.Tone
@@ -103,7 +104,7 @@ fun JwxtScreen(
             ScreenHeader(
                 "",
                 "服务",
-                if (snapshot.session.loggedIn) "" else "多数功能要先登录",
+                if (snapshot.session.loggedIn) school.label else "多数功能要先登录",
             )
             if (!snapshot.session.loggedIn && !snapshot.hasTimetable) {
                 Spacer(Modifier.height(Space.m))
@@ -223,10 +224,12 @@ fun JwxtScreen(
 @Composable
 private fun AcademicTools(rows: List<ListRow>) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Inset.page)) {
-        if (maxWidth / LocalDensity.current.fontScale < 300.dp) {
+        if (rows.isEmpty()) return@BoxWithConstraints
+        if (maxWidth / LocalDensity.current.fontScale < 310.dp) {
             ListGroup(rows, modifier = Modifier)
             return@BoxWithConstraints
         }
+        val columns = if (maxWidth / LocalDensity.current.fontScale >= 162.dp * rows.size) rows.size else 2
         val uiMode = QingkeAdaptiveTheme.mode
         val palette = QingkeAdaptiveTheme.palette
         val tileBody: @Composable (ListRow) -> Unit = { row ->
@@ -242,13 +245,7 @@ private fun AcademicTools(rows: List<ListRow>) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (row.badge.isNotBlank()) {
-                    Text(
-                        row.badge,
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
+                    StatusTag(row.badge)
                 }
             }
             Spacer(Modifier.height(Space.s))
@@ -261,36 +258,15 @@ private fun AcademicTools(rows: List<ListRow>) {
             )
         }
         when (uiMode) {
-            QingkeUiMode.Fluent -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
-                ) {
-                    rows.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
-                        ) {
-                            pair.forEach { row ->
-                                QingkeCard(
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    cornerRadius = palette.innerRadius,
-                                    insideMargin = Inset.card,
-                                    onClick = row.onClick,
-                                ) { tileBody(row) }
-                            }
-                        }
-                    }
-                }
-            }
-            QingkeUiMode.Material -> {
+            QingkeUiMode.Fluent, QingkeUiMode.Material -> {
+                val material = uiMode == QingkeUiMode.Material
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(palette.cardRadius)),
+                        .then(if (material) Modifier.clip(RoundedCornerShape(palette.cardRadius)) else Modifier),
                     verticalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
                 ) {
-                    rows.chunked(2).forEach { pair ->
+                    rows.chunked(columns).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                             horizontalArrangement = Arrangement.spacedBy(palette.segmentedItemGap),
@@ -298,7 +274,7 @@ private fun AcademicTools(rows: List<ListRow>) {
                             pair.forEach { row ->
                                 QingkeCard(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    cornerRadius = 6.dp,
+                                    cornerRadius = if (material) 6.dp else palette.innerRadius,
                                     insideMargin = Inset.card,
                                     onClick = row.onClick,
                                 ) { tileBody(row) }
@@ -314,7 +290,7 @@ private fun AcademicTools(rows: List<ListRow>) {
                     cornerRadius = if (uiMode == QingkeUiMode.Glasmio) palette.cardRadius else LocalPanelRadius.current,
                     insideMargin = PaddingValues(0.dp),
                 ) {
-                    rows.chunked(2).forEachIndexed { line, pair ->
+                    rows.chunked(columns).forEachIndexed { line, pair ->
                         if (line > 0) HairlineDivider(Modifier.padding(horizontal = Space.l), color = dividerColor)
                         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                             pair.forEachIndexed { index, row ->

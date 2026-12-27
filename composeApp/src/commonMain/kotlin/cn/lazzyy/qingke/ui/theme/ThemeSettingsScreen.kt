@@ -1,8 +1,6 @@
 package cn.lazzyy.qingke.ui.theme
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,17 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import cn.lazzyy.qingke.LocalQingkeCustomBackground
 import cn.lazzyy.qingke.LocalQingkeDark
 import cn.lazzyy.qingke.QingkeBackgroundPickerButton
@@ -87,7 +79,6 @@ import cn.lazzyy.qingke.ui.adaptive.QingkeSwitchPreference
 import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
 import cn.lazzyy.qingke.ui.adaptive.activeMiuixVariant
 import cn.lazzyy.qingke.ui.adaptive.activeUiMode
-import cn.lazzyy.qingke.ui.adaptive.isNativeGlasmioSupported
 import cn.lazzyy.qingke.ui.components.ConfirmDialog
 import cn.lazzyy.qingke.ui.components.ExpandPanel
 import cn.lazzyy.qingke.ui.components.Inset
@@ -492,272 +483,6 @@ fun ThemeSettingsScreen(
             onMessage("已恢复默认底栏")
         },
     )
-}
-
-/**
- * 参考 Duck-Detector-Refactoring 四风格可视化切换面板：
- * 一排四张迷你骨骼线框预览卡（Glasmio / Fluent / Material / MIUIX），实时呈现各自的圆角几何、开关形态与卡片排布，
- * 选中 MIUIX 时平滑展开 HyperOS 4 / HyperOS 3 子风格切换器。
- */
-@Composable
-private fun UiStyleShowcaseCard(
-    selectedMode: QingkeUiMode,
-    selectedMiuixVariant: MiuixVisualVariant,
-    onSelectMode: (QingkeUiMode) -> Unit,
-    onSelectMiuixVariant: (MiuixVisualVariant) -> Unit,
-) {
-    val palette = QingkeAdaptiveTheme.palette
-    val dark = LocalQingkeDark.current
-    val nativeGlasmio = remember { isNativeGlasmioSupported() }
-    QingkeCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Inset.page),
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            QingkeUiMode.entries.forEach { option ->
-                val selected = option == selectedMode
-                UiStylePreviewTile(
-                    mode = option,
-                    selected = selected,
-                    dark = dark,
-                    accent = palette.accent,
-                    onClick = { onSelectMode(option) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        val description = when (selectedMode) {
-            QingkeUiMode.Glasmio -> if (nativeGlasmio) {
-                "Glasmio · iOS 27 原生液态玻璃与弹性胶囊控件"
-            } else {
-                "Glasmio · iOS 27 液态玻璃与高曲率连续圆角"
-            }
-            QingkeUiMode.Fluent -> "Fluent 2 · Windows 11 Mica 云母层级与 4dp 几何描边"
-            QingkeUiMode.Material -> "Material 3 Expressive · TonalSpot 动态色阶与分段拼接卡片"
-            QingkeUiMode.Miuix -> "${selectedMiuixVariant.label} · ${selectedMiuixVariant.summary}"
-        }
-        Text(
-            text = description,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = Tone.muted(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        ExpandPanel(visible = selectedMode == QingkeUiMode.Miuix) {
-            val variants = listOf(MiuixVisualVariant.Os4, MiuixVisualVariant.Os3)
-            val idx = variants.indexOf(selectedMiuixVariant).coerceAtLeast(0)
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                QingkeSegmentedRow(
-                    tabs = variants.map { it.label },
-                    selectedIndex = idx,
-                    onSelect = { chosen -> variants.getOrNull(chosen)?.let(onSelectMiuixVariant) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun UiStylePreviewTile(
-    mode: QingkeUiMode,
-    selected: Boolean,
-    dark: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = QingkeAdaptiveTheme.palette
-    val tileRadius = when (mode) {
-        QingkeUiMode.Fluent -> 5.dp
-        QingkeUiMode.Glasmio -> 15.dp
-        QingkeUiMode.Material -> 14.dp
-        QingkeUiMode.Miuix -> 13.dp
-    }
-    val shape = RoundedCornerShape(tileRadius)
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) palette.selectionContainer else palette.insetSurface.copy(alpha = if (dark) 0.58f else 0.72f),
-        animationSpec = QingkeMotion.colorSpring(),
-        label = "ui-style-tile-bg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) accent else palette.separator.copy(alpha = 0.55f),
-        animationSpec = QingkeMotion.colorSpring(),
-        label = "ui-style-tile-border",
-    )
-    val styleAccent = when (mode) {
-        QingkeUiMode.Glasmio -> if (dark) Color(0xFF0A84FF) else Color(0xFF0088FF)
-        QingkeUiMode.Fluent -> if (dark) Color(0xFF60CDFF) else Color(0xFF0067C0)
-        QingkeUiMode.Material -> accent
-        QingkeUiMode.Miuix -> if (dark) Color(0xFF5DA0FF) else Color(0xFF3482FF)
-    }
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(bgColor)
-            .border(if (selected) 1.6.dp else 0.8.dp, borderColor, shape)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-        ) {
-            val cardFill = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.92f)
-            val inkBar = if (dark) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.34f)
-            when (mode) {
-                QingkeUiMode.Glasmio -> {
-                    // 高圆角液态玻璃卡 + 胶囊开关
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width - 6.dp.toPx(), 21.dp.toPx()),
-                        cornerRadius = CornerRadius(9.dp.toPx(), 9.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = inkBar,
-                        topLeft = Offset(8.dp.toPx(), 10.dp.toPx()),
-                        size = Size(size.width * 0.36f, 3.dp.toPx()),
-                        cornerRadius = CornerRadius(2.dp.toPx()),
-                    )
-                    val swW = 14.dp.toPx()
-                    val swH = 8.dp.toPx()
-                    val swX = size.width - swW - 7.dp.toPx()
-                    drawRoundRect(
-                        color = styleAccent,
-                        topLeft = Offset(swX, 8.dp.toPx()),
-                        size = Size(swW, swH),
-                        cornerRadius = CornerRadius(4.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = 2.8.dp.toPx(),
-                        center = Offset(swX + swW - 4.dp.toPx(), 12.dp.toPx()),
-                    )
-                    // 底部悬浮中性液态玻璃胶囊 + 无色折射选区 + 主色点缀
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(size.width * 0.14f, 25.5.dp.toPx()),
-                        size = Size(size.width * 0.72f, 6.5.dp.toPx()),
-                        cornerRadius = CornerRadius(3.25.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.10f),
-                        topLeft = Offset(size.width * 0.17f, 26.5.dp.toPx()),
-                        size = Size(size.width * 0.24f, 4.5.dp.toPx()),
-                        cornerRadius = CornerRadius(2.25.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = styleAccent,
-                        radius = 1.4.dp.toPx(),
-                        center = Offset(size.width * 0.29f, 28.75.dp.toPx()),
-                    )
-                }
-                QingkeUiMode.Fluent -> {
-                    // 两张 2dp 锐利微圆角描边卡片 + 底部主色焦点线
-                    val stroke = Stroke(width = 0.9.dp.toPx())
-                    val r = CornerRadius(2.2.dp.toPx(), 2.2.dp.toPx())
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
-                        cornerRadius = r,
-                    )
-                    drawRoundRect(
-                        color = inkBar.copy(alpha = 0.25f),
-                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
-                        cornerRadius = r,
-                        style = stroke,
-                    )
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(3.dp.toPx(), 18.dp.toPx()),
-                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
-                        cornerRadius = r,
-                    )
-                    drawLine(
-                        color = styleAccent,
-                        start = Offset(4.dp.toPx(), 30.5.dp.toPx()),
-                        end = Offset(size.width - 4.dp.toPx(), 30.5.dp.toPx()),
-                        strokeWidth = 1.6.dp.toPx(),
-                    )
-                }
-                QingkeUiMode.Material -> {
-                    // Expressive Segmented 双分段色块（外大圆角 + 内小圆角 + 2dp 缝隙）
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
-                        cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = styleAccent.copy(alpha = 0.28f),
-                        topLeft = Offset(3.dp.toPx(), 17.5.dp.toPx()),
-                        size = Size(size.width - 6.dp.toPx(), 13.dp.toPx()),
-                        cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = styleAccent,
-                        topLeft = Offset(size.width - 21.dp.toPx(), 5.5.dp.toPx()),
-                        size = Size(13.dp.toPx(), 6.dp.toPx()),
-                        cornerRadius = CornerRadius(3.dp.toPx()),
-                    )
-                }
-                QingkeUiMode.Miuix -> {
-                    // HyperOS 光学超椭圆卡片 + 双色块预览
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
-                        size = Size((size.width - 9.dp.toPx()) * 0.54f, 20.dp.toPx()),
-                        cornerRadius = CornerRadius(6.5.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = styleAccent.copy(alpha = 0.34f),
-                        topLeft = Offset(6.dp.toPx() + (size.width - 9.dp.toPx()) * 0.54f, 2.dp.toPx()),
-                        size = Size((size.width - 9.dp.toPx()) * 0.46f, 20.dp.toPx()),
-                        cornerRadius = CornerRadius(6.5.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = cardFill,
-                        topLeft = Offset(size.width * 0.14f, 25.5.dp.toPx()),
-                        size = Size(size.width * 0.72f, 6.dp.toPx()),
-                        cornerRadius = CornerRadius(3.dp.toPx()),
-                    )
-                    drawRoundRect(
-                        color = if (dark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f),
-                        topLeft = Offset(size.width * 0.17f, 26.5.dp.toPx()),
-                        size = Size(size.width * 0.22f, 4.dp.toPx()),
-                        cornerRadius = CornerRadius(2.dp.toPx()),
-                    )
-                    drawCircle(
-                        color = styleAccent,
-                        radius = 1.3.dp.toPx(),
-                        center = Offset(size.width * 0.28f, 28.5.dp.toPx()),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = mode.label,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) accent else palette.primaryInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 @Composable

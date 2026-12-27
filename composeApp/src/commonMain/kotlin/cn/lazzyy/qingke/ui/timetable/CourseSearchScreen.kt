@@ -1,7 +1,6 @@
 package cn.lazzyy.qingke.ui.timetable
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,12 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLengthTrim
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.lazzyy.qingke.LocalQingkeDark
@@ -52,10 +45,8 @@ import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
 import cn.lazzyy.qingke.ui.components.Tone
 import cn.lazzyy.qingke.ui.components.resolveCourseAccent
-import cn.lazzyy.qingke.ui.adaptive.QingkeAdaptiveTheme
 import cn.lazzyy.qingke.ui.adaptive.QingkeSectionTitle
-import cn.lazzyy.qingke.ui.adaptive.QingkeTextField
-import cn.lazzyy.qingke.ui.adaptive.QingkeUiMode
+import cn.lazzyy.qingke.ui.components.SearchField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -84,31 +75,7 @@ fun CourseSearchScreen(
 
     Column(Modifier.fillMaxSize().padding(contentPadding)) {
         Spacer(Modifier.height(Space.m))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Inset.page),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            QingkeTextField(
-                state = queryState,
-                label = "课名、教师、教室或星期",
-                inputTransformation = InputTransformation.maxLengthTrim(40),
-                lineLimits = TextFieldLineLimits.SingleLine,
-                modifier = Modifier.weight(1f),
-            )
-            if (queryState.text.isNotEmpty()) {
-                val clearShape = if (QingkeAdaptiveTheme.mode == QingkeUiMode.Fluent) RoundedCornerShape(4.dp) else Radius.small
-                Text(
-                    "清空",
-                    modifier = Modifier
-                        .padding(start = Space.s)
-                        .clip(clearShape)
-                        .clickable { queryState.setTextAndPlaceCursorAtEnd("") }
-                        .padding(horizontal = Space.s, vertical = Space.m),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
-        }
+        SearchField(state = queryState, hint = "课名、教师、教室或星期", limit = 40)
         if (hits.isEmpty()) {
             Spacer(Modifier.height(Space.l))
             EmptyState(

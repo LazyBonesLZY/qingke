@@ -44,6 +44,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -58,8 +61,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button as M3Button
 import androidx.compose.material3.ButtonDefaults as M3ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ModalBottomSheet
@@ -104,6 +105,11 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -153,7 +159,6 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTabRow
@@ -165,7 +170,6 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
@@ -192,6 +196,7 @@ fun QingkeSectionTitle(
     text: String,
     modifier: Modifier = Modifier,
 ) {
+    val titleModifier = modifier.semantics { heading() }
     val mode = QingkeAdaptiveTheme.mode
     val palette = QingkeAdaptiveTheme.palette
     val customBg = LocalQingkeCustomBackground.current
@@ -215,7 +220,7 @@ fun QingkeSectionTitle(
         val titleColor = if (dark) Color(0xF2F7FAFF) else Color(0xEB111622)
         Text(
             text = text,
-            modifier = modifier
+            modifier = titleModifier
                 .fillMaxWidth()
                 .padding(start = startPad, end = 20.dp, top = 16.dp, bottom = 6.dp),
             style = TextStyle(
@@ -231,12 +236,12 @@ fun QingkeSectionTitle(
         return
     }
     when (mode) {
-        QingkeUiMode.Miuix -> SmallTitle(text = text, modifier = modifier)
+        QingkeUiMode.Miuix -> SmallTitle(text = text, modifier = titleModifier)
         QingkeUiMode.Glasmio -> {
-            if (!TryNativeGlasmioSectionTitle(text, modifier)) {
+            if (!TryNativeGlasmioSectionTitle(text, titleModifier)) {
                 Text(
                     text = text,
-                    modifier = modifier
+                    modifier = titleModifier
                         .fillMaxWidth()
                         .padding(start = 28.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
                     fontSize = 13.sp,
@@ -249,7 +254,7 @@ fun QingkeSectionTitle(
         QingkeUiMode.Fluent -> {
             Text(
                 text = text,
-                modifier = modifier
+                modifier = titleModifier
                     .fillMaxWidth()
                     .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
                 fontSize = 14.sp,
@@ -261,7 +266,7 @@ fun QingkeSectionTitle(
         QingkeUiMode.Material -> {
             Text(
                 text = text,
-                modifier = modifier
+                modifier = titleModifier
                     .fillMaxWidth()
                     .padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
                 fontSize = 13.sp,
@@ -339,7 +344,7 @@ private object ColumnScopeInstance : ColumnScope {
 
 private data class GlasmioDividerIndentData(val indent: Dp)
 
-private fun Modifier.glasmioDividerIndent(indent: Dp): Modifier =
+internal fun Modifier.glasmioDividerIndent(indent: Dp): Modifier =
     this.then(
         object : ParentDataModifier {
             override fun Density.modifyParentData(parentData: Any?): Any = GlasmioDividerIndentData(indent)
@@ -534,12 +539,14 @@ fun QingkeSwitch(
                     .border(0.5.dp, palette.cardBorder.copy(alpha = 0.35f), CircleShape)
                     .then(
                         if (onToggle != null) {
-                            Modifier.clickable(
+                            Modifier.toggleable(
+                                value = checked,
                                 enabled = enabled,
                                 role = Role.Switch,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { onToggle(!checked) }
+                                onValueChange = onToggle,
+                            )
                         } else Modifier,
                     ),
                 contentAlignment = Alignment.CenterStart,
@@ -584,12 +591,14 @@ fun QingkeSwitch(
                     .border(1.25.dp, borderColor, CircleShape)
                     .then(
                         if (onToggle != null) {
-                            Modifier.clickable(
+                            Modifier.toggleable(
+                                value = checked,
                                 enabled = enabled,
                                 role = Role.Switch,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { onToggle(!checked) }
+                                onValueChange = onToggle,
+                            )
                         } else Modifier,
                     ),
                 contentAlignment = Alignment.CenterStart,
@@ -631,7 +640,7 @@ fun QingkeSwitch(
 }
 
 @Composable
-private fun CheckmarkGlyph(
+internal fun CheckmarkGlyph(
     color: Color,
     size: Dp = 16.dp,
     strokeWidth: Dp = 2.dp,
@@ -647,43 +656,15 @@ private fun CheckmarkGlyph(
     }
 }
 
-@Composable
-private fun ChevronUpDownGlyph(
-    color: Color,
-    size: Dp = 14.dp,
-    downOnly: Boolean = false,
-) {
-    Canvas(Modifier.size(size)) {
-        val sw = 1.6.dp.toPx()
-        if (downOnly) {
-            val l = Offset(this.size.width * 0.22f, this.size.height * 0.36f)
-            val m = Offset(this.size.width * 0.50f, this.size.height * 0.66f)
-            val r = Offset(this.size.width * 0.78f, this.size.height * 0.36f)
-            drawLine(color = color, start = l, end = m, strokeWidth = sw, cap = StrokeCap.Round)
-            drawLine(color = color, start = m, end = r, strokeWidth = sw, cap = StrokeCap.Round)
-        } else {
-            val ul = Offset(this.size.width * 0.26f, this.size.height * 0.38f)
-            val um = Offset(this.size.width * 0.50f, this.size.height * 0.16f)
-            val ur = Offset(this.size.width * 0.74f, this.size.height * 0.38f)
-            drawLine(color = color, start = ul, end = um, strokeWidth = sw, cap = StrokeCap.Round)
-            drawLine(color = color, start = um, end = ur, strokeWidth = sw, cap = StrokeCap.Round)
-            val dl = Offset(this.size.width * 0.26f, this.size.height * 0.62f)
-            val dm = Offset(this.size.width * 0.50f, this.size.height * 0.84f)
-            val dr = Offset(this.size.width * 0.74f, this.size.height * 0.62f)
-            drawLine(color = color, start = dl, end = dm, strokeWidth = sw, cap = StrokeCap.Round)
-            drawLine(color = color, start = dm, end = dr, strokeWidth = sw, cap = StrokeCap.Round)
-        }
-    }
-}
-
 /** 通用行骨架：供 Glasmio（非 Android 31+）/ Fluent / Material 共享精确的左右边距、副标题层级与配件槽位。 */
 @Composable
-private fun AdaptiveRowLayout(
+internal fun AdaptiveRowLayout(
     title: String,
     summary: String? = null,
     enabled: Boolean = true,
     startAction: (@Composable () -> Unit)? = null,
     endContent: (@Composable RowScope.() -> Unit)? = null,
+    stackEnd: Boolean = false,
     onClick: (() -> Unit)? = null,
     role: Role? = null,
     modifier: Modifier = Modifier,
@@ -695,11 +676,7 @@ private fun AdaptiveRowLayout(
         mode == QingkeUiMode.Material -> 54.dp
         else -> 50.dp
     }
-    val horizontalPad = when (mode) {
-        QingkeUiMode.Material -> 18.dp
-        QingkeUiMode.Fluent -> 16.dp
-        else -> 16.dp
-    }
+    val horizontalPad = if (mode == QingkeUiMode.Material) 18.dp else 16.dp
     Row(
         modifier = modifier
             .then(if (mode == QingkeUiMode.Glasmio) Modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp) else Modifier)
@@ -729,8 +706,12 @@ private fun AdaptiveRowLayout(
                     color = palette.secondaryInk,
                 )
             }
+            if (stackEnd && endContent != null) {
+                Spacer(Modifier.height(Space.s))
+                Row(verticalAlignment = Alignment.CenterVertically, content = endContent)
+            }
         }
-        if (endContent != null) {
+        if (!stackEnd && endContent != null) {
             Spacer(Modifier.width(12.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -752,69 +733,45 @@ fun QingkeSwitchPreference(
     enabled: Boolean = true,
     startAction: (@Composable () -> Unit)? = null,
 ) {
-    when (QingkeAdaptiveTheme.mode) {
-        QingkeUiMode.Miuix -> {
-            SwitchPreference(
-                title = title,
-                summary = summary,
-                checked = checked,
-                enabled = enabled,
-                startAction = startAction,
-                onCheckedChange = onCheckedChange,
-                modifier = modifier,
-            )
-        }
-        QingkeUiMode.Glasmio -> {
-            val rowMod = modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp)
-            if (TryNativeGlasmioSwitchPreference(
-                    title = title,
-                    summary = summary,
-                    checked = checked,
-                    enabled = enabled,
-                    showTopSeparator = false,
-                    startAction = startAction,
-                    onCheckedChange = onCheckedChange,
-                    modifier = rowMod,
-                )
-            ) {
-                return
-            }
-            AdaptiveRowLayout(
-                title = title,
-                summary = summary,
-                enabled = enabled,
-                startAction = startAction,
-                onClick = { onCheckedChange(!checked) },
-                role = Role.Switch,
-                modifier = rowMod,
-                endContent = {
-                    QingkeSwitch(
-                        checked = checked,
-                        onCheckedChange = null,
-                        enabled = enabled,
-                    )
-                },
-            )
-        }
-        QingkeUiMode.Fluent, QingkeUiMode.Material -> {
-            AdaptiveRowLayout(
-                title = title,
-                summary = summary,
-                enabled = enabled,
-                startAction = startAction,
-                onClick = { onCheckedChange(!checked) },
-                role = Role.Switch,
-                modifier = modifier,
-                endContent = {
-                    QingkeSwitch(
-                        checked = checked,
-                        onCheckedChange = null,
-                        enabled = enabled,
-                    )
-                },
-            )
-        }
+    val mode = QingkeAdaptiveTheme.mode
+    val rowMod = modifier.semantics { toggleableState = ToggleableState(checked) }
+    if (mode == QingkeUiMode.Miuix) {
+        SwitchPreference(
+            title = title,
+            summary = summary,
+            checked = checked,
+            enabled = enabled,
+            startAction = startAction,
+            onCheckedChange = onCheckedChange,
+            modifier = rowMod,
+        )
+        return
     }
+    if (mode == QingkeUiMode.Glasmio && TryNativeGlasmioSwitchPreference(
+            title = title,
+            summary = summary,
+            checked = checked,
+            enabled = enabled,
+            showTopSeparator = false,
+            startAction = startAction,
+            onCheckedChange = onCheckedChange,
+            modifier = rowMod.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp),
+        )
+    ) return
+    val haptic = LocalHapticFeedback.current
+    AdaptiveRowLayout(
+        title = title,
+        summary = summary,
+        enabled = enabled,
+        startAction = startAction,
+        onClick = {
+            haptic.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+            onCheckedChange(!checked)
+        },
+        role = Role.Switch,
+        modifier = rowMod,
+        endContent = { QingkeSwitch(checked = checked, onCheckedChange = null, enabled = enabled) },
+    )
 }
 
 /** 四风格导航/跳转设置行（替代 ArrowPreference）。 */
@@ -964,6 +921,7 @@ fun QingkeRadioPreference(
     startAction: (@Composable () -> Unit)? = null,
     endActions: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val rowMod = modifier.semantics { this.selected = selected }
     val palette = QingkeAdaptiveTheme.palette
     when (QingkeAdaptiveTheme.mode) {
         QingkeUiMode.Miuix -> {
@@ -976,7 +934,7 @@ fun QingkeRadioPreference(
                 startAction = startAction,
                 endActions = endActions,
                 onClick = onClick,
-                modifier = modifier,
+                modifier = rowMod,
             )
         }
         QingkeUiMode.Glasmio -> {
@@ -987,7 +945,7 @@ fun QingkeRadioPreference(
                 startAction = startAction,
                 onClick = onClick,
                 role = Role.RadioButton,
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = {
                     endActions?.invoke(this)
                     if (selected) {
@@ -1006,7 +964,7 @@ fun QingkeRadioPreference(
                 startAction = startAction,
                 onClick = onClick,
                 role = Role.RadioButton,
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = {
                     endActions?.invoke(this)
                     // Win11 RadioButton：未选中细描边圆，选中厚主色圆环 + 中心亮芯
@@ -1037,7 +995,7 @@ fun QingkeRadioPreference(
                 startAction = startAction,
                 onClick = onClick,
                 role = Role.RadioButton,
-                modifier = modifier,
+                modifier = rowMod,
                 endContent = {
                     endActions?.invoke(this)
                     RadioButton(
@@ -1049,264 +1007,6 @@ fun QingkeRadioPreference(
                             unselectedColor = palette.secondaryInk,
                         ),
                     )
-                },
-            )
-        }
-    }
-}
-
-/**
- * 四风格下拉选择设置行（替代 GlassDropdownPreference）：
- * - MIUIX OS4：原生 [GlassDropdownPreference]
- * - MIUIX OS3：原生 [WindowDropdownPreference]
- * - Glasmio：Android 31+ 原生 `GlasmioPopUpButton`，跨平台 iOS 上下箭头胶囊菜单
- * - Fluent：Windows 11 `DropDownButton`（4dp 描边按钮 + 左侧竖条指示菜单）
- * - Material：Duck M3 Expressive `secondaryContainer` 色调胶囊 + `DropdownMenu`
- */
-@Composable
-fun QingkeDropdownPreference(
-    title: String,
-    items: List<String>,
-    selectedIndex: Int,
-    onSelectedIndexChange: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    summary: String? = null,
-    enabled: Boolean = true,
-    startAction: (@Composable () -> Unit)? = null,
-    backdrop: Backdrop? = LocalQingkeGlassBackdrop.current,
-) {
-    if (items.isEmpty()) return
-    val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
-    val mode = QingkeAdaptiveTheme.mode
-    val miuixVariant = QingkeAdaptiveTheme.miuixVariant
-    val palette = QingkeAdaptiveTheme.palette
-    when (mode) {
-        QingkeUiMode.Miuix -> {
-            if (miuixVariant == MiuixVisualVariant.Os4) {
-                GlassDropdownPreference(
-                    title = title,
-                    summary = summary,
-                    items = items,
-                    selectedIndex = safeIndex,
-                    enabled = enabled,
-                    startAction = startAction,
-                    backdrop = backdrop,
-                    onSelectedIndexChange = onSelectedIndexChange,
-                    modifier = modifier,
-                )
-            } else {
-                OverlayDropdownPreference(
-                    items = items,
-                    selectedIndex = safeIndex,
-                    title = title,
-                    summary = summary,
-                    enabled = enabled,
-                    startAction = startAction,
-                    onSelectedIndexChange = onSelectedIndexChange,
-                    modifier = modifier,
-                )
-            }
-        }
-        QingkeUiMode.Glasmio -> {
-            val rowMod = modifier.glasmioDividerIndent(if (startAction != null) 58.dp else 16.dp)
-            if (TryNativeGlasmioDropdownPreference(
-                    title = title,
-                    summary = summary,
-                    items = items,
-                    selectedIndex = safeIndex,
-                    enabled = enabled,
-                    showTopSeparator = false,
-                    startAction = startAction,
-                    onSelectedIndexChange = onSelectedIndexChange,
-                    modifier = rowMod,
-                )
-            ) {
-                return
-            }
-            var expanded by remember { mutableStateOf(false) }
-            AdaptiveRowLayout(
-                title = title,
-                summary = summary,
-                enabled = enabled,
-                startAction = startAction,
-                onClick = { expanded = true },
-                modifier = rowMod,
-                endContent = {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(palette.insetSurface)
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = items[safeIndex],
-                                modifier = Modifier.widthIn(max = 120.dp),
-                                fontSize = 14.sp,
-                                color = palette.secondaryInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            ChevronUpDownGlyph(color = palette.secondaryInk, size = 13.dp, downOnly = false)
-                        }
-                        DropdownMenu(
-                            expanded = expanded,
-                            onDismissRequest = { expanded = false },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = palette.cardElevatedSurface,
-                        ) {
-                            items.forEachIndexed { idx, item ->
-                                val isSel = idx == safeIndex
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = item,
-                                            fontSize = 14.sp,
-                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (isSel) palette.accent else palette.primaryInk,
-                                        )
-                                    },
-                                    trailingIcon = if (isSel) {
-                                        { CheckmarkGlyph(color = palette.accent, size = 15.dp) }
-                                    } else null,
-                                    onClick = {
-                                        expanded = false
-                                        onSelectedIndexChange(idx)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        }
-        QingkeUiMode.Fluent -> {
-            var expanded by remember { mutableStateOf(false) }
-            AdaptiveRowLayout(
-                title = title,
-                summary = summary,
-                enabled = enabled,
-                startAction = startAction,
-                onClick = { expanded = true },
-                modifier = modifier,
-                endContent = {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(palette.cardElevatedSurface)
-                                .border(1.dp, palette.cardBorder, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = items[safeIndex],
-                                modifier = Modifier.widthIn(max = 120.dp),
-                                fontSize = 13.sp,
-                                color = palette.primaryInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            ChevronUpDownGlyph(color = palette.secondaryInk, size = 12.dp, downOnly = true)
-                        }
-                        DropdownMenu(
-                            expanded = expanded,
-                            onDismissRequest = { expanded = false },
-                            shape = RoundedCornerShape(6.dp),
-                            containerColor = palette.cardElevatedSurface,
-                        ) {
-                            items.forEachIndexed { idx, item ->
-                                val isSel = idx == safeIndex
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Box(
-                                            Modifier
-                                                .width(3.dp)
-                                                .height(16.dp)
-                                                .clip(CircleShape)
-                                                .background(if (isSel) palette.accent else Color.Transparent),
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            text = item,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = palette.primaryInk,
-                                        )
-                                    },
-                                    onClick = {
-                                        expanded = false
-                                        onSelectedIndexChange(idx)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        }
-        QingkeUiMode.Material -> {
-            var expanded by remember { mutableStateOf(false) }
-            AdaptiveRowLayout(
-                title = title,
-                summary = summary,
-                enabled = enabled,
-                startAction = startAction,
-                onClick = { expanded = true },
-                modifier = modifier,
-                endContent = {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(palette.selectionContainer)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = items[safeIndex],
-                                modifier = Modifier.widthIn(max = 120.dp),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = palette.onSelectionContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            ChevronUpDownGlyph(color = palette.onSelectionContainer, size = 12.dp, downOnly = true)
-                        }
-                        DropdownMenu(
-                            expanded = expanded,
-                            onDismissRequest = { expanded = false },
-                            shape = RoundedCornerShape(16.dp),
-                            containerColor = palette.cardElevatedSurface,
-                        ) {
-                            items.forEachIndexed { idx, item ->
-                                val isSel = idx == safeIndex
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = item,
-                                            fontSize = 14.sp,
-                                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (isSel) palette.accent else palette.primaryInk,
-                                        )
-                                    },
-                                    trailingIcon = if (isSel) {
-                                        { CheckmarkGlyph(color = palette.accent, size = 15.dp) }
-                                    } else null,
-                                    onClick = {
-                                        expanded = false
-                                        onSelectedIndexChange(idx)
-                                    },
-                                )
-                            }
-                        }
-                    }
                 },
             )
         }
@@ -1631,7 +1331,7 @@ fun QingkeButton(
                 else -> ButtonDefaults.buttonColors()
             }
             val baseContentColor = when {
-                destructive && primary -> Color.White
+                destructive && primary -> palette.danger.contrastingInk()
                 destructive -> palette.danger
                 tonalAccent -> palette.accent
                 primary -> palette.onAccent
@@ -1672,7 +1372,7 @@ fun QingkeButton(
                 else -> palette.insetSurface
             }
             val fg = when {
-                destructive && primary -> Color.White
+                destructive && primary -> palette.danger.contrastingInk()
                 destructive -> palette.danger
                 tonalAccent -> palette.accent
                 primary -> palette.onAccent
@@ -1713,7 +1413,7 @@ fun QingkeButton(
                 else -> palette.cardElevatedSurface
             }
             val fg = when {
-                destructive && primary -> if (palette.dark) Color.Black else Color.White
+                destructive && primary -> palette.danger.contrastingInk()
                 destructive -> palette.danger
                 tonalAccent -> palette.accent
                 primary -> palette.onAccent
@@ -1754,7 +1454,7 @@ fun QingkeButton(
                     else -> palette.accent
                 }
                 val fg = when {
-                    destructive && primary -> Color.White
+                    destructive && primary -> palette.danger.contrastingInk()
                     destructive -> palette.danger
                     tonalAccent -> palette.accent
                     else -> palette.onAccent
@@ -1770,7 +1470,7 @@ fun QingkeButton(
                         contentColor = fg,
                     ),
                 ) {
-                    CompositionLocalProvider(LocalContentColor provides fg) {
+                    CompositionLocalProvider(LocalContentColor provides androidx.compose.material3.LocalContentColor.current) {
                         content()
                     }
                 }
@@ -1786,7 +1486,7 @@ fun QingkeButton(
                         contentColor = palette.onSelectionContainer,
                     ),
                 ) {
-                    CompositionLocalProvider(LocalContentColor provides palette.onSelectionContainer) {
+                    CompositionLocalProvider(LocalContentColor provides androidx.compose.material3.LocalContentColor.current) {
                         content()
                     }
                 }
@@ -2208,7 +1908,7 @@ fun QingkeSegmentedRow(
             val thumbBg = if (palette.dark) Color(0xFF45454A) else Color.White
             val thumbRim = if (palette.dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.05f)
             Row(
-                modifier = sizedMod
+                modifier = sizedMod.selectableGroup()
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(palette.insetSurface)
@@ -2233,7 +1933,7 @@ fun QingkeSegmentedRow(
                                     Modifier.clip(CircleShape)
                                 },
                             )
-                            .clickable(role = Role.Tab) { onSelect(idx) }
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
                             .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -2253,7 +1953,7 @@ fun QingkeSegmentedRow(
             val sizedMod = if (height != Dp.Unspecified) modifier.height(height) else modifier
             val itemMinH = if (height != Dp.Unspecified) (height - 6.dp).coerceAtLeast(24.dp) else 32.dp
             Row(
-                modifier = sizedMod
+                modifier = sizedMod.selectableGroup()
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(4.dp))
                     .background(palette.insetSurface)
@@ -2277,7 +1977,7 @@ fun QingkeSegmentedRow(
                                         .border(1.dp, palette.cardBorder, itemShape)
                                 } else Modifier,
                             )
-                            .clickable(role = Role.Tab) { onSelect(idx) }
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
                             .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 2.dp else 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -2307,7 +2007,7 @@ fun QingkeSegmentedRow(
             val itemMinH = if (height != Dp.Unspecified) (height - 6.dp).coerceAtLeast(24.dp) else 34.dp
             val showCheck = !compact && tabs.size <= 3 && tabs.none { it.length <= 1 }
             Row(
-                modifier = sizedMod
+                modifier = sizedMod.selectableGroup()
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(palette.insetSurface)
@@ -2323,7 +2023,7 @@ fun QingkeSegmentedRow(
                             .heightIn(min = itemMinH)
                             .clip(CircleShape)
                             .background(if (selected) palette.selectionContainer else Color.Transparent)
-                            .clickable(role = Role.Tab) { onSelect(idx) }
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
                             .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = if (compact) 3.dp else 6.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
@@ -2389,7 +2089,7 @@ fun QingkeTabRow(
                 return
             }
             LazyRow(
-                modifier = modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(tabs) { idx, label ->
@@ -2403,7 +2103,7 @@ fun QingkeTabRow(
                                 color = if (selected) palette.accent else palette.cardBorder,
                                 shape = CircleShape,
                             )
-                            .clickable(role = Role.Tab) { onSelect(idx) }
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -2420,7 +2120,7 @@ fun QingkeTabRow(
         }
         QingkeUiMode.Fluent -> {
             LazyRow(
-                modifier = modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 itemsIndexed(tabs) { idx, label ->
@@ -2431,7 +2131,7 @@ fun QingkeTabRow(
                             .clip(shape)
                             .background(if (selected) palette.cardElevatedSurface else palette.cardSurface.copy(alpha = 0.6f))
                             .border(1.dp, if (selected) palette.accent.copy(alpha = 0.55f) else palette.cardBorder, shape)
-                            .clickable(role = Role.Tab) { onSelect(idx) }
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -2456,7 +2156,7 @@ fun QingkeTabRow(
         }
         QingkeUiMode.Material -> {
             LazyRow(
-                modifier = modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(tabs) { idx, label ->
@@ -2470,7 +2170,7 @@ fun QingkeTabRow(
                                 color = if (selected) Color.Transparent else palette.separator,
                                 shape = RoundedCornerShape(12.dp),
                             )
-                            .clickable(role = Role.Tab) { onSelect(idx) }
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(idx) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),

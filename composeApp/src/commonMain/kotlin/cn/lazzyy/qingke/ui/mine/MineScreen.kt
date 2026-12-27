@@ -109,6 +109,7 @@ import cn.lazzyy.qingke.ui.components.QingkeCard
 import cn.lazzyy.qingke.ui.components.QingkeMotion
 import cn.lazzyy.qingke.ui.components.Radius
 import cn.lazzyy.qingke.ui.components.ScreenHeader
+import cn.lazzyy.qingke.ui.components.featureTint
 import cn.lazzyy.qingke.ui.components.SettingsIconBadge
 import cn.lazzyy.qingke.ui.components.Space
 import cn.lazzyy.qingke.ui.components.StatusTag
@@ -288,6 +289,20 @@ fun MineScreen(
                 "",
                 "我的",
                 if (snapshot.session.loggedIn) "" else "使用${school.loginName}账号登录",
+                trailing = {
+                    QingkeIconButton(
+                        onClick = { nav.open(Route.ThemeSettings) },
+                        minSize = 38.dp,
+                        tonalChrome = true,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
+                            contentDescription = "主题与外观",
+                            modifier = Modifier.size(20.dp),
+                            tint = MiuixTheme.colorScheme.primary,
+                        )
+                    }
+                },
             )
             Spacer(Modifier.height(Space.m))
             if (snapshot.session.loggedIn) {
@@ -1733,7 +1748,7 @@ private fun AccountHeader(
     ).filter { it.second.isNotBlank() }
 
     QingkeCard(modifier = GroupModifier, insideMargin = PaddingValues(0.dp)) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().featureTint()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = Inset.page, end = Inset.page, top = Space.l, bottom = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1789,22 +1804,22 @@ private fun AccountHeader(
                     }
                 }
                 Spacer(Modifier.width(Space.m))
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(
                         name,
-                        modifier = Modifier.weight(1f, fill = false),
                         style = MiuixTheme.textStyles.title3,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onBackground,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (schoolLabel.isNotBlank()) {
-                        StatusTag(schoolLabel)
+                        Text(
+                            schoolLabel,
+                            style = MiuixTheme.textStyles.footnote1,
+                            fontWeight = FontWeight.Medium,
+                            color = primary,
+                        )
                     }
                 }
             }
@@ -1847,7 +1862,7 @@ private fun AccountHeader(
                     modifier = Modifier.weight(1f).padding(end = Space.s),
                     style = MiuixTheme.textStyles.footnote1,
                     color = Tone.muted(),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val tabActive = LocalQingkeTabActive.current

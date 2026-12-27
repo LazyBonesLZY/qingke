@@ -103,7 +103,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "qingke"
-            packageVersion = "2.1.1"
+            packageVersion = "2.2.0"
         }
     }
 }
